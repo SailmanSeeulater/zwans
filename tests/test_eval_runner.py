@@ -105,6 +105,41 @@ def test_a_fixed_task_passes_and_an_unfixed_one_fails(tmp_path: Path) -> None:
     assert saved["summary"]["passed"] == 1
 
 
+FAKE_LSP = Path(__file__).parent / "fake_lsp_server.py"
+
+
+def started_servers(transcript: str) -> list[str]:
+    events = [json.loads(line) for line in Path(transcript).read_text("utf-8").splitlines()]
+    return [
+        e["args"]["language"]
+        for e in events
+        if e.get("type") == "tool_call_requested" and e.get("name") == "LanguageServer"
+    ]  # a server's language, which for one of your own is its name
+
+
+@needs_bash
+@pytest.mark.usefixtures("python_on_path")
+def test_language_servers_run_in_an_eval_only_when_a_config_turns_them_on(
+    tmp_path: Path,
+) -> None:
+    import sys
+
+    fake = {"command": [sys.executable, str(FAKE_LSP)], "extensions": [".py"]}
+    on = run(
+        [BUGGY_CALC],
+        replay(FIXES_IT),
+        tmp_path / "on",
+        overrides={"lsp": True, "lsp_servers": {"fake": fake}},
+    )
+    off = run([BUGGY_CALC], replay(FIXES_IT), tmp_path / "off")
+
+    assert on.attempts[0].status == "passed"
+    assert started_servers(on.attempts[0].transcript) == ["fake"]
+    assert started_servers(off.attempts[0].transcript) == []
+    assert "Lsp" not in [t.name for t in make_tools(EvalConfig(name="x"), Config())]
+    assert load_eval_config(ROOT / "evals" / "configs" / "lsp-on.toml").settings == {"lsp": True}
+
+
 @needs_bash
 @pytest.mark.usefixtures("python_on_path")
 def test_each_attempt_starts_from_a_fresh_copy(tmp_path: Path) -> None:

@@ -1,0 +1,5 @@
+# Language servers on: after each edit the agent hears what the file's server now reports,
+# and it gets the Lsp tool. Evals run without them by default, so compare a run with this
+# config against the same run without one. Servers run only where they're installed and the
+# executor can keep a process running (local or Seatbelt, not Docker or the jail).
+lsp = true

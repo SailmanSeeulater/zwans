@@ -39,6 +39,7 @@ from zwans.executor.local import LocalExecutor, find_bash
 from zwans.executor.seatbelt import SEATBELT_OS, SeatbeltExecutor
 from zwans.ext.hooks import Hooks, HookSpec
 from zwans.followthrough import follow_through_for
+from zwans.lsp.servers import LanguageServers, server_specs
 from zwans.policy import Permissions, Policy
 from zwans.pricing import cost
 from zwans.prompt import system_prompt
@@ -50,6 +51,7 @@ from zwans.tools.bash import BashTool
 from zwans.tools.edit import EditTool
 from zwans.tools.glob import GlobTool
 from zwans.tools.grep import GrepTool
+from zwans.tools.lsp import LspTool
 from zwans.tools.read import ReadTool
 from zwans.tools.task import TaskTool
 from zwans.tools.todo import TodoWriteTool
@@ -64,8 +66,10 @@ type ProviderFactory = Callable[[Task, Config], Provider]
 type Status = Literal["passed", "failed", "stopped", "errored"]
 NOT_COUNTED = ("stopped", "errored")
 # Settings every eval starts from, under the config's own. The tasks' answers are public, so
-# the web tools are off unless a config turns them back on.
-EVAL_DEFAULTS: dict[str, Any] = {"web": False}
+# the web tools are off unless a config turns them back on. Language servers are off too, so
+# runs stay comparable with those from before evals had them; evals/configs/lsp-on.toml turns
+# them on.
+EVAL_DEFAULTS: dict[str, Any] = {"web": False, "lsp": False}
 
 
 class EvalConfigError(Exception):
@@ -342,6 +346,8 @@ class ZwansAgent:
                 raise  # cancelled from outside, not by a budget
             stop_reason = watch.stopped_by
         finally:
+            if session.servers is not None:
+                await session.servers.aclose()
             await provider.aclose()
             writer.close()
         return AgentRun(
@@ -382,9 +388,15 @@ class ZwansAgent:
             system = system_prompt(
                 workspace, self.config.shell or _find_bash(), instructions, web=web
             )
+        tools = make_tools(self.eval_config, self.config)
+        servers: LanguageServers | None = None
+        if self.config.lsp and executor.interactive:  # a server must keep running
+            servers = LanguageServers(workspace, server_specs(self.config.lsp_servers))
+            tools.append(LspTool(servers))
         return Session(
             provider=provider,
-            tools=make_tools(self.eval_config, self.config),
+            tools=tools,
+            servers=servers,
             ctx=ToolContext(executor=executor),
             system=system,
             listeners=listeners,
