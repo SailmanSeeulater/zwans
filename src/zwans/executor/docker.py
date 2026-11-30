@@ -1,7 +1,8 @@
 """Runs commands in a Docker container; files still go through the workspace on this machine.
 
 The workspace is bind-mounted at the same path it has here, so paths in the system prompt and
-in command output mean the same thing on both sides. The container's only network is an
+in command output mean the same thing on both sides, as do the file paths a language server
+in the container is told. The container's only network is an
 internal one, whose only way out is a proxy that lets through a short list of hosts
 (package indexes and GitHub; see sandbox-image/proxy/allow.txt).
 
@@ -45,6 +46,16 @@ WRAPPER = _START + 'kill -KILL -- -"$pid" 2>/dev/null; rm -f $pidfile; exit $cod
 # A background job keeps its group and its pidfile after the command exits: what it started,
 # such as `server &`, runs on until KillBash or the end of the session stops it.
 JOB_WRAPPER = _START + "exit $code"
+# A job that is written to, as a language server or a Python session is. bash gives a
+# command started with & an empty input, so the real one is handed over on fd 3.
+INPUT_JOB_WRAPPER = "exec 3<&0; " + JOB_WRAPPER.replace('setsid "$@" &', 'setsid "$@" <&3 3<&- &')
+# Prints each program that is installed in the container: its name, where it is, and the
+# real file behind it.
+FIND_PROGRAMS = (
+    'for name in "$@"; do path=$(command -v -- "$name" 2>/dev/null) || continue; '
+    'case $path in /*) printf "%s\\t%s\\t%s\\n" "$name" "$path" "$(readlink -f -- "$path")";; '
+    "esac; done"
+)
 KILL = (
     "pidfile=/tmp/.zwans-run-{token}; for i in 1 2 3 4 5 6 7 8 9 10; do "
     '[ -s $pidfile ] && break; sleep 0.1; done; kill -KILL -- -"$(cat $pidfile)"; rm -f $pidfile'
@@ -113,7 +124,7 @@ class DockerExecutor(LocalExecutor):
     """Use as `async with DockerExecutor(root) as executor:`, which starts and removes the
     container."""
 
-    interactive = False  # `docker exec` is started without a way to write to the command
+    programs_on_host = False  # the image has its own, language servers among them
 
     def at(self, root: Path) -> "LocalExecutor":
         raise ValueError(
@@ -190,23 +201,32 @@ class DockerExecutor(LocalExecutor):
     def shell_argv(self, command: str) -> list[str]:
         return ["bash", "-c", command]
 
+    async def find_programs(self, names: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """Where each program is in the container, asked with one `docker exec`."""
+        if not names:
+            return {}
+        result = await self.run(["sh", "-c", FIND_PROGRAMS, "zwans", *names], timeout=30)
+        return parse_found(result.output, names)
+
     async def _spawn(
         self, argv: Sequence[str], background: bool = False, stdin: int = asyncio.subprocess.DEVNULL
     ) -> asyncio.subprocess.Process:
-        # `stdin` is never asked for here: this executor isn't `interactive`.
         token = secrets.token_hex(6)
+        written = stdin == asyncio.subprocess.PIPE  # only ever asked for a background job
+        wrapper = INPUT_JOB_WRAPPER if written else JOB_WRAPPER if background else WRAPPER
         process = await asyncio.create_subprocess_exec(
             "docker",
             "exec",
+            *(["--interactive"] if written else []),
             "--env",
             f"ZWANS_RUN={token}",
             self.container,
             "bash",
             "-c",
-            JOB_WRAPPER if background else WRAPPER,
+            wrapper,
             "zwans",  # $0 for the wrapper; the command follows as "$@"
             *argv,
-            stdin=asyncio.subprocess.DEVNULL,
+            stdin=stdin,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             **own_process_group(),
@@ -227,3 +247,13 @@ class DockerExecutor(LocalExecutor):
                 "exec", self.container, "bash", "-c", KILL.format(token=token), check=False
             )
         await kill_tree(process)
+
+
+def parse_found(output: str, names: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """FIND_PROGRAMS's lines, for the names asked about: name -> (path, real file)."""
+    found: dict[str, tuple[str, str]] = {}
+    for line in output.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3 and parts[0] in names and parts[1].startswith("/"):
+            found[parts[0]] = (parts[1], parts[2] or parts[1])
+    return found

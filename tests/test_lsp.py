@@ -10,10 +10,13 @@ from helpers import collect, needs_bash, user
 
 from zwans.config import Config, ConfigError, LspServerConfig, load_config
 from zwans.events import PermissionRequested, ToolCallRequested, ToolResult
+from zwans.executor.docker import parse_found
+from zwans.executor.jail import JailExecutor, program_folder
 from zwans.executor.local import LocalExecutor
 from zwans.loop import SERVER_START, run_turn
 from zwans.lsp import servers as servers_module
-from zwans.lsp.client import from_utf16, read_message, utf16_column
+from zwans.lsp.client import PathMap, from_utf16, read_message, utf16_column
+from zwans.lsp.edits import apply_edits
 from zwans.lsp.servers import (
     BUILT_IN,
     LanguageServers,
@@ -21,6 +24,7 @@ from zwans.lsp.servers import (
     changed_lines,
     describe,
     server_specs,
+    tsserver_beside,
 )
 from zwans.messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest, Permissions
@@ -30,6 +34,7 @@ from zwans.providers.fake import FakeProvider
 from zwans.tools.base import ToolContext, ToolError
 from zwans.tools.edit import EditTool
 from zwans.tools.lsp import LspInput, LspTool
+from zwans.tools.refs import RenameInput, RenameTool
 from zwans.tools.write import WriteTool
 
 FAKE = Path(__file__).parent / "fake_lsp_server.py"
@@ -413,3 +418,315 @@ def test_a_server_of_the_configs_own_needs_a_command_and_extensions(tmp_path: Pa
     with pytest.raises(ConfigError, match="needs command and extensions"):
         load_config(config, {})
     assert Config().lsp is True
+
+
+# -- renaming by meaning
+
+SHOP = """\
+class Store:
+    def total(self):
+        return 1
+"""
+REPORT = """\
+from shop import Store
+
+
+def report(store: Store) -> int:
+    return store.total() + Store().total()
+"""
+
+
+def rename_args(**overrides: object) -> dict[str, object]:
+    args: dict[str, object] = {"old": "Store", "new": "Shop", "path": "shop.py", "line": 1}
+    args.update(overrides)
+    return args
+
+
+def renamed(
+    servers: LanguageServers, ctx: ToolContext, args: dict[str, object]
+) -> tuple[RenameTool, str, str | None]:
+    """A Rename by meaning, prepared and run as the loop does."""
+    tool = RenameTool(servers.root, servers)
+
+    async def go() -> tuple[str, str | None]:
+        try:
+            await tool.prepare(args, ctx)
+            output = await tool.run(RenameInput.model_validate(args), ctx)
+            return output.content, output.diff
+        finally:
+            await servers.aclose()
+
+    content, diff = run(go())
+    return tool, content, diff
+
+
+def test_a_rename_by_meaning_edits_every_file_the_server_names(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "shop.py").write_text(SHOP, encoding="utf-8")
+    (tmp_path / "report.py").write_text(REPORT, encoding="utf-8")
+    (tmp_path / "notes.md").write_text("Store is a class.\n", encoding="utf-8")
+    servers.approve(servers.specs[0])
+
+    tool, content, diff = renamed(servers, ctx, rename_args())
+
+    assert content == (
+        "Renamed Store to Shop by meaning, through fake: 4 edits in 2 files: "
+        "report.py (3), shop.py (1)."
+    )
+    assert (tmp_path / "shop.py").read_text(encoding="utf-8").startswith("class Shop:")
+    report = (tmp_path / "report.py").read_text(encoding="utf-8")
+    assert report.count("Shop") == 3 and "Store" not in report
+    assert (tmp_path / "notes.md").read_text(encoding="utf-8") == "Store is a class.\n"
+    assert diff is not None and "+++ b/report.py" in diff and "+++ b/shop.py" in diff
+    # What the policy judged, and what the language check looks at after.
+    assert sorted(tool.edited_paths(rename_args())) == ["report.py", "shop.py"]
+
+
+def test_a_rename_that_moves_a_file_moves_it(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "main.py").write_text("import helpers\nhelpers.run()\n", encoding="utf-8")
+    (tmp_path / "helpers.py").write_text("def run():\n    pass\n", encoding="utf-8")
+    servers.approve(servers.specs[0])
+    args = rename_args(old="helpers", new="tools", path="main.py", line=1)
+
+    tool, content, diff = renamed(servers, ctx, args)
+
+    assert content.endswith("main.py (2). Moved helpers.py to tools.py.")
+    assert not (tmp_path / "helpers.py").exists()
+    assert (tmp_path / "tools.py").read_text(encoding="utf-8") == "def run():\n    pass\n"
+    assert (tmp_path / "main.py").read_text(encoding="utf-8") == "import tools\ntools.run()\n"
+    assert diff is not None and "--- a/helpers.py\n+++ b/tools.py\n" in diff
+    assert set(tool.edited_paths(args)) == {"main.py", "helpers.py", "tools.py"}
+
+
+def test_a_rename_by_meaning_refuses_what_it_cant_make_safely(
+    tmp_path: Path, ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "shop.py").write_text(SHOP, encoding="utf-8")
+    (tmp_path / "report.py").write_text(REPORT, encoding="utf-8")
+    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
+
+    def refused(env: dict[str, str], args: dict[str, object], problem: str) -> None:
+        with monkeypatch.context() as patch:
+            for name, value in env.items():
+                patch.setenv(name, value)
+            servers = LanguageServers(tmp_path, [fake_spec(tmp_path)])
+            servers.approve(servers.specs[0])
+            with pytest.raises(ToolError, match=problem):
+                renamed(servers, ctx, args)
+        assert (tmp_path / "shop.py").read_text(encoding="utf-8") == SHOP  # nothing written
+        assert (tmp_path / "report.py").read_text(encoding="utf-8") == REPORT
+
+    refused({"FAKE_LSP_NO_RENAME": "1"}, rename_args(), "fake can't rename. Leave out line")
+    refused({"FAKE_LSP_STALE": "1"}, rename_args(), "for version 0 of it, but it has version 1")
+    refused({"FAKE_LSP_OUTSIDE": str(outside)}, rename_args(), "outside the workspace")
+    refused({}, rename_args(old="def", line=2), "says def on line 2 can't be renamed")
+    refused({}, rename_args(old="Shelf"), "'Shelf' isn't on line 1")
+    with pytest.raises(ToolError, match="No language server runs in this session"):
+        run(RenameTool(tmp_path).prepare(rename_args(), ctx))
+
+
+def test_a_file_changed_after_the_rename_was_worked_out_stops_it(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "shop.py").write_text(SHOP, encoding="utf-8")
+    (tmp_path / "report.py").write_text(REPORT, encoding="utf-8")
+    servers.approve(servers.specs[0])
+    tool = RenameTool(tmp_path, servers)
+
+    async def go() -> None:
+        try:
+            await tool.prepare(rename_args(), ctx)
+            (tmp_path / "report.py").write_text(REPORT + "# later\n", encoding="utf-8")
+            await tool.run(RenameInput.model_validate(rename_args()), ctx)
+        finally:
+            await servers.aclose()
+
+    with pytest.raises(ToolError, match=r"report\.py changed after fake worked out the rename"):
+        run(go())
+    assert (tmp_path / "shop.py").read_text(encoding="utf-8") == SHOP
+
+
+def rename_in_loop(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext, perms: Permissions
+) -> list[Message]:
+    messages = [user("rename it")]
+    call = ToolUseBlock(id="r1", name="Rename", input=rename_args())
+    provider = FakeProvider(
+        [
+            ModelResponse(content=[call], stop_reason="tool_use"),
+            ModelResponse(content=[TextBlock(text="Done.")], stop_reason="end_turn"),
+        ]
+    )
+
+    async def go() -> None:
+        try:
+            tools = [RenameTool(tmp_path, servers)]
+            turn = run_turn(provider, tools, messages, ctx, permissions=perms, servers=servers)
+            await collect(turn)
+        finally:
+            await servers.aclose()
+
+    run(go())
+    return messages
+
+
+def test_in_the_loop_the_server_starts_then_each_file_of_the_rename_is_judged(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "shop.py").write_text(SHOP, encoding="utf-8")
+    (tmp_path / "report.py").write_text(REPORT, encoding="utf-8")
+    asked: list[PermissionRequest] = []
+
+    async def approver(request: PermissionRequest) -> Approval:
+        asked.append(request)
+        return Approval.ONCE
+
+    messages = rename_in_loop(tmp_path, servers, ctx, permissions(tmp_path, "ask", approver))
+
+    assert [r.tool for r in asked] == ["LanguageServer", "Rename"]
+    preview = asked[1].preview or ""
+    assert "+++ b/report.py" in preview and "+++ b/shop.py" in preview  # the exact edits
+    assert results(messages)[0].startswith("Renamed Store to Shop by meaning")
+    assert "Shop" in (tmp_path / "report.py").read_text(encoding="utf-8")
+
+
+def test_a_rename_touching_a_refused_file_changes_nothing(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "shop.py").write_text(SHOP, encoding="utf-8")
+    (tmp_path / "report.py").write_text(REPORT, encoding="utf-8")
+    command = f"Bash({servers.specs[0].command_text})"
+    perms = permissions(tmp_path, "auto", allow=[command])
+    perms.policy.add(PolicyFile(deny=["Edit(report.py)"]), "test")
+
+    messages = rename_in_loop(tmp_path, servers, ctx, perms)
+
+    (result,) = results(messages)
+    assert "report.py" in result and "deny" in result
+    assert (tmp_path / "shop.py").read_text(encoding="utf-8") == SHOP
+    assert (tmp_path / "report.py").read_text(encoding="utf-8") == REPORT
+
+
+def test_text_edits_count_utf16_and_refuse_overlaps() -> None:
+    def edit(line: int, start: int, end: int, text: str) -> dict[str, object]:
+        where = {
+            "start": {"line": line, "character": start},
+            "end": {"line": line, "character": end},
+        }
+        return {"range": where, "newText": text}
+
+    text = "s = '😀' + old\nold()\n"
+    column = utf16_column(text.split("\n")[0], text.index("old"))
+    edits = [edit(1, 0, 3, "new"), edit(0, column, column + 3, "new"), edit(1, 0, 0, "# ")]
+    assert apply_edits(text, edits) == "s = '😀' + new\n# new()\n"
+    with pytest.raises(ValueError, match="overlap"):
+        apply_edits(text, [edit(0, 0, 5, "x"), edit(0, 3, 6, "y")])
+    assert apply_edits("a\n", [edit(9, 0, 0, "end")]) == "a\nend"  # past the end is the end
+
+
+# -- servers in the sandboxes
+
+
+class MappedExecutor(LocalExecutor):
+    """Commands run here, but are told the workspace is somewhere else, as in a sandbox
+    that mounts it at another path."""
+
+    @property
+    def command_root(self) -> Path:
+        return Path("/sandbox/project")
+
+
+def test_paths_are_mapped_between_here_and_the_sandbox(tmp_path: Path) -> None:
+    paths = PathMap(tmp_path, Path("/sandbox/project"))
+    assert paths.to_inside(tmp_path / "a" / "b.py") == Path("/sandbox/project/a/b.py")
+    assert paths.to_host(Path("/sandbox/project/a/b.py")) == tmp_path / "a" / "b.py"
+    assert paths.to_inside(Path("/usr/lib/x.py")) == Path("/usr/lib/x.py")  # outside: as is
+    assert paths.to_host(Path("/usr/lib/x.py")) == Path("/usr/lib/x.py")
+
+
+def test_a_server_in_a_sandbox_is_told_its_paths_and_answered_in_ours(tmp_path: Path) -> None:
+    (tmp_path / "shop.py").write_text(SOURCE, encoding="utf-8")
+    servers = LanguageServers(tmp_path, [fake_spec(tmp_path)])
+    executor = MappedExecutor(tmp_path, spill_dir=tmp_path.parent / "spill")
+    servers.approve(servers.specs[0])
+    tool = LspTool(servers)
+    args = {"operation": "definition", "path": "shop.py", "line": 7, "symbol": "Store"}
+
+    async def go() -> tuple[str, list[str]]:
+        try:
+            found = await tool.run(LspInput.model_validate(args), ToolContext(executor=executor))
+            client = await servers.client(servers.specs[0], tmp_path / "shop.py", executor)
+            return found.content, list(client.diagnostics)
+        finally:
+            await servers.aclose()
+
+    definition, published = run(go())
+    assert definition == "shop.py:1:7: class Store:"  # the server's path, made ours
+    assert published == ["file:///sandbox/project/shop.py"]  # what the server was told
+
+
+class ContainerExecutor(LocalExecutor):
+    """Programs are found by asking, as in a Docker container, not on this machine."""
+
+    programs_on_host = False
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.asked: list[list[str]] = []
+
+    async def find_programs(self, names: Sequence[str]) -> dict[str, tuple[str, str]]:
+        self.asked.append(list(names))
+        python = Path(sys.executable).name
+        return {python: (sys.executable, sys.executable)} if python in names else {}
+
+
+def test_in_a_container_servers_are_looked_for_there(tmp_path: Path) -> None:
+    (tmp_path / "shop.py").write_text(SOURCE, encoding="utf-8")
+    missing = ServerSpec("missing", "Python", (".py",), ("no-such-language-server",))
+    servers = LanguageServers(tmp_path, [missing, fake_spec(tmp_path)], on_host=False)
+    executor = ContainerExecutor(tmp_path)
+
+    assert servers.spec_for("shop.py") is None  # not looked for yet: none, not this machine's
+    run(servers.locate(executor))
+
+    assert executor.asked == [["no-such-language-server", Path(sys.executable).name]]
+    assert servers.spec_for("shop.py") == servers.specs[1]
+    servers.approve(servers.specs[1])
+    assert run(checked(servers, executor, "shop.py", None)) == ""  # started, and answered
+
+
+def test_the_container_says_where_its_programs_are() -> None:
+    output = "pyright-langserver\t/usr/local/bin/pyright-langserver\t/usr/local/lib/x.js\njunk\n"
+    assert parse_found(output, ["pyright-langserver", "gopls"]) == {
+        "pyright-langserver": ("/usr/local/bin/pyright-langserver", "/usr/local/lib/x.js")
+    }
+    cli = "/usr/local/lib/node_modules/typescript-language-server/lib/cli.mjs"
+    assert tsserver_beside(cli) == "/usr/local/lib/node_modules/typescript/lib/tsserver.js"
+
+
+def test_the_jail_shows_a_server_from_outside_paths_and_gives_it_its_input(
+    tmp_path: Path,
+) -> None:
+    tools = tmp_path / "tools"
+    package = tools / "node_modules" / "pyright"
+    package.mkdir(parents=True)
+    (package / "langserver.js").write_text("", encoding="utf-8")
+    link = tmp_path / "bin-elsewhere" / "pyright-langserver"
+    link.parent.mkdir()
+    link.symlink_to(package / "langserver.js")
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    jail = JailExecutor(workspace, jail="/bin/true")
+
+    jail.reveal(str(link))
+    jail.reveal("/usr/bin/env")  # system folders are always there
+
+    spec = jail.spec(["pyright-langserver", "--stdio"], stdin=True)
+    assert str(tools.resolve()) in spec["read_only"]  # the folder holding its node_modules
+    assert jail.revealed == [str(tools.resolve())]
+    assert spec["stdin"] is True
+    assert "stdin" not in jail.spec(["ls"])  # so an older jail still runs everything else
+    assert program_folder(str(Path.home() / "x")) is None

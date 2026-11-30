@@ -401,9 +401,11 @@ fn prepare(spec: &Spec) -> Result<(CString, Vec<CString>, Vec<CString>), String>
     unsafe {
         // Its own session, so it has no terminal to reach back through.
         libc::setsid();
-        let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
-        if null >= 0 {
-            libc::dup2(null, 0);
+        if !spec.stdin {
+            let null = libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY);
+            if null >= 0 {
+                libc::dup2(null, 0);
+            }
         }
         libc::dup2(1, 2); // stdout and stderr together, as Zwans reads them
     }

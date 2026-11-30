@@ -4,7 +4,11 @@ Every command gets a fresh sandbox: its own user, PID, mount, network, IPC and U
 namespaces; a root that holds only the workspace (read-write), a private /tmp, and the
 system folders it needs (read-only); no network; memory and process limits; a seccomp
 allowlist; and Landlock path rules. Files still go through the workspace on this machine,
-as with the other executors.
+as with the other executors. The workspace keeps its path inside, so a language server
+running there is told the same file paths as one running here.
+
+The spec goes to the jail as the first line of its input. A program that is written to
+while it runs, such as a language server, gets the rest of that input as its own.
 
 Build the jail once:
     cargo build --release --manifest-path runtime/Cargo.toml
@@ -54,8 +58,6 @@ def find_jail() -> str:
 
 
 class JailExecutor(LocalExecutor):
-    interactive = False  # a command's input is how the jail is told what to run
-
     def at(self, root: Path) -> "LocalExecutor":
         raise ValueError(
             "Isolated subagents can't run here: the jail sees only the workspace folder."
@@ -74,6 +76,12 @@ class JailExecutor(LocalExecutor):
         self.jail = jail or find_jail()
         self.memory_mb = memory_mb
         self.max_processes = max_processes
+        self.revealed: list[str] = []  # folders of programs started from outside PATH's own
+
+    def reveal(self, program: str) -> None:
+        folder = program_folder(program)
+        if folder is not None and folder not in self.revealed:
+            self.revealed.append(folder)
 
     def shell_argv(self, command: str) -> list[str]:
         return ["bash", "-c", command]
@@ -81,22 +89,31 @@ class JailExecutor(LocalExecutor):
     def search_path(self, path: str) -> str:
         return self.relative(path)  # saved tool output isn't inside the jail
 
-    def spec(self, argv: Sequence[str]) -> dict[str, Any]:
+    def spec(self, argv: Sequence[str], stdin: bool = False) -> dict[str, Any]:
         env = command_env()
         env.update({"HOME": "/tmp", "TMPDIR": "/tmp"})  # the real home isn't there
-        return {
+        read_only = read_only_paths(env.get("PATH", ""), self.root)
+        read_only += [
+            folder
+            for folder in self.revealed
+            if not any(Path(folder).is_relative_to(known) for known in read_only)
+        ]
+        spec: dict[str, Any] = {
             "argv": list(argv),
             "workspace": str(self.root),
-            "read_only": read_only_paths(env.get("PATH", ""), self.root),
+            "read_only": read_only,
             "env": env,
             "memory_mb": self.memory_mb,
             "max_processes": self.max_processes,
         }
+        if stdin:  # only then, so a jail built before it knew the field still runs the rest
+            spec["stdin"] = True
+        return spec
 
     async def _spawn(
         self, argv: Sequence[str], background: bool = False, stdin: int = asyncio.subprocess.DEVNULL
     ) -> asyncio.subprocess.Process:
-        # `stdin` is never asked for here: this executor isn't `interactive`.
+        written = stdin == asyncio.subprocess.PIPE
         process = await asyncio.create_subprocess_exec(
             self.jail,
             cwd=self.root,
@@ -106,10 +123,35 @@ class JailExecutor(LocalExecutor):
             **own_process_group(),
         )
         assert process.stdin is not None
-        process.stdin.write(json.dumps(self.spec(argv)).encode("utf-8"))
+        line = json.dumps(self.spec(argv, stdin=written)) + "\n"  # JSON has no raw newlines
+        process.stdin.write(line.encode("utf-8"))
         await process.stdin.drain()
-        process.stdin.close()
+        if not written:
+            process.stdin.close()
         return process
+
+
+def program_folder(program: str) -> str | None:
+    """The folder a program needs visible to run, found from the real file behind it: the
+    folder holding its node_modules for a Node package, the environment around a .../bin
+    folder, or else its own folder. Never the home folder or one above it; None for a
+    program in the system folders, which are always there."""
+    real = Path(os.path.realpath(program))
+    if any(real.is_relative_to(folder) for folder in SYSTEM_FOLDERS):
+        return None
+    parts = real.parts
+    if "node_modules" in parts:
+        folder = Path(*parts[: parts.index("node_modules")])
+    elif real.parent.name == "bin":
+        folder = real.parent.parent
+    else:
+        folder = real.parent
+    home = Path.home().resolve()
+    if folder == home or home.is_relative_to(folder):
+        folder = real.parent  # ~/bin/tool: just its folder, not the home around it
+    if folder == home or home.is_relative_to(folder):
+        return None
+    return str(folder)
 
 
 def read_only_paths(path_variable: str, workspace: Path) -> list[str]:

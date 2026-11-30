@@ -35,6 +35,10 @@ Each command gets a fresh sandbox, made in this order:
    (Zwans's timeout or Ctrl+C), PID 1 gets SIGKILL from the kernel (`PR_SET_PDEATHSIG`)
    with the same effect.
 
+The spec is the first line of the jail's input. The command's input is /dev/null, unless
+the spec says `"stdin": true`: then the command reads the rest of the jail's input, which is
+how a language server running in the jail is talked to.
+
 The command's stdout and stderr come out together on the jail's stdout; the jail exits with
 its exit code, or 128 plus the signal that killed it. The jail's own messages go to stderr
 and start with `zwans-jail:`; if it can't build the sandbox it exits with 125.

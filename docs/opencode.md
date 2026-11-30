@@ -217,13 +217,15 @@ Ideas that use what Zwans has and OpenCode doesn't:
 
 - **Measure language-server feedback.** Run the hard and expert suites with `lsp` on and off
   and see whether errors after each edit save steps or cost tokens. OpenCode added and then
-  removed the feature without publishing a measurement either way. It needs evals that run
-  locally or under Seatbelt, since Docker and the jail have no servers, and it costs a paid
-  run (or a free, weaker one on a local 30B model).
-- **Language servers in the sandbox.** Install the servers in the Docker image and the jail's
-  root, so sandboxed sessions get them too.
-- **An `Lsp`-backed rename.** `textDocument/rename` returns every edit a rename needs; applied
-  through MultiEdit, with the permissions judging each file, it would make renames exact.
+  removed the feature without publishing a measurement either way. The Docker image now has
+  pyright and typescript-language-server, so the evals can run in Docker too; it costs a
+  paid run (or a free, weaker one on a local 30B model).
+- **Language servers in the sandbox** (done). The Docker image installs pyright and
+  typescript-language-server, Zwans looks for servers in the container, and the jail passes
+  a server its input and shows the folders it runs from.
+- **An `Lsp`-backed rename** (done). `Rename` with `line` applies the server's
+  `textDocument/rename` edits, with the policy judging each file they change before
+  anything is written.
 - **Agents in races.** `zwans race --agent reviewer` against another agent type, judged by
   the same checks, to compare agent prompts the way races compare models.
 - **A cache-aware background compaction.** OpenCode writes the summary early to reuse the

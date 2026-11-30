@@ -296,3 +296,19 @@ def test_read_only_paths_bring_tool_environments_but_not_the_home(tmp_path: Path
     assert str(env.parent) in found  # the environment, so its libraries come along
     assert str(home) not in found
     assert not any(Path(p).is_relative_to(workspace) for p in found)
+
+
+def test_a_program_written_to_reads_what_follows_the_spec(workspace: Path) -> None:
+    # As a language server is: the spec is the jail's first line, the rest is the program's.
+    async def go() -> bytes:
+        executor = JailExecutor(workspace, spill_dir=workspace.parent / "spill")
+        process = await executor.start_process(["head", "-n", "1"], stdin=True)
+        assert process.stdin is not None and process.stdout is not None
+        try:
+            process.stdin.write(b"hello from outside\n")
+            await process.stdin.drain()
+            return await asyncio.wait_for(process.stdout.readline(), 10)
+        finally:
+            await executor.stop_process(process)
+
+    assert asyncio.run(go()) == b"hello from outside\n"

@@ -31,6 +31,9 @@ class OutsideWorkspaceError(PermissionError):
 class LocalExecutor:
     # Whether a program it starts can be written to while it runs, as a Python session is.
     interactive = True
+    # Whether the programs its commands run are the ones on this machine's PATH, so a
+    # language server can be looked for here. Not so in a container, which has its own.
+    programs_on_host = True
 
     def __init__(
         self,
@@ -51,6 +54,26 @@ class LocalExecutor:
         """The same kind of executor, working in another folder: an isolated subagent's copy
         of the workspace (isolation.py)."""
         return LocalExecutor(root, self._shell, self.spill_dir, self.max_output_bytes)
+
+    @property
+    def command_root(self) -> Path:
+        """The workspace's path as the commands this executor runs see it. A language
+        server is told its files by these paths (lsp/client.py maps them)."""
+        return self.root
+
+    async def find_programs(self, names: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """Where each installed program is, as commands here would run it, and the real
+        file behind it once links are followed. Programs not installed are left out."""
+        found: dict[str, tuple[str, str]] = {}
+        for name in names:
+            with contextlib.suppress(FileNotFoundError):
+                path = find_program(name)
+                found[name] = (path, os.path.realpath(path))
+        return found
+
+    def reveal(self, program: str) -> None:
+        """Make an installed program, and what it needs beside it, visible to the commands
+        this executor runs. Here everything already is."""
 
     def resolve(self, path: str, *, reading: bool = False) -> Path:
         """Turn a path from the model into an absolute path, refusing anything outside the root."""
@@ -85,6 +108,10 @@ class LocalExecutor:
 
     async def write_bytes(self, path: str, data: bytes) -> None:
         await asyncio.to_thread(_write, self.resolve(path), data)
+
+    async def remove(self, path: str) -> None:
+        """Delete a file in the workspace, as a rename that moves it does."""
+        await asyncio.to_thread(self.resolve(path).unlink)
 
     async def run(self, argv: Sequence[str], timeout: float) -> CommandResult:
         process = await self._spawn(argv)

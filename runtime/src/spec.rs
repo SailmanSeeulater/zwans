@@ -1,4 +1,5 @@
-//! What to run and how tightly: the JSON object `zwans-jail` reads on stdin.
+//! What to run and how tightly: the JSON object `zwans-jail` reads on stdin, as its first
+//! line (or all of its input, when there's no newline).
 //!
 //! ```json
 //! {
@@ -42,6 +43,10 @@ pub struct Spec {
     /// The size of the private /tmp.
     #[serde(default = "default_tmp_mb")]
     pub tmp_mb: u64,
+    /// Whether the command reads the rest of the jail's input, after the spec's line, as a
+    /// language server does. Otherwise its input is /dev/null.
+    #[serde(default)]
+    pub stdin: bool,
 }
 
 fn default_memory_mb() -> u64 {

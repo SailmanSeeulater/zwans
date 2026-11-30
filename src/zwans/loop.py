@@ -33,7 +33,7 @@ from zwans.executor.local import LocalExecutor
 from zwans.ext.hooks import Hooks, HookSpec
 from zwans.followthrough import unfinished
 from zwans.lsp.client import LspError
-from zwans.lsp.servers import LanguageServers
+from zwans.lsp.servers import LanguageServers, ServerSpec
 from zwans.messages import (
     ContentBlock,
     ImageBlock,
@@ -236,6 +236,13 @@ async def run_turn(
                                 call_id=call.id,
                             )
                             refusal = f"A pre_tool hook blocked this call: {blocked.message}"
+                    if refusal is None and callable(getattr(tool, "prepare", None)):
+                        assert tool is not None
+                        async for step in prepare_call(permissions, tool, call, ctx):
+                            if isinstance(step, str):
+                                refusal = step
+                            else:
+                                yield step
                     if refusal is None and permissions is not None and tool is not None:
                         async for step in gate(permissions, tool, call, ctx):
                             if isinstance(step, str):
@@ -421,38 +428,86 @@ async def language_check(
     if not paths:
         return
     for spec in servers.to_approve(paths):
-        args = {"command": spec.command_text, "language": spec.language}
-        if permissions is not None:
-            verdict = permissions.check(SERVER_START, args)
-            unanswerable = verdict.decision == Decision.ASK and permissions.approver is None
-            if verdict.decision == Decision.DENY or unanswerable:
-                servers.refuse(spec)
-                continue
-        start = ToolUseBlock(id=f"{call.id}-lsp-{spec.name}", name=LANGUAGE_SERVER, input=args)
-        yield ToolCallRequested(call_id=start.id, name=LANGUAGE_SERVER, args=args, by="zwans")
-        refusal: str | None = None
-        if permissions is not None:
-            async for step in gate(permissions, SERVER_START, start, ctx):
-                if isinstance(step, str):
-                    refusal = step
-                else:
-                    yield step
-        if refusal is not None:
-            servers.refuse(spec)
-            yield ToolResult(call_id=start.id, content=refusal, is_error=True)
-            continue
-        servers.approve(spec)
         first = next(path for path in paths if servers.spec_for(path) == spec)
-        try:
-            await servers.client(spec, servers.root / executor.relative(first), executor)
-        except LspError as exc:
-            yield ToolResult(call_id=start.id, content=str(exc), is_error=True)
-            continue
-        said = f"Started {spec.name} for {spec.language} files."
-        yield ToolResult(call_id=start.id, content=said)
+        file = servers.root / executor.relative(first)
+        async for step in start_server(servers, permissions, spec, file, call, ctx):
+            if not isinstance(step, str):  # why it didn't start is said once, if at all
+                yield step
     notes = await servers.check(paths, output.diff, executor)
     if notes:
         yield replace(output, content=f"{output.content}\n\n{notes}")
+
+
+async def start_server(
+    servers: LanguageServers,
+    permissions: Permissions | None,
+    spec: ServerSpec,
+    file: Path,
+    call: ToolUseBlock,
+    ctx: ToolContext,
+) -> AsyncIterator[Event | str]:
+    """Start a language server for a call, once the policy allows its command. Yields the
+    events (it shows as a call Zwans made), then, when it didn't start, why.
+
+    A server the policy refuses, or one that would need asking with nobody to ask, isn't
+    started and isn't asked about again this session; that one shows nothing."""
+    executor = ctx.executor
+    assert isinstance(executor, LocalExecutor)
+    args = {"command": spec.command_text, "language": spec.language}
+    if permissions is not None:
+        verdict = permissions.check(SERVER_START, args)
+        unanswerable = verdict.decision == Decision.ASK and permissions.approver is None
+        if verdict.decision == Decision.DENY or unanswerable:
+            servers.refuse(spec)
+            yield f"{spec.name} wasn't allowed to start: {verdict.reason or 'nobody to ask'}."
+            return
+    start = ToolUseBlock(id=f"{call.id}-lsp-{spec.name}", name=LANGUAGE_SERVER, input=args)
+    yield ToolCallRequested(call_id=start.id, name=LANGUAGE_SERVER, args=args, by="zwans")
+    refusal: str | None = None
+    if permissions is not None:
+        async for step in gate(permissions, SERVER_START, start, ctx):
+            if isinstance(step, str):
+                refusal = step
+            else:
+                yield step
+    if refusal is not None:
+        servers.refuse(spec)
+        yield ToolResult(call_id=start.id, content=refusal, is_error=True)
+        yield f"{spec.name} wasn't allowed to start: {refusal}"
+        return
+    servers.approve(spec)
+    try:
+        await servers.client(spec, file, executor)
+    except LspError as exc:
+        yield ToolResult(call_id=start.id, content=str(exc), is_error=True)
+        yield str(exc)
+        return
+    said = f"Started {spec.name} for {spec.language} files."
+    yield ToolResult(call_id=start.id, content=said)
+
+
+async def prepare_call(
+    permissions: Permissions | None, tool: Tool[Any], call: ToolUseBlock, ctx: ToolContext
+) -> AsyncIterator[Event | str]:
+    """Before the policy judges a call it can judge only once a language server has
+    answered: a Rename by meaning, whose files are the ones the server's edits change. Starts
+    the server the call needs, as `language_check` does, then has the tool work its edits
+    out. Yields events, then, when the call can't go on, the message for the model."""
+    servers = getattr(tool, "servers", None)
+    needed = getattr(tool, "server_to_start", None)
+    executor = ctx.executor
+    if isinstance(servers, LanguageServers) and callable(needed):
+        found = needed(call.input)
+        if found is not None and isinstance(executor, LocalExecutor):
+            spec, file = found
+            async for step in start_server(servers, permissions, spec, file, call, ctx):
+                yield step
+                if isinstance(step, str):
+                    return
+    try:
+        await tool.prepare(call.input, ctx)  # type: ignore[attr-defined]
+    except (ToolError, OSError) as exc:
+        yield str(exc)
 
 
 async def _preview(tool: Tool[Any], call: ToolUseBlock, ctx: ToolContext) -> str | None:

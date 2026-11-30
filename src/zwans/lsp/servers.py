@@ -9,6 +9,9 @@ do it: rust-analyzer without build scripts, proc macros or `cargo check` on save
 typescript-language-server with the tsserver installed beside it rather than the project's
 `node_modules`, and without downloading type packages, gopls without downloading a Go
 toolchain or modules. A config entry with its own `initialization` can turn these back on.
+
+Servers are looked for where the executor runs commands: on this machine's PATH, which the
+jail shares, or, for Docker, in the container, asked once when the session starts (`locate`).
 """
 
 import asyncio
@@ -22,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from zwans.executor.local import LocalExecutor, find_program
-from zwans.lsp.client import LspClient, LspError, from_utf16
+from zwans.lsp.client import LspClient, LspError, PathMap, from_utf16
 
 if TYPE_CHECKING:
     from zwans.config import LspServerConfig
@@ -163,20 +166,14 @@ def installed(program: str) -> str | None:
         return None
 
 
-def typescript_initialization(program: str, base: Mapping[str, Any]) -> dict[str, Any]:
-    """typescript-language-server's options, pointed at the tsserver installed beside it, so a
-    project's own `node_modules/typescript` isn't what runs."""
-    options = dict(base)
-    if "tsserver" in options:
-        return options
-    here = Path(os.path.realpath(program)).parent
+def tsserver_beside(real: str) -> str | None:
+    """Where the tsserver installed beside typescript-language-server would be, from the real
+    file behind its command, so a project's own `node_modules/typescript` isn't what runs."""
+    here = Path(real).parent
     for folder in (here, *here.parents):
         if folder.name == "node_modules":
-            tsserver = folder / "typescript" / "lib" / "tsserver.js"
-            if tsserver.is_file():
-                options["tsserver"] = {"path": str(tsserver)}
-            break
-    return options
+            return str(folder / "typescript" / "lib" / "tsserver.js")
+    return None
 
 
 @dataclass
@@ -189,10 +186,13 @@ class LanguageServers:
     """The session's language servers, started as they're needed. `approve` a server (once the
     policy has allowed its command) before it's started for a file."""
 
-    def __init__(self, root: Path, specs: Sequence[ServerSpec]) -> None:
+    def __init__(self, root: Path, specs: Sequence[ServerSpec], *, on_host: bool = True) -> None:
         self.root = root.resolve()
         self.specs = list(specs)
+        # Whether programs are looked for on this machine; if not, only `locate` finds them.
+        self.on_host = on_host
         self._where: dict[str, str | None] = {}  # program -> its path, once looked up
+        self._real: dict[str, str] = {}  # program -> the real file behind it, from `locate`
         self._approved: set[str] = set()
         self._refused: set[str] = set()
         self.failed: dict[str, str] = {}  # server name -> why it couldn't start
@@ -212,8 +212,26 @@ class LanguageServers:
 
     def _found(self, program: str) -> str | None:
         if program not in self._where:
+            if not self.on_host:
+                return None  # not located in the sandbox (yet)
             self._where[program] = installed(program)
         return self._where[program]
+
+    async def locate(self, executor: LocalExecutor) -> None:
+        """Look for every server's program where the executor runs commands, all at once:
+        for Docker, one `docker exec` when the session starts. One that can't be asked
+        finds none."""
+        wanted = (name for spec in self.specs for name in (spec.needs, spec.command[0]))
+        names = list(dict.fromkeys(wanted))
+        try:
+            found = await executor.find_programs(names)
+        except Exception:  # a container that can't be asked has no servers to offer
+            found = {}
+        for name in names:
+            path, real = found.get(name, (None, None))
+            self._where[name] = path
+            if real:
+                self._real[name] = real
 
     def root_for(self, spec: ServerSpec, file: Path) -> Path:
         """The nearest folder above the file, inside the workspace, that holds one of the
@@ -250,6 +268,9 @@ class LanguageServers:
     def approved(self, spec: ServerSpec) -> bool:
         return spec.name in self._approved
 
+    def refused(self, spec: ServerSpec) -> bool:
+        return spec.name in self._refused
+
     def is_running(self, spec: ServerSpec, file: Path) -> bool:
         running = self._running.get((spec.name, self.root_for(spec, file)))
         return running is not None and running.client.stopped is None
@@ -279,11 +300,16 @@ class LanguageServers:
         if found is None:
             raise LspError(f"{spec.command[0]} isn't installed")
         argv = [found, *spec.command[1:]]
+        executor.reveal(found)  # the jail shows only what's on PATH, unless told
         initialization = dict(spec.initialization)
-        if spec.name == "typescript" and (program := self._found(spec.needs)):
-            initialization = typescript_initialization(program, initialization)
+        if spec.name == "typescript" and "tsserver" not in initialization:
+            tsserver = await self._tsserver(spec, executor)
+            if tsserver is not None:
+                initialization["tsserver"] = {"path": tsserver}
+        paths = PathMap(executor.root, executor.command_root)
         # The server's own log output goes nowhere: it would run into the messages.
-        cd = f"cd {shlex.quote(str(root))} && " if root != executor.root else ""
+        inside = paths.to_inside(root)
+        cd = f"cd {shlex.quote(str(inside))} && " if root != executor.root else ""
         command = f"{cd}exec {shlex.join(argv)} 2>/dev/null"
         process = await executor.start_process(executor.shell_argv(command), stdin=True)
         assert process.stdin is not None and process.stdout is not None
@@ -291,13 +317,28 @@ class LanguageServers:
         async def stop() -> None:
             await executor.stop_process(process)
 
-        client = LspClient(process.stdout, process.stdin, root, stop, dict(spec.settings))
+        settings = dict(spec.settings)
+        client = LspClient(process.stdout, process.stdin, root, stop, settings, paths)
         try:
             await client.start(initialization)
         except BaseException:
             await client.close()
             raise
         return client
+
+    async def _tsserver(self, spec: ServerSpec, executor: LocalExecutor) -> str | None:
+        """The tsserver beside typescript-language-server, where the server will run."""
+        program = self._found(spec.needs)
+        if program is None:
+            return None
+        real = self._real.get(spec.needs) or os.path.realpath(program)
+        tsserver = tsserver_beside(real)
+        if tsserver is None:
+            return None
+        if self.on_host:
+            return tsserver if Path(tsserver).is_file() else None
+        result = await executor.run(["test", "-f", tsserver], timeout=10)
+        return tsserver if result.exit_code == 0 else None
 
     async def errors(
         self, path: str, executor: LocalExecutor, *, wait: bool = True
