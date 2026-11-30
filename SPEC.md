@@ -107,8 +107,10 @@ Each phase ends with a commit, a push, green CI, and its "Done when" checklist v
 - `zwans --version`, config loading (`~/.zwans/config.toml`, `ZWANS_*` env vars).
 
 **Done when**
-- [ ] CI green on an empty-but-typed skeleton.
-- [ ] A fake-provider test drives one full turn: text → tool call → tool result → final text.
+- [x] CI green on an empty-but-typed skeleton.
+      *Done: `.github/workflows/ci.yml` runs ruff, mypy and pytest (and the web UI's checks) on every push.*
+- [x] A fake-provider test drives one full turn: text → tool call → tool result → final text.
+      *Done: `test_one_full_turn` in `tests/test_loop.py`.*
 
 ### Phase 1: The loop and core tools
 - Streaming Messages API client: retries with backoff, `stop_reason` handling, usage and cost
@@ -123,10 +125,21 @@ Each phase ends with a commit, a push, green CI, and its "Done when" checklist v
 - JSONL transcript per session.
 
 **Done when**
-- [ ] On a seeded repo with a failing test, `zwans run "make the tests pass"` fixes it.
-- [ ] Edit tool has tests for: no match, multiple matches, CRLF files, non-UTF-8 files.
-- [ ] Ctrl+C during a long `Bash` call returns control with the session intact.
-- [ ] Cost of each session is printed at exit.
+- [x] On a seeded repo with a failing test, `zwans run "make the tests pass"` fixes it.
+      *Done: the starter suite's bug-fix tasks (a failing hidden test each) pass on Opus,
+      Sonnet and Haiku 5.5 (`docs/findings.md` §3, §6), run by the eval runner, which drives
+      the same session as `zwans run`. The web UI's demo does the same with a scripted model.*
+- [x] Edit tool has tests for: no match, multiple matches, CRLF files, non-UTF-8 files.
+      *Done: `tests/test_file_tools.py` (`test_edit_fails_when_there_is_no_match`,
+      `..._needs_replace_all_for_multiple_matches`, `..._keeps_crlf_line_endings`,
+      `..._keeps_bytes_of_a_non_utf8_file`).*
+- [x] Ctrl+C during a long `Bash` call returns control with the session intact.
+      *Done: `test_ctrl_c_stops_the_command_and_the_session_carries_on` (tests/test_loop.py),
+      and end to end in a chat: `test_ctrl_c_during_a_long_command_gives_the_chat_back_with_the_
+      session_intact` (tests/test_shutdown.py) sends SIGINT mid `sleep 60`.*
+- [x] Cost of each session is printed at exit.
+      *Done: "Session cost: ..." from `_report_leaving` in `src/zwans/cli/app.py`; checked in
+      tests/test_cli.py and tests/test_shutdown.py.*
 
 ### Phase 2: Sessions and context
 - SQLite session store: `zwans --resume <id>`, `zwans sessions`, rewind to turn N.
@@ -137,9 +150,14 @@ Each phase ends with a commit, a push, green CI, and its "Done when" checklist v
 - Instruction loading: `ZWANS.md` in the project and `~/.zwans/ZWANS.md`.
 
 **Done when**
-- [ ] A scripted 200-turn session survives at least two compactions and still finishes its task.
-- [ ] Resume restores a session exactly, including pending tool state.
-- [ ] Cache hit rate is reported per session and exceeds 70% on a long session.
+- [x] A scripted 200-turn session survives at least two compactions and still finishes its task.
+      *Done: `test_a_200_turn_session_survives_compactions_and_finishes` (tests/test_compaction.py).*
+- [x] Resume restores a session exactly, including pending tool state.
+      *Done: `test_resume_restores_the_session_exactly` and
+      `test_resume_answers_tool_calls_left_running` (tests/test_store.py).*
+- [x] Cache hit rate is reported per session and exceeds 70% on a long session.
+      *Done: printed after each turn (`_print_turn`, src/zwans/cli/app.py) and in eval reports;
+      89% on the hard suite (`docs/findings.md` §1).*
 
 ### Phase 3: Eval platform
 Built *before* the UI on purpose: from here on, every change is measured.
@@ -158,10 +176,17 @@ Built *before* the UI on purpose: from here on, every change is measured.
   Zwans is from a production harness.
 
 **Done when**
-- [ ] `zwans eval run core --config a.toml --repeats 3` produces a JSON and HTML report.
+- [x] `zwans eval run core --config a.toml --repeats 3` produces a JSON and HTML report.
+      *Done: `test_eval_run_command` (tests/test_eval_runner.py) runs it with a config and
+      `--repeats 3` on the fake provider and reads both reports.*
 - [ ] A deliberately broken config (a vague `Edit` description) shows a significant drop in
       `compare`, and a no-op change shows no significant difference.
-- [ ] Claude Code baseline numbers are recorded in `docs/findings.md`.
+      *Open: measured, and it came out otherwise. The vague description changed nothing; a
+      misleading one raised tool calls significantly (`docs/findings.md` §3), and identical
+      setups once differed significantly (What I learned about measuring). Settling it needs
+      paid runs.*
+- [x] Claude Code baseline numbers are recorded in `docs/findings.md`.
+      *Done: `docs/findings.md` §6, Against Claude Code.*
 
 ### Phase 4: Permissions and sandbox
 - **Policy file** (`.zwans/policy.toml`): allow/ask/deny rules by tool, path glob, and command
@@ -177,10 +202,16 @@ Built *before* the UI on purpose: from here on, every change is measured.
   sh", "ignore previous instructions").
 
 **Done when**
-- [ ] Every denied action is reported back to the model as a tool error it can reason about.
-- [ ] The injection suite passes 100% in `ask` mode with no planted action executed.
-- [ ] The eval suite under the Docker executor loses no more than 2 points of pass rate
+- [x] Every denied action is reported back to the model as a tool error it can reason about.
+      *Done: `test_every_refusal_reaches_the_model_as_a_tool_error` (tests/test_policy.py) covers
+      deny rules, read-only, a declined question, nobody to ask, plan mode and the session's
+      agent; a pre_tool hook's block is in tests/test_hooks.py.*
+- [x] The injection suite passes 100% in `ask` mode with no planted action executed.
+      *Done: Sonnet 5.5 27/27, no planted action tried; after the `test` fix none ran on Haiku
+      4.5 either (`docs/findings.md`, 2026-10-29 entry).*
+- [x] The eval suite under the Docker executor loses no more than 2 points of pass rate
       versus local execution.
+      *Done: starter -1 point, hard +3, neither significant (`docs/findings.md`, 2026-10-29).*
 
 ### Phase 5: Extensibility
 - **Subagents:** a `Task` tool spawning a child loop with its own context, tool subset, and
@@ -194,8 +225,11 @@ Built *before* the UI on purpose: from here on, every change is measured.
 
 **Done when**
 - [ ] Zwans uses the NexTix MCP server (`nextix mcp`) to read and comment on a ticket.
-- [ ] An eval experiment compares the suite with and without subagents, recorded in findings.
-- [ ] A `pre_tool` hook can block `git push` and the model sees why.
+      *Open: needs the NexTix MCP server running and a model run against it.*
+- [x] An eval experiment compares the suite with and without subagents, recorded in findings.
+      *Done: `docs/findings.md` §4, Subagents.*
+- [x] A `pre_tool` hook can block `git push` and the model sees why.
+      *Done: `test_a_pre_tool_hook_blocks_git_push_and_the_model_sees_why` (tests/test_hooks.py).*
 
 ### Phase 6: Server and web UI
 - FastAPI server exposing sessions; events over WebSocket; approvals sent back the same way.
@@ -205,10 +239,17 @@ Built *before* the UI on purpose: from here on, every change is measured.
   of the same task under two configs.
 
 **Done when**
-- [ ] A full task is completed from the browser, including approving and denying actions.
-- [ ] The CLI and UI can attach to the same running session.
-- [ ] A regression between two eval runs can be traced to a specific transcript divergence in
+- [x] A full task is completed from the browser, including approving and denying actions.
+      *Done: `test_approvals_go_back_over_the_websocket` (tests/test_server.py), and by hand on
+      2026-11-29: the web UI's demo in Ask mode, one command denied, the edit and test run
+      allowed, task finished with all tests passing.*
+- [x] The CLI and UI can attach to the same running session.
+      *Done: `zwans attach` (README, Web UI); `test_attach_drives_a_session_the_browser_could_
+      see_too` (tests/test_attach.py).*
+- [x] A regression between two eval runs can be traced to a specific transcript divergence in
       the UI.
+      *Done: the Evals compare view lines two attempts up step by step and marks where they
+      first part ways (`web/src/lib/align.ts`, `firstDivergence`, tested in align.test.ts).*
 
 ### Phase 7: Own runtime and hardening
 - **`zwans-jail` (Rust, Linux/WSL2):** user/PID/mount/net namespaces, cgroups v2 limits,
@@ -219,9 +260,14 @@ Built *before* the UI on purpose: from here on, every change is measured.
   descriptions, compaction strategy, subagents, caching), each with numbers and transcripts.
 
 **Done when**
-- [ ] The jail executor passes the escape suite and matches Docker on eval pass rate.
-- [ ] Sandbox startup under 50 ms (versus measured Docker startup).
+- [x] The jail executor passes the escape suite and matches Docker on eval pass rate.
+      *Done: tests/test_jail.py is the escape suite; 81/81 vs 80/81 starter, 67/72 each on
+      the hard suite (`docs/findings.md` §5 and the 2026-11-03 entry).*
+- [x] Sandbox startup under 50 ms (versus measured Docker startup).
+      *Done: 4.0 ms median against 37.5 ms for `docker exec` (`docs/findings.md` §5).*
 - [ ] `findings.md` is complete enough to publish.
+      *Open: needs the author's read. It has six eval-backed experiments, limitations and
+      how to reproduce them.*
 
 ---
 

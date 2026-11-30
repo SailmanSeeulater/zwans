@@ -1,9 +1,28 @@
+import json
+import shutil
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from zwans.checkpoints import Change
-from zwans.races import Lane, Race, RaceError, copy_project, keep, load, save
+from zwans.cli.app import app
+from zwans.messages import TextBlock, ToolUseBlock
+from zwans.providers.base import ModelResponse
+from zwans.races import (
+    Checked,
+    Lane,
+    Race,
+    RaceError,
+    agent_name,
+    copy_project,
+    keep,
+    label,
+    load,
+    recent,
+    save,
+    sides,
+)
 
 
 def test_a_copy_has_the_files_and_history_links_dependencies_and_skips_caches(
@@ -69,3 +88,123 @@ def test_a_race_is_saved_and_loaded(tmp_path: Path) -> None:
         load(tmp_path, "missing")
     with pytest.raises(RaceError):
         load(tmp_path, "../etc")
+
+
+def test_each_side_gets_its_own_or_a_shared_model_and_agent_type() -> None:
+    assert sides([], "m") == ["m", "m"]
+    assert sides(["x"], "m") == ["x", "x"]
+    assert sides(["x", "y"], "m") == ["x", "y"]
+    with pytest.raises(RaceError, match="at most 2"):
+        sides(["x", "y", "z"], "m")
+    assert [agent_name(name) for name in (None, "", "off", "None", " coder ")] == [
+        "",
+        "",
+        "",
+        "",
+        "coder",
+    ]
+    assert label(Lane(model="m", folder="/a", agent="coder")) == "m as coder"
+    assert label(Lane(model="m", folder="/a")) == "m"
+
+
+def test_a_race_keeps_its_check_and_what_it_said_about_each_side(tmp_path: Path) -> None:
+    race = Race(id="r1", prompt="Fix it", workspace="/w", created_at="now", check="pytest -q")
+    race.lanes.append(
+        Lane(
+            model="a",
+            folder="/a",
+            agent="reviewer",
+            checked=Checked(exit_code=1, output="1 failed", at="now"),
+        )
+    )
+    race.lanes.append(Lane(model="b", folder="/b"))
+    save(tmp_path, race)
+
+    loaded = load(tmp_path, race.id)
+
+    assert loaded == race
+    assert loaded.lanes[0].checked is not None and not loaded.lanes[0].checked.passed
+    assert loaded.lanes[1].checked is None
+
+
+READER = """---
+name: reader
+description: Reads the code and changes nothing.
+permissions: read-only
+---
+Only read.
+"""
+
+
+def _script(tmp_path: Path, *responses: ModelResponse) -> Path:
+    path = tmp_path / "script.json"
+    path.write_text(json.dumps([r.model_dump(mode="json") for r in responses]))
+    return path
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_zwans_race_runs_two_agent_types_and_judges_both_with_the_check(tmp_path: Path) -> None:
+    workspace = tmp_path / "work"
+    (workspace / ".zwans" / "agents").mkdir(parents=True)
+    (workspace / ".zwans" / "agents" / "reader.md").write_text(READER)
+    write = ToolUseBlock(id="w1", name="Write", input={"path": "hello.txt", "content": "hi\n"})
+    # Both sides replay this: the reader's write is refused, the other side's isn't.
+    script = _script(
+        tmp_path,
+        ModelResponse(content=[write], stop_reason="tool_use"),
+        ModelResponse(content=[TextBlock(text="Done.")], stop_reason="end_turn"),
+    )
+    home = tmp_path / "home"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "race",
+            "Write hello.txt",
+            "-w",
+            str(workspace),
+            "--agent",
+            "reader",
+            "--agent",
+            "off",
+            "--check",
+            "test -f hello.txt",
+            "--mode",
+            "auto",
+            "--budget",
+            "1",
+            "--fake-script",
+            str(script),
+        ],
+        env={"ZWANS_HOME": str(home)},
+    )
+
+    assert result.exit_code == 0, result.output
+    [saved] = recent(home)
+    a, b = saved.lanes
+    assert (a.agent, b.agent) == ("reader", "")
+    assert saved.check == "test -f hello.txt" and saved.budget == 1
+    assert a.checked is not None and not a.checked.passed
+    assert b.checked is not None and b.checked.passed
+    assert not (Path(a.folder) / "hello.txt").exists()
+    assert (Path(b.folder) / "hello.txt").read_text() == "hi\n"
+    assert not (workspace / "hello.txt").exists()  # the project itself is untouched
+    assert "as reader" in result.output
+    assert "check failed (exit 1)" in result.output and "check passed" in result.output
+
+
+def test_zwans_race_refuses_an_agent_type_that_isnt_there(tmp_path: Path) -> None:
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    script = _script(tmp_path)
+
+    result = CliRunner().invoke(
+        app,
+        ["race", "Hi", "-w", str(workspace), "--agent", "nobody", "--fake-script", str(script)],
+        env={"ZWANS_HOME": str(tmp_path / "home")},
+    )
+
+    assert result.exit_code == 2
+    assert "no agent type called nobody" in result.output
+    assert recent(tmp_path / "home") == []
+    assert not list((tmp_path / "home" / "races").glob("*/a"))

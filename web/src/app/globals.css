@@ -4626,8 +4626,56 @@ td.wf-time {
 .race-lane-foot {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
   padding: 10px 14px;
   border-top: 1px solid var(--edge);
+}
+/* A race's agent types and check */
+.race-agent {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.race-agent-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.race-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.race-check .input {
+  flex: 1;
+  min-width: 0;
+}
+.race-check-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.race-check-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.race-check-tag[data-state="passed"] {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 13%, transparent);
+}
+.race-check-tag[data-state="failed"],
+.race-check-tag[data-state="timed-out"] {
+  color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 13%, transparent);
 }
 @media (max-width: 900px) {
   .race-page {

@@ -11,7 +11,7 @@ import contextlib
 import logging
 import shutil
 import uuid
-from collections.abc import Callable, Coroutine, Mapping, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -593,23 +593,6 @@ def _app_error(message: str) -> Message:
     return {"content": [{"type": "text", "text": message}], "isError": True}
 
 
-def share_budget(budget: float, lanes: list[LiveSession]) -> None:
-    """Cap what a race's sessions spend between them, on top of each one's own cap: once
-    their costs add up to `budget`, neither makes another model call."""
-
-    def cap(own: Callable[[], str | None] | None) -> Callable[[], str | None]:
-        def limit() -> str | None:
-            spent = sum(lane.opened.meter.session_dollars for lane in lanes)
-            if spent >= budget:
-                return f"${spent:.2f} of the race's ${budget:.2f} budget spent"
-            return own() if own is not None else None
-
-        return limit
-
-    for lane in lanes:
-        lane.opened.session.limit = cap(lane.opened.session.limit)
-
-
 @dataclass
 class HubSettings:
     config: Config
@@ -625,6 +608,7 @@ class SessionHub:
         self.settings = settings
         self.live: dict[str, LiveSession] = {}
         self._opening = asyncio.Lock()  # so two clients resuming at once get one session
+        self._checking: set[asyncio.Task[None]] = set()  # races' checks, waiting or running
 
     async def create(
         self, workspace: Path, mode: str | None = None, model: str | None = None
@@ -647,16 +631,24 @@ class SessionHub:
         models: Sequence[str],
         mode: str | None = None,
         budget: float | None = None,
+        agents: Sequence[str | None] = (),
+        check: str = "",
     ) -> races.Race:
         """Give `prompt` to each of `models` at once, each in its own copy of `workspace`,
-        with `budget` dollars between them when it's set. Raises FileNotFoundError,
-        RaceError, or ConfigError for a model that can't be used."""
+        with `budget` dollars between them when it's set. `agents` gives each side the agent
+        type it works as (None or "" for none); `check` is a command run in each side's copy
+        once its turn ends, to judge it. Raises FileNotFoundError, RaceError, or ConfigError
+        for a model or agent type that can't be used."""
         if budget is not None and not budget > 0:
             raise races.RaceError("A race's budget is more than $0, or none.")
         if not workspace.is_dir():
             raise FileNotFoundError(f"{workspace} isn't a folder")
         if len(models) != len(races.LANES):
             raise races.RaceError(f"A race takes {len(races.LANES)} models.")
+        if agents and len(agents) != len(races.LANES):
+            raise races.RaceError(
+                f"A race takes an agent type for each of its {len(races.LANES)} sides."
+            )
         if not prompt.strip():
             raise races.RaceError("Give the models a task.")
         home = self.settings.config.home
@@ -666,17 +658,26 @@ class SessionHub:
             workspace=str(workspace.resolve()),
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
             budget=budget,
+            check=check.strip(),
         )
+        names = [races.agent_name(agent) for agent in agents] or [""] * len(races.LANES)
         folder = home / races.RACES / race.id
         opened: list[LiveSession] = []
         try:
-            for letter, model in zip(races.LANES, models, strict=True):
+            for letter, model, agent in zip(races.LANES, models, names, strict=True):
                 copy = folder / letter
                 await asyncio.to_thread(races.copy_project, workspace, copy)
                 live = await self.create(copy, mode=mode, model=model)
                 opened.append(live)
+                if agent:
+                    live.set_agent(agent)  # which may bring its own model
                 race.lanes.append(
-                    races.Lane(model=live.opened.model, folder=str(copy), session_id=live.id)
+                    races.Lane(
+                        model=live.opened.model,
+                        folder=str(copy),
+                        session_id=live.id,
+                        agent=agent,
+                    )
                 )
         except BaseException:
             for live in opened:
@@ -685,10 +686,51 @@ class SessionHub:
             raise
         races.save(home, race)
         if budget is not None:
-            share_budget(budget, opened)
+            races.share_budget(budget, [live.opened for live in opened])
         for live in opened:
             live.prompt(race.prompt)
+            if race.check:
+                checking = asyncio.create_task(self._check_when_done(race.id, live))
+                self._checking.add(checking)
+                checking.add_done_callback(self._checking.discard)
         return race
+
+    async def _check_when_done(self, race_id: str, live: LiveSession) -> None:
+        """Once a race's side ends its first turn, run the race's check in its copy."""
+        if live.turn is not None:
+            await asyncio.wait([live.turn])  # however it ended: stopped and out of money too
+        try:
+            await self._check_lane(race_id, live)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # its session closed under it, or the sandbox went away
+            log.warning("couldn't check race %s's session %s", race_id, live.id, exc_info=True)
+
+    async def _check_lane(self, race_id: str, live: LiveSession) -> None:
+        home = self.settings.config.home
+        command = races.load(home, race_id).check
+        checked = await races.run_check(live.opened.executor, command)
+        race = races.load(home, race_id)  # again: the other side may have saved meanwhile
+        for lane in race.lanes:
+            if lane.session_id == live.id:
+                lane.checked = checked
+        races.save(home, race)
+
+    async def check_race(self, race_id: str) -> races.Race:
+        """Run a race's check again in each side's copy, as after more turns. Raises
+        RaceError, or Busy while either side is working."""
+        race = races.load(self.settings.config.home, race_id)
+        if not race.check:
+            raise races.RaceError("This race has no check to run.")
+        sides = [
+            self.live.get(lane.session_id) or await self.resume(lane.session_id)
+            for lane in race.lanes
+        ]
+        if any(live.running for live in sides):
+            raise Busy("Wait for both sides to finish before checking them.")
+        for live in sides:
+            await self._check_lane(race_id, live)
+        return races.load(self.settings.config.home, race_id)
 
     def race_status(self, race: races.Race) -> dict[str, Any]:
         """A race as saved, with where each of its sessions stands and what they've cost."""
@@ -896,5 +938,7 @@ class SessionHub:
             live._broadcast(live.status())
 
     async def close_all(self) -> None:
+        for checking in list(self._checking):
+            checking.cancel()
         for session_id in list(self.live):
             await self.close(session_id)

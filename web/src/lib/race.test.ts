@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { laneState, readBudget, shares } from "./race";
+import { checkState, laneState, readBudget, shares, sideLabel } from "./race";
 
 describe("laneState", () => {
   it("puts a question first, then work, then how the last turn ended", () => {
@@ -37,5 +37,23 @@ describe("readBudget", () => {
     expect(readBudget("off")).toBeNull();
     expect(readBudget("-1")).toBeNaN();
     expect(readBudget("lots")).toBeNaN();
+  });
+});
+
+describe("sideLabel", () => {
+  it("names the agent type after the model when the side has one", () => {
+    expect(sideLabel("claude-opus-5-5", "reviewer")).toBe("claude-opus-5-5 as reviewer");
+    expect(sideLabel("claude-opus-5-5", "")).toBe("claude-opus-5-5");
+    expect(sideLabel("claude-opus-5-5", undefined)).toBe("claude-opus-5-5");
+  });
+});
+
+describe("checkState", () => {
+  it("is pending until the check ran, then says how it went", () => {
+    expect(checkState("", null)).toBe("none");
+    expect(checkState("pytest -q", null)).toBe("pending");
+    expect(checkState("pytest -q", { exit_code: 0 })).toBe("passed");
+    expect(checkState("pytest -q", { exit_code: 1 })).toBe("failed");
+    expect(checkState("pytest -q", { exit_code: null })).toBe("timed-out");
   });
 });

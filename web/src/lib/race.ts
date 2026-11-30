@@ -53,3 +53,18 @@ export function readBudget(text: string): number | null {
   const value = Number(trimmed);
   return Number.isFinite(value) && value > 0 ? value : NaN;
 }
+
+/** A side as people read it: its model, and its agent type when it has one. */
+export function sideLabel(model: string, agent: string | undefined): string {
+  return agent ? `${model} as ${agent}` : model;
+}
+
+export type CheckState = "none" | "pending" | "passed" | "failed" | "timed-out";
+
+/** What a race's check says about one side: nothing without a check, pending until it ran. */
+export function checkState(check: string | undefined, checked: { exit_code: number | null } | null): CheckState {
+  if (!check) return "none";
+  if (!checked) return "pending";
+  if (checked.exit_code === null) return "timed-out";
+  return checked.exit_code === 0 ? "passed" : "failed";
+}

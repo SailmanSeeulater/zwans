@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator, Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -554,6 +555,70 @@ def test_a_race_budget_is_shared_by_both_models(server: Server) -> None:
     assert all(lane["live"] and not lane["running"] for lane in status["lanes"])
     assert [r["id"] for r in listed] == [race["id"]]
     assert refused.status_code == 400 and "more than $0" in refused.json()["detail"]
+
+
+def _checked(server: Server, race_id: str) -> dict[str, Any]:
+    """The race once its check has run on both sides."""
+    for _ in range(200):
+        race: dict[str, Any] = server.client.get(f"/api/races/{race_id}", headers=AUTH).json()
+        if all(lane["checked"] for lane in race["lanes"]):
+            return race
+        time.sleep(0.05)
+    raise AssertionError(f"the check never ran: {race}")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_race_can_give_each_side_an_agent_type_and_judge_both_with_a_check(
+    server: Server,
+) -> None:
+    agents = server.workspace / ".zwans" / "agents"
+    agents.mkdir(parents=True)
+    (agents / "reader.md").write_text(
+        "---\nname: reader\ndescription: Reads only.\npermissions: read-only\n---\nOnly read.\n"
+    )
+    (agents / "helper.md").write_text(
+        "---\nname: helper\ndescription: Helps.\nmode: subagent\n---\n"
+    )
+    server.scripts += [
+        FakeProvider([write("hello.txt", "hi\n"), say("A done.")]),
+        FakeProvider([write("hello.txt", "hi\n"), say("B done.")]),
+    ]
+    body = {
+        "workspace": str(server.workspace),
+        "prompt": "Write hello.txt",
+        "models": ["claude-opus-5-5", "claude-opus-5-5"],
+        "agents": ["reader", None],
+        "check": "test -f hello.txt",
+        "mode": "auto",
+    }
+
+    listed = server.client.get(
+        "/api/agents", params={"workspace": str(server.workspace)}, headers=AUTH
+    ).json()["agents"]
+    started = server.client.post("/api/races", json=body, headers=AUTH)
+    assert started.status_code == 201, started.text
+    race = started.json()
+    for lane in race["lanes"]:
+        _finished(server, lane["session_id"])
+    judged = _checked(server, race["id"])
+    (server.workspace / "hello.txt").write_text("now it's here\n")
+    a_folder = Path(judged["lanes"][0]["folder"])
+    (a_folder / "hello.txt").write_text("added by hand\n")
+    again = server.client.post(f"/api/races/{race['id']}/check", headers=AUTH)
+    server.scripts.append(FakeProvider([]))  # the first side opens before its agent is chosen
+    unknown = server.client.post(
+        "/api/races", json={**body, "agents": ["nobody", None]}, headers=AUTH
+    )
+
+    names = [agent["name"] for agent in listed]
+    assert "reader" in names and "helper" not in names  # subagent-only types can't be a side
+    a, b = judged["lanes"]
+    assert (a["agent"], b["agent"]) == ("reader", "")
+    assert judged["check"] == "test -f hello.txt"
+    assert a["checked"]["exit_code"] == 1 and b["checked"]["exit_code"] == 0
+    assert again.status_code == 200, again.text
+    assert [lane["checked"]["exit_code"] for lane in again.json()["lanes"]] == [0, 0]
+    assert unknown.status_code == 400 and "no agent type called nobody" in unknown.json()["detail"]
 
 
 def test_a_loop_runs_over_the_websocket_and_a_budget_stops_it(server: Server) -> None:
