@@ -332,6 +332,49 @@ other `ZWANS_*` variables. Add `--executor jail` on Linux to run commands in zwa
 The dated entries behind the sections above, newest first, as written at the time. Later
 entries sometimes correct earlier ones.
 
+### 2026-11-30: with shell commands checked too, the feedback arrives; 6/6, too few to credit it
+
+**Setup.** The same six long tasks on `claude-sonnet-5-5` low, one attempt each, language
+servers on, after the change that checks files a Bash command or the Python session changed
+(`lsp/watch.py`). $5.52. Report: `evals/reports/20261130-long-sonnet55-low-lsp-shell`.
+
+**It passed all six**, crm-merge-contacts included, which it had failed in all three earlier
+attempts. That isn't the servers' doing: crm's miss was the order of a deal's contacts,
+which no type checker sees, and none of the notes in that attempt were about it. One
+attempt per task can't tell 6/6 from the 10/12 Sonnet scored without them.
+
+**What changed is that the servers now take part.** pyright started in all six attempts
+(one of six before), and 27 results carried its errors: 26 of 157 shell commands and 1 of
+3 edits, 110 errors in all. Sonnet still made almost every change through Bash.
+
+| Task | Shell commands | With errors | Followed up within 3 calls |
+|---|---|---|---|
+| catalog-product-variants | 28 | 4 | 4 |
+| clinic-zoned-bookings | 27 | 6 | 1 |
+| crm-merge-contacts | 17 | 2 | 2 |
+| helpdesk-agent-roles | 29 | 6 (+1 edit) | 2 |
+| ledger-exact-money | 39 | 5 | 1 |
+| wiki-trash-restore | 17 | 3 | 1 |
+
+**Roughly 4 in 10 notes led somewhere** (11 of 27 were followed by a call naming a reported
+file). Some were real slips caught early: a feed reading an `options_text` attribute that
+no longer existed, a `str | None` passed where a name had to be a `str`, a function called
+with the wrong number of arguments. Many of the rest were noise of two kinds:
+
+- **Mid-change errors.** A script rewrites the callers before the class they call, and
+  pyright says `Wiki` has no attribute `trash` until the next command adds it. The model
+  is right to move on.
+- **Errors the file already had**, mostly optional types the project never narrowed, such
+  as `"id" is not a known attribute of "None"` (the clinic repo starts with 68 pyright
+  errors). The clinic attempt got 60 such errors over six
+  notes and followed up one.
+
+**What it means.** The fix was needed for the feature to do anything with a model that
+edits through the shell, and it now does. Whether it changes pass rates needs more attempts
+than the budget left; on this evidence the next improvements are to leave out errors a file
+already had before the command (the noise above) and to wait one command before reporting
+a missing attribute.
+
 ### 2026-11-30: language servers on vs off: no difference, because the models went round them
 
 **Setup.** The long tier with `evals/configs/lsp-on.toml` (pyright 1.1.390 installed) and
