@@ -18,7 +18,7 @@ import { ActionButton, CopyButton } from "./Actions";
 import { AppView } from "./AppView";
 import { DiffBody } from "./DiffBody";
 import { DiffCount } from "./Glance";
-import { Markdown } from "./Markdown";
+import { Markdown, Reply } from "./Markdown";
 import { Ticks } from "./Ticks";
 import { TodoList } from "./TodoList";
 import { Enter, Spark } from "./Working";
@@ -143,13 +143,7 @@ function LoopCheck({ item }: { item: Extract<Item, { kind: "loop-check" }> }) {
 function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props["onAnswer"]; streaming: boolean }) {
   switch (item.kind) {
     case "text":
-      return streaming ? (
-        <div className="streaming">
-          <Markdown text={item.text} />
-        </div>
-      ) : (
-        <Markdown text={item.text} />
-      );
+      return <Reply text={item.text} streaming={streaming} />;
     case "note":
       return <Thinking text={item.text} live={streaming} />;
     case "loop-check":

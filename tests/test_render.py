@@ -1,10 +1,12 @@
 import asyncio
+import re
 import sys
 
 import click
 import pytest
 
-from zwans.cli.render import CLEAR_LINE, Renderer, _block_end
+from zwans.cli import render
+from zwans.cli.render import CLEAR_LINE, Renderer, _block_end, heal
 from zwans.events import (
     Event,
     HookReported,
@@ -212,6 +214,66 @@ def test_markdown_is_rendered_a_block_at_a_time(capsys: pytest.CaptureFixture[st
     assert partial.strip() == "Done"
     assert "Some bold text." in rest and "**" not in rest
     assert "• one" in rest and "• two" in rest
+
+
+def screen(out: str) -> list[str]:
+    """What a terminal shows after `out`: enough of one to follow the renderer's cursor moves
+    (up, to the line's start, wiping to the end of the line or the screen); colours ignored."""
+    rows, row, col = [""], 0, 0
+    for piece in re.split(r"(\x1b\[[0-9;?]*[A-Za-z]|\r|\n)", out):
+        if piece == "\n":
+            row, col = row + 1, 0
+            rows += [""] * (row + 1 - len(rows))
+        elif piece == "\r":
+            col = 0
+        elif piece.startswith("\x1b["):
+            if piece.endswith("A"):
+                row = max(0, row - int(piece[2:-1] or 1))
+            elif piece.endswith("J"):
+                rows[row] = rows[row][:col]
+                del rows[row + 1 :]
+            elif piece.endswith("K"):
+                rows[row] = rows[row][:col]
+        elif piece:
+            line = rows[row].ljust(col)
+            rows[row] = line[:col] + piece + line[col + len(piece) :]
+            col += len(piece)
+    while rows and not rows[-1].strip():
+        rows.pop()
+    return [r.rstrip() for r in rows]
+
+
+def test_in_a_terminal_the_block_being_written_shows_as_it_streams(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "## Plan\n\nFirst I'll read **the parser** and run `pytest -q`.\n\n- one\n- two\n\nDone."
+    pieces = [TextDelta(text=text[i : i + 3]) for i in range(0, len(text), 3)]
+    end = TurnEnded(stop_reason="end_turn")
+    without = screen(shown(capsys, *pieces, end, markdown=True))
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr(render, "PREVIEW_EVERY", 0)
+
+    renderer = Renderer(markdown=True)
+    out, frames = "", []
+    for piece in pieces:
+        renderer.on_event(piece)
+        out += capsys.readouterr().out
+        frames.append(screen(out))
+    renderer.on_event(end)
+    out += capsys.readouterr().out
+
+    assert screen(out) == without  # the drawing in place leaves nothing behind
+    partial = [f for f in frames if f and f[-1].startswith("First I'll read the")]
+    assert partial and partial[0][-1] != "First I'll read the parser and run pytest -q."
+    assert not any("**" in line or "`" in line for frame in frames for line in frame)
+
+
+def test_heal_closes_what_a_cut_off_paragraph_left_open() -> None:
+    assert heal("This is **very imp") == "This is **very imp**"
+    assert heal("Run `npm te") == "Run `npm te`"
+    assert heal("Done.\n\n**") == "Done.\n\n"
+    assert heal("All **done** and `ok`.") == "All **done** and `ok`."
+    assert heal("```py\nx = '**'\n") == "```py\nx = '**'\n"
 
 
 def test_a_markdown_block_ends_only_where_nothing_carries_it_on() -> None:

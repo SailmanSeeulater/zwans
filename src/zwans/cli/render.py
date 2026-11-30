@@ -46,9 +46,15 @@ TAIL_LINES = 3  # of a command's output, which is where test runners print their
 LINE_LIMIT = 100
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 CLEAR_LINE = "\r\x1b[K"
+PREVIEW_EVERY = 1 / 30  # seconds: the block being written is redrawn at most this often
+# Terminals that know it show what's between these all at once, so a redraw never flashes
+# its wiped state; the rest ignore them.
+SYNC_START, SYNC_END = "\x1b[?2026h", "\x1b[?2026l"
 
 # Markdown is shown a block at a time. A blank line ends a block, unless what follows carries
-# it on: an indented line or a list item, which keeps a list in one piece.
+# it on: an indented line or a list item, which keeps a list in one piece. In a terminal, the
+# block still being written is drawn as it arrives, below the finished ones, and redrawn in
+# place as it grows, so the reply reads as it streams rather than a paragraph at a time.
 FENCE = re.compile(r"^ {0,3}(```|~~~)")
 CARRIES_ON = re.compile(r"^(\s|[-*+]\s|\d+[.)]\s)")
 TRAILING_SPACE = re.compile(r" +((?:\x1b\[[0-9;]*m)*)$")
@@ -66,6 +72,11 @@ class Renderer:
         self._console = Console(highlight=False, theme=Theme({"markdown.code": "bold cyan"}))
         self._pending = ""  # text not yet shown, waiting for its block to end
         self._blocks_shown = False  # in this stretch of text
+        # The pending block drawn as it arrives: in a terminal only, as it moves the cursor.
+        self._live = self._markdown and sys.stdout.isatty()
+        self._preview_lines = 0  # how many lines the drawn preview takes
+        self._preview_at = 0.0  # when it was last drawn
+        self._preview_stale = False  # text has arrived since
         # A status line while the turn runs, so a slow model or command doesn't look hung.
         self._spinner = spinner and sys.stdout.isatty()
         self._busy = False  # a turn is running
@@ -78,7 +89,10 @@ class Renderer:
         self._previews: dict[str, str] = {}  # the change each permission question showed
 
     def on_event(self, event: Event) -> None:
-        self._hide_status()
+        # Text that only joins the pending block writes nothing, so the status line stays.
+        if not (isinstance(event, TextDelta) and self._markdown and self._style == "text"):
+            self._hide_status()
+            self._clear_preview()
         self._show(event)
         self._track(event)
 
@@ -185,6 +199,8 @@ class Renderer:
         if style == "text" and self._markdown:
             self._pending += text
             self._flush_markdown(final=False)
+            self._preview_stale = True
+            self._draw_preview()
             return
         typer.secho(text, nl=False, dim=style == "note")
         self._at_line_start = text.endswith("\n")
@@ -211,10 +227,17 @@ class Renderer:
             if cut is None:
                 return
             chunk, self._pending = self._pending[:cut], self._pending[cut:]
+        erase = self._erase()
         if not chunk.strip():
+            typer.echo(erase, nl=False)
             return
-        if self._blocks_shown:
-            typer.echo()
+        gap = "\n" if self._blocks_shown else ""
+        block = erase + gap + "\n".join(self._render(chunk))
+        typer.echo(f"{SYNC_START}{block}{SYNC_END}" if erase else block)
+        self._blocks_shown = True
+
+    def _render(self, chunk: str) -> list[str]:
+        """A block of markdown as the terminal's lines."""
         markdown = _Markdown(
             chunk.strip("\n"), code_theme="ansi_dark", justify="default", hyperlinks=False
         )
@@ -229,8 +252,47 @@ class Renderer:
             blank = not click.unstyle(line).strip()
             if not blank or (lines and lines[-1]):
                 lines.append("" if blank else line)
-        typer.echo("\n".join(lines).rstrip("\n"))
-        self._blocks_shown = True
+        while lines and not lines[-1]:
+            lines.pop()
+        return lines
+
+    def _draw_preview(self, force: bool = False) -> None:
+        """Draw the block still being written below the finished ones, in place of the last
+        drawing of it. Its last lines only, when it's taller than the screen: lines that have
+        scrolled off can't be drawn over."""
+        if not self._live or not self._preview_stale or self._asking:
+            return
+        now = time.monotonic()
+        if not force and now - self._preview_at < PREVIEW_EVERY:
+            return  # the next piece of text, or the status line's next tick, draws it
+        self._preview_at, self._preview_stale = now, False
+        if not self._pending.strip():
+            return
+        lines = self._render(heal(self._pending))
+        if not lines:
+            return  # such as a heading's "## " before its words
+        if self._blocks_shown:
+            lines.insert(0, "")
+        room = max(1, self._console.size.height - 2)
+        lines = lines[-room:]
+        typer.echo(f"{SYNC_START}{self._erase()}" + "\n".join(lines) + SYNC_END)
+        self._preview_lines = len(lines)
+
+    def _erase(self) -> str:
+        """What wipes the status line and the drawn preview, to write with what replaces them
+        in one go."""
+        erase = CLEAR_LINE if self._status_shown else ""
+        if self._preview_lines:
+            erase += f"\r\x1b[{self._preview_lines}A\x1b[J"
+        self._status_shown = False
+        self._preview_lines = 0
+        return erase
+
+    def _clear_preview(self) -> None:
+        """Wipe the drawn preview, and the status line under it."""
+        erase = self._erase()
+        if erase:
+            typer.echo(erase, nl=False)
 
     # The status line. It's drawn only on an empty line and wiped before anything else is
     # written, so it never mixes with the output or with a permission question.
@@ -266,6 +328,7 @@ class Renderer:
         frame = 0
         try:
             while self._busy and (turn is None or not turn.done()):
+                self._draw_preview(force=True)  # text that came since the last drawing
                 if not self._asking and self._at_line_start:
                     self._draw_status(SPINNER[frame % len(SPINNER)])
                     frame += 1
@@ -310,6 +373,28 @@ class _Markdown(Markdown):
         **Markdown.elements,
         "heading_open": _LeftHeading,
     }
+
+
+def heal(text: str) -> str:
+    """Text cut off mid-way, made to render as it will once finished: an unclosed `code` span
+    or **bold** in its last paragraph is closed, or left out when nothing follows it yet,
+    rather than showing its marker for a moment. Inside an unclosed fence, left alone."""
+    if sum(1 for line in text.split("\n") if FENCE.match(line)) % 2:
+        return text
+    start = text.rfind("\n\n") + 1
+    head, tail = text[:start], text[start:]
+    closing = ""
+    if sum(1 for run in re.findall(r"`+", tail) if len(run) == 1) % 2:
+        if tail.endswith("`"):
+            tail = tail[:-1]
+        else:
+            closing += "`"
+    if len(re.findall(r"\*\*", re.sub(r"`[^`]*`?", "", tail))) % 2:
+        if tail.endswith("**"):
+            tail = tail[:-2]
+        else:
+            closing += "**"
+    return head + (tail.rstrip() if closing else tail) + closing
 
 
 def _block_end(text: str) -> int | None:

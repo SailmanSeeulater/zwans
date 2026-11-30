@@ -116,6 +116,33 @@ export function SessionView() {
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let ws: WebSocket;
+    // Events come a token at a time, far faster than the screen redraws: they're added a
+    // frame's worth at once, so the conversation is worked out once a frame, not once each.
+    // A hidden tab has no frames, so there a timer does it, for notifications and the title.
+    let queued: RawEvent[] = [];
+    let cancelFlush: (() => void) | null = null;
+    const flush = () => {
+      cancelFlush = null;
+      const batch = queued;
+      queued = [];
+      if (batch.length) setEvents((previous) => [...previous, ...batch]);
+    };
+    const queue = (event: RawEvent) => {
+      queued.push(event);
+      if (cancelFlush) return;
+      if (document.hidden) {
+        const timer = setTimeout(flush, 100);
+        cancelFlush = () => clearTimeout(timer);
+      } else {
+        const frame = requestAnimationFrame(flush);
+        cancelFlush = () => cancelAnimationFrame(frame);
+      }
+    };
+    const drop = () => {
+      cancelFlush?.();
+      cancelFlush = null;
+      queued = [];
+    };
     const connect = () => {
       ws = sessionSocket(id);
       socket.current = ws;
@@ -125,6 +152,7 @@ export function SessionView() {
         if (data.type === "status") setStatus(data as unknown as SessionStatus);
         else if (data.type === "backlog") {
           const backlog = (data.events as RawEvent[]) ?? [];
+          drop(); // the backlog holds them
           setAnimate(false);
           setEvents(backlog);
           // Once the backlog is on screen, what arrives after it eases in.
@@ -138,7 +166,7 @@ export function SessionView() {
           }
         } else if (data.type === "server_error") setNotice(String(data.message));
         else if (data.type === "command_needs_trust") setTrustAsk(data as unknown as TrustQuestion);
-        else setEvents((previous) => [...previous, data]);
+        else queue(data);
       };
       ws.onclose = (event) => {
         if (stopped) return;
@@ -166,6 +194,7 @@ export function SessionView() {
     return () => {
       stopped = true;
       clearTimeout(retry);
+      drop();
       ws.close();
     };
   }, [id, hasToken, generation, resume]);
@@ -242,6 +271,17 @@ export function SessionView() {
   }, [id, hasToken, idle, changesFor, turnCount, generation]);
   // While the pane's edge is dragged, a conversation that was following new output keeps
   // its last line in view as its text rewraps.
+  // A reply types out a little each frame (useSmoothText), between events: while following,
+  // the view keeps up with the content as it grows, not only when an event arrives.
+  const followGrowth = useCallback((column: HTMLDivElement | null) => {
+    if (!column || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      const box = scroller.current;
+      if (box && pinned.current) box.scrollTop = box.scrollHeight;
+    });
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, []);
   const followWhileResizing = useCallback(() => {
     const box = scroller.current;
     if (box && pinned.current) box.scrollTop = box.scrollHeight;
@@ -656,7 +696,7 @@ export function SessionView() {
             if (e.nativeEvent.offsetX > box.clientWidth) unpin();
           }}
         >
-          <div className="session-column">
+          <div className="session-column" ref={followGrowth}>
             {status?.demo && demo && (
               <div className="callout">
                 <div className="callout-title">Demo</div>
