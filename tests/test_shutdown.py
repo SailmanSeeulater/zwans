@@ -15,6 +15,7 @@ from zwans.executor import shutdown
 from zwans.executor.shutdown import SessionRunner
 from zwans.messages import TextBlock, ToolUseBlock
 from zwans.providers.base import ModelResponse
+from zwans.store import SessionStore
 
 if sys.platform == "win32":
     pytest.skip("SIGTERM and SIGHUP are POSIX", allow_module_level=True)
@@ -228,3 +229,60 @@ def test_sigterm_while_mcp_servers_start_stops_them(tmp_path: Path) -> None:
     text = output.decode("utf-8", errors="replace")
     assert zwans.returncode == 128 + signal.SIGTERM, text
     assert process_gone(int((workspace / "mcp.pid").read_text()))
+
+
+@needs_bash
+def test_ctrl_c_during_a_long_command_gives_the_chat_back_with_the_session_intact(
+    tmp_path: Path,
+) -> None:
+    """Phase 1's "Done when": Ctrl+C in a chat stops a long Bash call, the next message
+    carries on the same conversation, and leaving prints what the session cost."""
+    workspace = tmp_path / "work"
+    workspace.mkdir()
+    hold = ToolUseBlock(id="call_1", name="Bash", input={"command": "echo $$ > turn.pid; sleep 60"})
+    script = [
+        ModelResponse(content=[hold], stop_reason="tool_use"),
+        ModelResponse(content=[TextBlock(text="Still here.")], stop_reason="end_turn"),
+    ]
+    script_path = tmp_path / "script.json"
+    script_path.write_text(json.dumps([r.model_dump(mode="json") for r in script]), "utf-8")
+    home = tmp_path / "home"
+    env = {**os.environ, "ZWANS_HOME": str(home), "PYTHONUNBUFFERED": "1"}
+    env["PYTHONPATH"] = os.pathsep.join(sys.path)  # this checkout's zwans
+    argv = ["-w", str(workspace), "--mode", "auto", "--fake-script", str(script_path)]
+    zwans = subprocess.Popen(
+        [sys.executable, "-c", "from zwans.cli.app import app; app()", *argv],
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    assert zwans.stdin is not None
+    try:
+        zwans.stdin.write(b"Wait a minute\n")
+        zwans.stdin.flush()
+        deadline = time.monotonic() + 30
+        while not (workspace / "turn.pid").exists() and zwans.poll() is None:
+            assert time.monotonic() < deadline, "the long command never started"
+            time.sleep(0.1)
+        time.sleep(0.2)
+        pressed = time.monotonic()
+        zwans.send_signal(signal.SIGINT)  # what Ctrl+C sends
+        output, _ = zwans.communicate(b"Are you still there?\n", timeout=30)
+    finally:
+        if zwans.poll() is None:
+            zwans.kill()
+
+    text = output.decode("utf-8", errors="replace")
+    assert zwans.returncode == 0, text
+    assert time.monotonic() - pressed < 30  # not the 60 seconds of the sleep
+    assert process_gone(int((workspace / "turn.pid").read_text()))
+    assert "Interrupted. The conversation is kept, so carry on." in text
+    assert "Still here." in text
+    assert "Session cost: $0.0000" in text
+    store = SessionStore(home / "sessions.db")
+    try:
+        [saved] = store.recent()
+    finally:
+        store.close()
+    assert saved.turns == 2  # one session, both turns in it

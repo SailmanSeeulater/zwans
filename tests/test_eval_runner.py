@@ -267,15 +267,19 @@ def test_eval_run_command(tmp_path: Path) -> None:
             str(out),
             "--config",
             str(ROOT / "evals" / "configs" / "vague-edit.toml"),
+            "--repeats",
+            "3",
         ],
         env={"ZWANS_HOME": str(tmp_path / "home")},
     )
 
     assert result.exit_code == 0, result.output
-    assert "PASS buggy-calc #1" in result.output
-    assert "Pass rate 100% (1/1)" in result.output
+    assert "PASS buggy-calc #1" in result.output and "PASS buggy-calc #3" in result.output
+    assert "Pass rate 100% (3/3)" in result.output
     report = Report.model_validate_json((out / "report.json").read_text("utf-8"))
     assert report.config.name == "vague-edit"
+    assert len(report.attempts) == 3
+    assert "buggy-calc" in (out / "report.html").read_text("utf-8")
 
 
 def test_eval_run_points_out_attempts_that_ended_in_an_error(tmp_path: Path) -> None:

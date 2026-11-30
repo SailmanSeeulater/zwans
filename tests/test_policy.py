@@ -283,6 +283,68 @@ def test_the_approver_decides_asked_calls(tmp_path: Path, answer: Approval) -> N
     assert (tmp_path / "made").exists() == (answer == Approval.ONCE)
 
 
+def _declined(perms: Permissions) -> None:
+    async def approver(request: PermissionRequest) -> Approval:
+        return Approval.NO
+
+    perms.approver = approver
+
+
+def _reader_agent(perms: Permissions) -> None:
+    perms.agent_tools, perms.agent_name = frozenset({"Read"}), "reader"
+
+
+def _read_only_agent(perms: Permissions) -> None:
+    perms.agent_mode, perms.agent_name = "read-only", "reviewer"
+
+
+def _planning(perms: Permissions) -> None:
+    perms.planning = True
+
+
+@needs_bash
+@pytest.mark.parametrize(
+    ("mode", "deny", "setup", "says"),
+    [
+        ("auto", ["Bash(touch *)"], None, "deny rule Bash(touch *)"),
+        ("read-only", [], None, "read-only"),
+        ("ask", [], _declined, "the user declined it"),
+        ("ask", [], None, "no one is available to approve it"),
+        ("auto", [], _planning, "plan mode"),
+        ("auto", [], _reader_agent, "The reader agent doesn't use Bash"),
+        ("auto", [], _read_only_agent, "the reviewer agent works in read-only mode"),
+    ],
+    ids=[
+        "deny-rule",
+        "read-only",
+        "declined",
+        "nobody-to-ask",
+        "plan-mode",
+        "agent-tools",
+        "agent-mode",
+    ],
+)
+def test_every_refusal_reaches_the_model_as_a_tool_error(
+    tmp_path: Path, mode: Mode, deny: list[str], setup: Any, says: str
+) -> None:
+    """Phase 4's "Done when": however a call is refused, the model's next request carries a
+    tool error saying why, so it can choose what to do instead. (A pre_tool hook's block is
+    in test_hooks.py.)"""
+    perms = permissions(tmp_path, mode, deny=deny)
+    if setup is not None:
+        setup(perms)
+    provider = FakeProvider([bash_call("touch made"), done()])
+    ctx = ToolContext(executor=LocalExecutor(tmp_path))
+    asyncio.run(collect(run_turn(provider, [BashTool()], [user("go")], ctx, permissions=perms)))
+
+    assert not (tmp_path / "made").exists()
+    [result] = provider.requests[1][-1].content
+    assert isinstance(result, ToolResultBlock)
+    assert result.is_error and result.tool_use_id == "c1"
+    assert result.text().startswith("Not run:")
+    assert says in result.text()
+
+
 @needs_bash
 def test_results_from_files_and_commands_are_marked_untrusted(tmp_path: Path) -> None:
     (tmp_path / "notes.txt").write_text("hello\n")
