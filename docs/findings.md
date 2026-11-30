@@ -332,6 +332,40 @@ other `ZWANS_*` variables. Add `--executor jail` on Linux to run commands in zwa
 The dated entries behind the sections above, newest first, as written at the time. Later
 entries sometimes correct earlier ones.
 
+### 2026-11-29: two more Sonnet attempts per long task, 10/12
+
+**Setup.** Two more attempts per long task on `claude-sonnet-5-5` low, with the fixed tests,
+language servers off as before. The Mac app quit partway through the first run, so it was
+finished in two runs of the attempts left. Reports: `evals/reports/20261129-long-sonnet55-low-x2`
+(the three attempts that finished before the quit) and `20261130-long-sonnet55-low-rest-{a,b}`.
+The twelve attempts cost $10.44; the four cut off by the quit about $2 more.
+
+| Task | Attempt 1 (11-24, worked out) | Attempts 2 and 3 | $ per attempt |
+|---|---|---|---|
+| ledger-exact-money | pass | pass, pass | 1.50 |
+| clinic-zoned-bookings | pass | pass, pass | 0.91 |
+| wiki-trash-restore | pass | pass, pass | 0.52 |
+| helpdesk-agent-roles | fail | pass, pass | 0.93 |
+| crm-merge-contacts | pass | fail, fail | 0.39 |
+| catalog-product-variants | fail | pass, pass | 0.98 |
+| **Passed** | 4/6 | 10/12 | 0.87 |
+
+**The two failures were the same real miss**, and the one Haiku made on 11-24: when a deal
+lists both contacts being merged, the README says it then "lists A once, in A's place";
+both attempts swapped B for A and kept the first of the two, which is A in B's place. The
+second failed 2 of 172 hidden tests, both on that sentence (the quit lost the first's check
+output, but its code has the same loop). Both finished in about 90 seconds and 12-15 model
+calls, under half of what the passing tasks took, and neither tested the order.
+
+**What it means.** Over three attempts Sonnet passes 14 of 18 (78%), against Opus's 6/6 at
+3.3 times the cost per attempt. The misses aren't spread out: crm-merge-contacts has now
+failed 2 of 3 on Sonnet and 1 of 1 on Haiku on the same sentence, so it measures one
+careful reading more than cross-cutting work. Helpdesk and catalog, which each failed once,
+passed both repeats; single attempts on this tier understate Sonnet. `zwans eval rank` over
+the saved reports (which has no report for the three attempts before the quit, and counts
+11-24 as it ran, before the test fixes) gives Sonnet 10/15, 64%, 95% range 42-85%, at
+$1.39 a pass, against Opus's $2.32 and Haiku's $0.20; all three are on the frontier.
+
 ### 2026-11-24: a long tier, and the first one Opus wins
 
 **Setup.** Six new tasks in `evals/tasks-long/`, each a 4,000-6,000-line project asked for
