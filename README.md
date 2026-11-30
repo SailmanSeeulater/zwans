@@ -934,6 +934,27 @@ short and plots attached, instead of the JSON. `NotebookEdit` changes one cell b
 or its id: replace its source, insert a cell, or delete one. Changing a code cell clears its
 outputs, which no longer match. It's a file change, so the policy treats it like `Edit`.
 
+`PDF` goes the other way: Markdown or HTML made into a PDF, for a report, a handout or notes
+to send. The model gives the text, or a `.md` or `.html` file, and Chromium lays it out and
+prints it: Markdown gets a plain print style with tables, code blocks and images (by paths
+relative to the file), HTML with its own `<style>` sets its own look. A4 or Letter, portrait
+or landscape, with page numbers. Scripts in the page don't run, and nothing loads from the
+web or from outside the workspace. It needs Playwright, as `Browser` does
+(`pip install 'zwans[browser]'` and `playwright install chromium`), and is left out
+without it. Writing the PDF is judged like `Write`, and reading its source like `Read`.
+
+### Calendars
+
+`Calendar` writes events to an `.ics` file, which Apple Calendar, Google Calendar and Outlook
+open to add them: a release plan, an on-call rota, a study schedule. Each event has a title
+and a start (a date alone for an all-day one), and can have an end or a duration, a place,
+notes, reminders, and a repeat (`daily`, `weekdays`, `weekly`, `fortnightly`, `monthly`,
+`yearly`, or an RRULE such as `FREQ=MONTHLY;BYDAY=1MO`) until a date or a number of times.
+An event with a `cron` expression becomes that schedule's next runs. Given a `timezone`, the
+file carries the zone's rules, so the events land at the right time anywhere, across
+daylight saving changes; without one, times float, the same clock time wherever the calendar
+is. `Read` shows an `.ics` file as its events, soonest first, rather than its raw lines.
+
 ### Packages
 
 `Packages` asks PyPI, npm or crates.io about a package instead of trusting what the model
@@ -1176,6 +1197,17 @@ disabled_tools = ["Python", "Memory", "Docs"]
 For a task with several steps, the model keeps a checklist with the `TodoWrite` tool and
 updates it as it goes. The terminal prints it each time it changes; the web UI pins it above
 the message box while the turn runs. Set `todos = false` to turn it off.
+
+### What to do next
+
+When a turn ends, Zwans suggests what to send next, from what happened in it: files changed
+and nothing checked them, so "Run the tests"; the tests failed, so "Fix the failing tests";
+they passed, so "Commit this"; the reply ended by offering to do something, so "Yes, go
+ahead"; the reply was cut off, so "Keep going". They cost nothing, as no model is asked, and
+a turn that only answered a question suggests nothing. The web UI shows them as buttons
+above the message box, which send them with a click. The terminal prints them after the
+turn and shows the first in grey on the empty input line: Right arrow fills it in, and typing
+the start of another fills in that one. Set `suggestions = false` to turn them off.
 
 ### Background commands
 
@@ -1532,6 +1564,7 @@ environment variables:
 | `repeat_limit` | `3` | Tool calls in a turn that may repeat an earlier one, with the same result and nothing changed between, before the turn stops; `0` never stops one |
 | `subagents` | `true` | Offer the `Task` tool |
 | `todos` | `true` | Offer the `TodoWrite` tool |
+| `suggestions` | `true` | After a turn, suggest what to send next |
 | `checkpoints` | `true` | Snapshot the workspace before each turn, so `/undo` can put files back |
 | `web` | `true` | Offer web search and fetch: Claude's own, or `WebFetch` and `WebSearch` for other models |
 | `web_search` | none | Where `WebSearch` searches: `provider = "brave"` or `"searxng"` with `url` |

@@ -110,6 +110,15 @@ class _ToolLike(Protocol):
 
 
 @dataclass
+class _Reader:
+    name: str = "Read"
+    read_only: bool = True
+
+
+_READER = _Reader()
+
+
+@dataclass
 class Permissions:
     policy: Policy
     inside: Callable[[str], bool]  # whether a path is inside the workspace
@@ -162,6 +171,10 @@ class Permissions:
         else:
             path = args.get("path")
             verdict = self._check_tool(tool, path if isinstance(path, str) else None)
+        # A file it reads to make another (PDF's source) is judged as Read would judge it.
+        sources = getattr(tool, "source_paths", None)
+        if callable(sources) and (read := sources(args)):
+            verdict = _combine([verdict, *(self._check_tool(_READER, path) for path in read)])
         # Read-only mode asks nothing, so what an ask rule covers is refused there too.
         if verdict.decision == Decision.ASK and self.mode == "read-only":
             return Verdict(Decision.DENY, f"{verdict.reason}, and {self._strict}")

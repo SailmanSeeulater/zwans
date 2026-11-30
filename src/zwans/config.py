@@ -109,6 +109,7 @@ class Config(BaseModel):
     subagents: bool = True  # offer the Task tool
     checkpoints: bool = True  # snapshot the workspace before each turn, so /undo works
     todos: bool = True  # offer TodoWrite, a checklist the model keeps for long tasks
+    suggestions: bool = True  # after a turn, offer next prompts to send (suggestions.py)
     # After a session's first turn, ask a model for a few words to title it (titles.py).
     titles: bool = True
     # The model that writes titles. Unset: Haiku for a Claude session, else the session's own.

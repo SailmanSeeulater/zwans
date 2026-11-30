@@ -765,6 +765,7 @@ class SessionHub:
             self.settings.env,
             make_provider=make_provider or self.settings.make_provider,
             ask_later=True,  # the live session gives it its asker, in LiveSession
+            suggest=True,
             **kwargs,
         )
         try:

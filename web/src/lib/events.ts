@@ -251,6 +251,21 @@ export function pendingQuestion(turns: Turn[]): { question: string; options: str
   return null;
 }
 
+/**
+ * What the last turn suggested sending next (src/zwans/suggestions.py), until another turn
+ * starts. Events that don't start a turn, such as the title's usage, may come after it.
+ */
+export function nextSteps(events: RawEvent[]): string[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!;
+    if (event.type === "turn_started") return [];
+    if (event.type === "suggested") {
+      return Array.isArray(event.prompts) ? event.prompts.map(String).filter(Boolean) : [];
+    }
+  }
+  return [];
+}
+
 /** The one argument worth showing for a call, so it fits on a line. */
 export function keyArgument(call: Pick<ToolCall, "name" | "args">): string {
   const { edits, paths } = call.args;

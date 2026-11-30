@@ -4231,6 +4231,31 @@ td.wf-time {
   background: color-mix(in srgb, var(--ok) 16%, transparent);
   color: var(--ok);
 }
+/* What the last turn suggests sending next: one click sends it. */
+.next-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+}
+.next-step {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: var(--glass);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.next-step:hover,
+.next-step:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: none;
+}
+
 .loop-chip {
   display: flex;
   align-items: center;

@@ -362,6 +362,7 @@ def _start(
                 listeners=[Renderer(spinner=True).on_event],
                 policy_loader=load_with_trust,
                 fake_script=fake_script,
+                suggest=task is None and can_prompt(),  # a chat, with someone to type
             )
         except (ConfigError, SessionError, PolicyError) as exc:
             typer.secho(str(exc), fg="red", err=True)
@@ -553,6 +554,7 @@ def _chat(
             status=lambda: _status(opened),
             input=keys,
         )
+        opened.session.listeners.append(composer.on_event)
         approver = opened.session.permissions.approver if opened.session.permissions else None
         if isinstance(approver, EchoingApprover):
             approver.composer = composer
@@ -614,6 +616,9 @@ def _chat(
         if opened.checkpoints and opened.checkpoints.problem != checkpoint_problem:
             typer.secho(str(opened.checkpoints.problem), fg="yellow")
         _print_turn(opened)
+        if composer is not None and composer.suggestions:
+            steps = " · ".join(composer.suggestions)
+            typer.secho(f"Next: {steps}  (→ fills in the first)", dim=True)
         if opened.session.planning and not failed:
             typer.secho(
                 "Plan mode: /go carries this out, a message changes the plan, /plan off leaves.",

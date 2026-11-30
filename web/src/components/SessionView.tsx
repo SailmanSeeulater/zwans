@@ -27,7 +27,7 @@ import {
   type Attachment,
 } from "@/lib/attachments";
 import { buildCalls } from "@/lib/calls";
-import { buildTurns, pendingQuestion, waitingCalls, type RawEvent } from "@/lib/events";
+import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } from "@/lib/events";
 import { CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, withNewPage, type PaneState } from "@/lib/pane";
 import { fileChanges, latestServer } from "@/lib/preview";
 import { handoffPrompt, modelName, stuckReason } from "@/lib/handoff";
@@ -289,6 +289,7 @@ export function SessionView() {
   const waiting = waitingCalls(turns);
   // The model's own question, which the composer answers while it's waiting.
   const question = connection === "open" ? pendingQuestion(turns) : null;
+  const steps = useMemo(() => nextSteps(events), [events]);
   const todos = currentTodos(turns);
   const liveness = livenessOf(status);
 
@@ -922,6 +923,15 @@ export function SessionView() {
               <p className="muted small" style={{ margin: "8px 0 0" }}>
                 {question.options.length > 0 ? "Or type your own answer below." : "Type your answer below."}
               </p>
+            </div>
+          )}
+          {!running && connection === "open" && !question && waiting.length === 0 && !draft && steps.length > 0 && (
+            <div className="next-steps" role="group" aria-label="Suggested next steps">
+              {steps.map((step) => (
+                <button key={step} className="next-step" onClick={() => prompt(step)}>
+                  {step}
+                </button>
+              ))}
             </div>
           )}
           <textarea

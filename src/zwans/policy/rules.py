@@ -49,7 +49,7 @@ RULE = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*(?:\((.*)\))?\s*$", re.DOTALL)
 # own, outside the workspace, but what it holds steers later sessions, so it's judged as
 # a change too.
 FILE_CHANGE_TOOLS = frozenset(
-    {"Edit", "MultiEdit", "Write", "Rename", "Memory", "NotebookEdit", "Archive"}
+    {"Edit", "MultiEdit", "Write", "Rename", "Memory", "NotebookEdit", "Archive", "Calendar", "PDF"}
 )
 # These show what's in the files they look through, so a rule about reading covers them.
 SEARCH_TOOLS = frozenset({"Grep", "Outline", "References", "Imports", "Env"})
@@ -64,6 +64,8 @@ TOOL_NAMES = frozenset(
     {
         "Bash",
         "BashOutput",
+        "Calendar",
+        "PDF",
         "KillBash",
         "Read",
         "Video",

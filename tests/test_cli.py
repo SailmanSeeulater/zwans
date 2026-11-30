@@ -466,6 +466,10 @@ class _FakeComposer:
         self.input = input
         self.drafts: list[str] = []
         self.typed: list[str] | None = None
+        self.suggestions: list[str] = []
+
+    def on_event(self, event: object) -> None:
+        pass
 
     async def read(self, draft: str = "") -> str:
         self.drafts.append(draft)

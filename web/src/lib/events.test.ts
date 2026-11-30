@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTurns, canAlwaysAllow, diffOf, waitingCalls, writeKind, type RawEvent, type ToolCall } from "./events";
+import { buildTurns, canAlwaysAllow, nextSteps, diffOf, waitingCalls, writeKind, type RawEvent, type ToolCall } from "./events";
 
 describe("buildTurns", () => {
   it("puts what was sent mid-turn where the model read it", () => {
@@ -102,5 +102,19 @@ describe("permission questions", () => {
     call.result = { content: "Declined.", isError: true, untrusted: false, diff: null };
     expect(diffOf(call)).toBeNull();
     expect(writeKind(call)).toBe("");
+  });
+});
+
+describe("nextSteps", () => {
+  const ended = { type: "turn_ended", stop_reason: "end_turn" };
+  it("offers what the last turn suggested, until another turn starts", () => {
+    const suggested = { type: "suggested", prompts: ["Run the tests", "Commit this"] };
+    const usage = { type: "usage_updated", input_tokens: 1, output_tokens: 1, purpose: "title" };
+    expect(nextSteps([{ type: "turn_started", prompt: "Fix it" }, ended, suggested, usage])).toEqual([
+      "Run the tests",
+      "Commit this",
+    ]);
+    expect(nextSteps([ended, suggested, { type: "turn_started", prompt: "Run the tests" }])).toEqual([]);
+    expect(nextSteps([{ type: "turn_started", prompt: "Hi" }, ended])).toEqual([]);
   });
 });

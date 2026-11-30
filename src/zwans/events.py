@@ -168,6 +168,13 @@ class TurnEnded(_Event):
     detail: str = ""
 
 
+class Suggested(_Event):
+    """What the person might send next, right after a turn ended (suggestions.py)."""
+
+    type: Literal["suggested"] = "suggested"
+    prompts: list[str]
+
+
 class Steered(_Event):
     """Something the user sent while the turn was running, passed to the model at its next
     step so it can change course without being stopped."""
@@ -225,6 +232,7 @@ type Event = (
     | UsageUpdated
     | ModelCalled
     | TurnEnded
+    | Suggested
     | Steered
     | LoopChecked
     | LoopEnded

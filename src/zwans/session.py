@@ -11,6 +11,7 @@ from zwans.context.tokens import CHARS_PER_TOKEN
 from zwans.events import (
     Event,
     PlanModeChanged,
+    Suggested,
     TextDelta,
     ThinkingDelta,
     TurnEnded,
@@ -21,6 +22,7 @@ from zwans.loop import run_turn, user_text
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
 from zwans.providers.base import Provider
+from zwans.suggestions import Suggester
 from zwans.tools.base import Tool, ToolContext
 from zwans.tools.on_demand import split
 from zwans.tools.task import TaskTool
@@ -68,6 +70,8 @@ class Session:
         # Awaited with the turn's number before it starts, as checkpoints.py snapshots files.
         self.before_turn: Callable[[int], Awaitable[None]] | None = None
         self.planning = False  # plan mode (planning.py)
+        # Set for someone at the keyboard: each turn that ends well offers next prompts.
+        self.suggester: Suggester | None = None
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
         for tool in self.tools:
             if isinstance(tool, TaskTool | WebFetchTool):
@@ -158,6 +162,8 @@ class Session:
         try:
             async for event in turn:
                 self.emit(event)
+                if self.suggester is not None:
+                    self.suggester.observe(event)
                 if isinstance(event, TextDelta | ThinkingDelta):
                     streamed += len(event.text)
                 elif isinstance(event, UsageUpdated):
@@ -183,6 +189,8 @@ class Session:
                     self._note = note  # plan mode's end still needs telling
             stop_reason = "error"
             self.emit(TurnEnded(stop_reason=stop_reason))
+        elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
+            self.emit(Suggested(prompts=prompts))
         return stop_reason
 
     def emit(self, event: Event) -> None:

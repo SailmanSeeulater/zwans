@@ -43,6 +43,7 @@ from zwans.providers.fake import FakeProvider
 from zwans.providers.router import ModelRouter, helper
 from zwans.session import Session
 from zwans.store import SessionError, SessionInfo, SessionRecorder, SessionStore, load_session
+from zwans.suggestions import Suggester
 from zwans.tools.archives import ArchiveTool
 from zwans.tools.ask_user import AskUserTool
 from zwans.tools.audit import AuditTool
@@ -52,6 +53,7 @@ from zwans.tools.benchmark import BenchmarkTool
 from zwans.tools.bisect import BisectTool
 from zwans.tools.browser import BrowserTool
 from zwans.tools.browser import available as browser_available
+from zwans.tools.calendars import CalendarTool
 from zwans.tools.chart import ChartTool
 from zwans.tools.ci import CITool
 from zwans.tools.ci import available as ci_available
@@ -80,6 +82,8 @@ from zwans.tools.on_demand import with_search
 from zwans.tools.openapi import OpenAPITool
 from zwans.tools.outline import OutlineTool
 from zwans.tools.packages import PackagesTool
+from zwans.tools.pdf import PdfTool
+from zwans.tools.pdf import available as pdf_available
 from zwans.tools.ports import PortsTool
 from zwans.tools.ports import available as ports_available
 from zwans.tools.profile import ProfileTool
@@ -193,13 +197,15 @@ def open_session(
     chat: bool = False,
     asker: Asker | None = None,
     ask_later: bool = False,
+    suggest: bool = False,
 ) -> OpenedSession:
     """A new session in `workspace`, a new chat (`chat`, which ignores `workspace`), or the
     saved one `resume` names. Raises ConfigError (JailError among them), SessionError or
     PolicyError. Call `start()` before the first turn.
 
     `asker` puts the model's questions to the person, which gives it the AskUser tool.
-    `ask_later` gives it the tool with the asker still to come, as the server's is."""
+    `ask_later` gives it the tool with the asker still to come, as the server's is.
+    `suggest` offers next prompts after each turn, for a person at the keyboard."""
     model = canonical(model) if model else None
     store = SessionStore(config.home / "sessions.db")
     messages: list[Message] = []
@@ -340,7 +346,7 @@ def open_session(
         if config.video and shutil.which("ffprobe") and shutil.which("ffmpeg"):
             tools.append(VideoTool())
         tools += [NotebookEditTool(), LogsTool(), DatabaseTool(), DataTool(), ImageDiffTool()]
-        tools += [ArchiveTool(), ImportsTool(), OpenAPITool(), CronTool()]
+        tools += [ArchiveTool(), ImportsTool(), OpenAPITool(), CronTool(), CalendarTool()]
         tools += [HistoryTool(), BisectTool(), ProfileTool(), BenchmarkTool(), HttpTool()]
         tools += [EnvTool(hidden=policy.hidden_from_search), AuditTool()]
         # These run a program of the machine's (lsof, docker, gh, osascript) when it's there.
@@ -354,6 +360,8 @@ def open_session(
             tools.append(NotifyTool())
         if config.browser and browser_available():
             tools.append(BrowserTool())
+        if pdf_available():  # Chromium prints it, through Playwright as the Browser uses
+            tools.append(PdfTool())
         if executor.interactive:
             tools.append(PythonTool())
         if config.checkpoints:
@@ -428,6 +436,8 @@ def open_session(
     recorder.save()  # saves the answers to any cut-off tool calls right away
     budget = Budget(meter, config.budget)
     session.limit = budget.exceeded
+    if suggest and config.suggestions:
+        session.suggester = Suggester()
 
     mcp = None
     if config.mcp_servers and not chat:

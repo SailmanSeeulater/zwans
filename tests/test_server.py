@@ -855,6 +855,8 @@ def test_the_demo_fixes_its_project_and_compacts_on_the_second_turn(tmp_path: Pa
             handshake(ws)
             ws.send_json({"type": "prompt", "text": prompts[0]})
             first = until(ws, "turn_ended")
+            # What to do next comes after the turn: the tests passed, so commit.
+            suggested = until(ws, "suggested")[-1]
             ws.send_json({"type": "prompt", "text": prompts[1]})
             second = until(ws, "turn_ended")
 
@@ -867,6 +869,7 @@ def test_the_demo_fixes_its_project_and_compacts_on_the_second_turn(tmp_path: Pa
     assert "Ran 7 tests" in results[-1]["content"] and "\nOK\n" in results[-1]["content"]
     assert "_term(tokens)" in (workspace / "calc.py").read_text()
     assert "compaction" not in types(first) and types(second)[1] == "context_compacted"
+    assert suggested["prompts"] == ["Commit this", "Review the changes for bugs"]
     calls = [m for m in first + second if m["type"] == "model_call"]
     assert [c["purpose"] for c in calls].count("summary") == 1
     assert all(c["dollars"] for c in calls)

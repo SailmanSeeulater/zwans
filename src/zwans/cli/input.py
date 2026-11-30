@@ -6,6 +6,9 @@ sessions. Tab completes a /command at the start, or an @path anywhere. What's ty
 turn runs waits, unechoed: once the prompt is back, each line of it is sent in turn, and a
 paste as one message.
 
+After a turn, the next steps it suggests (suggestions.py) show in grey on the empty line:
+Right arrow fills in the first, and typing the start of another fills in that one.
+
 An @path names a file in the workspace: its text goes along with the message, so the model
 doesn't spend a step reading it. A folder sends its listing.
 """
@@ -21,6 +24,8 @@ from pathlib import Path
 from typing import TextIO
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
+from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion
 from prompt_toolkit.document import Document
 from prompt_toolkit.formatted_text import FormattedText
@@ -32,6 +37,7 @@ from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 from prompt_toolkit.key_binding.key_processor import KeyPress
 from prompt_toolkit.output import Output
 
+from zwans.events import Event, Suggested, TurnStarted
 from zwans.images import ImageError, image_block, media_type
 from zwans.messages import ImageBlock
 
@@ -216,10 +222,12 @@ class Composer:
             history_path.parent.mkdir(parents=True, exist_ok=True)
             history = FileHistory(str(history_path))
         self._status = status
+        self.suggestions: list[str] = []  # the last turn's next steps, in grey on the line
         self._typed: bytearray | None = None  # what's typed ahead, while a turn runs
         self._session: PromptSession[str] = PromptSession(
             history=history,
             completer=ChatCompleter(commands, workspace),
+            auto_suggest=NextSteps(lambda: self.suggestions),
             complete_while_typing=True,
             key_bindings=key_bindings(),
             multiline=True,  # Enter is bound above, so it still sends
@@ -233,6 +241,13 @@ class Composer:
         """The next message, starting from `draft`. Raises EOFError (Ctrl+D) or
         KeyboardInterrupt (Ctrl+C on an empty line) when the user wants to stop."""
         return await self._session.prompt_async(FormattedText([("bold", "> ")]), default=draft)
+
+    def on_event(self, event: Event) -> None:
+        """Keep the suggestions of the turn that just ended, as a session listener."""
+        if isinstance(event, Suggested):
+            self.suggestions = list(event.prompts)
+        elif isinstance(event, TurnStarted):
+            self.suggestions = []
 
     def _toolbar(self) -> FormattedText:
         width = self._session.app.output.get_size().columns
@@ -284,6 +299,28 @@ class Composer:
             return False
         self._typed.clear()
         return True
+
+
+class NextSteps(AutoSuggest):
+    """The suggested next steps as grey text ahead of the cursor: the first on an empty line,
+    or the one whose start has been typed."""
+
+    def __init__(self, suggestions: Callable[[], list[str]]) -> None:
+        self._suggestions = suggestions
+
+    def get_suggestion(self, buffer: Buffer, document: Document) -> Suggestion | None:
+        return next_step(document.text, self._suggestions())
+
+
+def next_step(typed: str, suggestions: Sequence[str]) -> Suggestion | None:
+    if "\n" in typed:
+        return None
+    for suggestion in suggestions:
+        if not typed:
+            return Suggestion(suggestion)
+        if len(typed) < len(suggestion) and suggestion.lower().startswith(typed.lower()):
+            return Suggestion(suggestion[len(typed) :])
+    return None
 
 
 def toolbar_line(status: str, width: int) -> str:

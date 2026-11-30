@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from zwans.images import ImageError, describe, image_block, media_type
 from zwans.tools.archives import is_archive, read_archive
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
+from zwans.tools.calendars import is_calendar, read_calendar
 from zwans.tools.documents import is_notebook, is_pdf, read_notebook, read_pdf
 from zwans.tools.hints import only_file_named
 from zwans.tools.text import TextFile
@@ -64,6 +65,8 @@ class ReadTool:
             return read_notebook(data, args.path)
         if is_archive(data, args.path):
             return read_archive(data, args.path)
+        if is_calendar(args.path, data):
+            return read_calendar(data, args.path)
         if b"\x00" in data[:8192]:
             raise ToolError(f"{args.path} looks like a binary file, so it isn't shown.")
         text = TextFile.decode(data).text

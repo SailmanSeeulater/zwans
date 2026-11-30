@@ -23,6 +23,7 @@ from zwans.tools.browser import available as browser_available
 from zwans.tools.ci import available as ci_available
 from zwans.tools.containers import available as containers_available
 from zwans.tools.notify import available as notify_available
+from zwans.tools.pdf import available as pdf_available
 from zwans.tools.ports import available as ports_available
 from zwans.tools.web_local import (
     MAX_CHARS,
@@ -488,6 +489,7 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
     full = names(Config(home=home, subagents=False, todos=False))
     video = ["Video"] if shutil.which("ffmpeg") and shutil.which("ffprobe") else []
     browser = ["Browser"] if browser_available() else []
+    pdf = ["PDF"] if pdf_available() else []
     machine = [
         name
         for name, there in (
@@ -502,8 +504,9 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
         "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Outline", "References",
         "Rename", "Bash", "BashOutput", "KillBash", "RunTests", "Diagnostics", "Docs",
         *video, "NotebookEdit", "Logs", "Database", "Data", "ImageDiff", "Archive", "Imports",
-        "OpenAPI", "Cron", "History", "Bisect", "Profile", "Benchmark", "Http", "Env", "Audit",
-        *machine, *browser, "Python",
+        "OpenAPI", "Cron", "Calendar", "History", "Bisect", "Profile", "Benchmark", "Http",
+        "Env", "Audit",
+        *machine, *browser, *pdf, "Python",
         "ShowChanges", "Memory", "Skill", "Chart", "WebFetch", "Packages", "ToolSearch",
     ]  # fmt: skip
     # AskUser is there only when someone can be asked.
@@ -511,7 +514,7 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
     off = ["Outline", "References", "Rename", "RunTests", "Docs", "Python", "ShowChanges", "Memory"]
     off += ["NotebookEdit", "Logs", "Database", "Profile", "Http", "Data", "ImageDiff"]
     off += ["Archive", "Imports", "OpenAPI", "Cron", "History", "Bisect", "Benchmark", "Env"]
-    off += ["Audit", "Ports", "Containers", "CI", "Notify", "Chart"]
+    off += ["Audit", "Ports", "Containers", "CI", "Notify", "Chart", "Calendar", "PDF"]
     bare = names(
         Config(
             home=home,
