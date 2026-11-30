@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildTurns, canAlwaysAllow, diffOf, waitingCalls, writeKind, type RawEvent, type ToolCall } from "./events";
+import {
+  buildTurns,
+  canAlwaysAllow,
+  diffOf,
+  keyArgument,
+  waitingCalls,
+  writeKind,
+  type RawEvent,
+  type ToolCall,
+} from "./events";
 
 describe("buildTurns", () => {
   it("puts what was sent mid-turn where the model read it", () => {
@@ -102,5 +111,30 @@ describe("permission questions", () => {
     call.result = { content: "Declined.", isError: true, untrusted: false, diff: null };
     expect(diffOf(call)).toBeNull();
     expect(writeKind(call)).toBe("");
+  });
+});
+
+describe("language servers", () => {
+  it("marks a server Zwans started itself, and says what an Lsp call asks", () => {
+    const [turn] = buildTurns([
+      { type: "turn_started", prompt: "Fix it." },
+      { type: "tool_call_requested", call_id: "w1", name: "Write", args: { path: "a.py", content: "x" } },
+      { type: "tool_result", call_id: "w1", content: "Created a.py." },
+      {
+        type: "tool_call_requested",
+        call_id: "w1-lsp-pyright",
+        name: "LanguageServer",
+        args: { command: "pyright-langserver --stdio", language: "Python" },
+        by: "zwans",
+      },
+      { type: "tool_result", call_id: "w1-lsp-pyright", content: "Started pyright for Python files." },
+    ]);
+    const [write, server] = turn!.items.map((item) => (item.kind === "tool" ? item.call : null));
+    expect(write?.byZwans).toBeUndefined();
+    expect(server?.byZwans).toBe(true);
+    expect(keyArgument(server!)).toBe("pyright-langserver --stdio");
+    const lsp = { name: "Lsp", args: { operation: "definition", path: "shop.py", line: 7, symbol: "Store" } };
+    expect(keyArgument(lsp)).toBe("definition Store in shop.py:7");
+    expect(keyArgument({ name: "Lsp", args: { operation: "symbols", path: "shop.py" } })).toBe("symbols in shop.py");
   });
 });

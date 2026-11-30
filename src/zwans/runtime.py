@@ -31,6 +31,7 @@ from zwans.ext.hooks import Hooks
 from zwans.ext.skills import find_skills, skill_folders
 from zwans.followthrough import follow_through_for
 from zwans.isolation import Isolation
+from zwans.lsp.servers import LanguageServers, server_specs
 from zwans.mcp.tools import McpServers, McpTool
 from zwans.messages import Message
 from zwans.policy.engine import Approver, Permissions
@@ -71,6 +72,7 @@ from zwans.tools.http import HttpTool
 from zwans.tools.image_diff import ImageDiffTool
 from zwans.tools.imports import ImportsTool
 from zwans.tools.logs import LogsTool
+from zwans.tools.lsp import LspTool
 from zwans.tools.memory import MemoryTool, read_notes
 from zwans.tools.multi_edit import MultiEditTool
 from zwans.tools.notebook_edit import NotebookEditTool
@@ -162,6 +164,8 @@ class OpenedSession:
             stop = getattr(tool, "aclose", None)
             if callable(stop):
                 await stop()
+        if self.session.servers is not None:
+            await self.session.servers.aclose()
         if self.mcp is not None:
             await self.mcp.close()
         if isinstance(self.executor, DockerExecutor):
@@ -316,6 +320,9 @@ def open_session(
     )
     tools: list[Tool[Any]] = []
     changes: ShowChangesTool | None = None
+    servers: LanguageServers | None = None
+    if config.lsp and not chat and executor.interactive:  # a server must keep running
+        servers = LanguageServers(root, server_specs(config.lsp_servers))
     if not chat:
         tools = [
             ReadTool(),
@@ -337,6 +344,8 @@ def open_session(
             own = config.diagnostics if isinstance(config.diagnostics, list) else ()
             tools.append(DiagnosticsTool(root, own))
         tools.append(DocsTool())
+        if servers is not None:
+            tools.append(LspTool(servers))
         if config.video and shutil.which("ffprobe") and shutil.which("ffmpeg"):
             tools.append(VideoTool())
         tools += [NotebookEditTool(), LogsTool(), DatabaseTool(), DataTool(), ImageDiffTool()]
@@ -411,6 +420,7 @@ def open_session(
         hooks=Hooks(policy.hooks, root) if policy.hooks and not chat else None,
         follow_through=follow_through_for(config, provider),
         subagent_provider=helper(provider, config.subagent_model),
+        servers=servers,
     )
     session.messages = messages
     session.turn = info.turns

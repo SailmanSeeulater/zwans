@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from zwans import planning
 from zwans.context.calls import TimedCall, context_split, counted_input
@@ -27,8 +27,11 @@ from zwans.events import (
     TurnEnded,
     TurnStarted,
 )
+from zwans.executor.local import LocalExecutor
 from zwans.ext.hooks import Hooks, HookSpec
 from zwans.followthrough import unfinished
+from zwans.lsp.client import LspError
+from zwans.lsp.servers import LanguageServers
 from zwans.messages import (
     ContentBlock,
     ImageBlock,
@@ -51,6 +54,7 @@ INTERRUPTED = "Interrupted by the user before this finished."
 STOPPED = "Zwans stopped before this finished, so it may or may not have run."
 CUT_OFF = "[The user interrupted this reply here.]"
 STEER = "The user sent this while you were working. Take it into account from here on:\n"
+LANGUAGE_SERVER = "LanguageServer"  # how starting one shows, as a call Zwans makes
 
 
 async def run_turn(
@@ -68,6 +72,7 @@ async def run_turn(
     steer: Callable[[], list[str]] | None = None,
     limit: Callable[[], str | None] | None = None,
     repeat_limit: int = 0,
+    servers: LanguageServers | None = None,
 ) -> AsyncIterator[Event]:
     """Run one user turn and yield events as they happen.
 
@@ -89,6 +94,9 @@ async def run_turn(
     `repeat_limit` is how many tool calls may repeat an earlier one in the turn, with the
     same result and nothing changed between (see repeats.py), before the turn ends with
     stop_reason "repeating". Each repeat's result says it was one. 0 never checks.
+
+    `servers` are language servers: after a call that changes files, what they now report
+    for those files is added to its result (see `language_check`).
 
     `messages` must end with the user's message. The loop only ever appends to it: the
     model's replies, then the tool results. Earlier turns are never edited, which the API
@@ -252,6 +260,14 @@ async def run_turn(
                                 app=output.app,
                             )
                     tool = tools_by_name.get(call.name)
+                    if servers is not None and tool is not None and not output.is_error:
+                        async for checked in language_check(
+                            servers, permissions, tool, call, output, ctx
+                        ):
+                            if isinstance(checked, ToolOutput):
+                                output = checked
+                            else:
+                                yield checked
                     if repeat_limit and tool is not None:
                         read_only = tool.read_only
                         if repeats.observe(call, output.content, output.is_error, read_only):
@@ -314,6 +330,99 @@ async def gate(
     else:
         yield PermissionDenied(call_id=call.id, reason=verdict.reason)
     yield denial_message(verdict, approval, can_ask)
+
+
+class _ServerStartInput(BaseModel):
+    command: str
+    language: str
+
+
+class _ServerStart:
+    """What the policy judges before a language server starts: its command, as if Bash ran
+    it, so it asks in ask mode, runs in auto mode, and a rule about the command covers it.
+    The model never sees or calls it."""
+
+    name = LANGUAGE_SERVER
+    description = "Start a language server."
+    input_model = _ServerStartInput
+    read_only = False
+
+    def commands(self, args: dict[str, Any]) -> list[str]:
+        return [str(args.get("command", ""))]
+
+    async def run(self, args: _ServerStartInput, ctx: ToolContext) -> ToolOutput:
+        raise ToolError("Language servers are started by Zwans, not called.")
+
+
+SERVER_START = _ServerStart()
+
+
+def changed_paths(tool: Tool[Any], args: dict[str, Any]) -> list[str]:
+    """The files a call of a file tool changes: Edit's and Write's path, or the paths a tool
+    that changes several names (MultiEdit, Rename)."""
+    edited = getattr(tool, "edited_paths", None)
+    if callable(edited):
+        return [path for path in edited(args) if isinstance(path, str)]
+    path = args.get("path")
+    if tool.name in ("Edit", "Write") and isinstance(path, str):
+        return [path]
+    return []
+
+
+async def language_check(
+    servers: LanguageServers,
+    permissions: Permissions | None,
+    tool: Tool[Any],
+    call: ToolUseBlock,
+    output: ToolOutput,
+    ctx: ToolContext,
+) -> AsyncIterator[Event | ToolOutput]:
+    """After a call changed files, ask their language servers what's wrong with them now.
+    Yields events for each server it starts (the policy judges its command first, and it
+    shows as a call Zwans made), then, when the servers report errors, the call's output with
+    them added.
+
+    A server the policy refuses, or one that would need asking with nobody to ask, isn't
+    started and isn't asked about again this session."""
+    executor = ctx.executor
+    if not isinstance(executor, LocalExecutor) or executor.root != servers.root:
+        return  # an isolated subagent's copy, or a sandbox that can't keep a server running
+    paths = [path for path in changed_paths(tool, call.input) if executor.contains(path)]
+    if not paths:
+        return
+    for spec in servers.to_approve(paths):
+        args = {"command": spec.command_text, "language": spec.language}
+        if permissions is not None:
+            verdict = permissions.check(SERVER_START, args)
+            unanswerable = verdict.decision == Decision.ASK and permissions.approver is None
+            if verdict.decision == Decision.DENY or unanswerable:
+                servers.refuse(spec)
+                continue
+        start = ToolUseBlock(id=f"{call.id}-lsp-{spec.name}", name=LANGUAGE_SERVER, input=args)
+        yield ToolCallRequested(call_id=start.id, name=LANGUAGE_SERVER, args=args, by="zwans")
+        refusal: str | None = None
+        if permissions is not None:
+            async for step in gate(permissions, SERVER_START, start, ctx):
+                if isinstance(step, str):
+                    refusal = step
+                else:
+                    yield step
+        if refusal is not None:
+            servers.refuse(spec)
+            yield ToolResult(call_id=start.id, content=refusal, is_error=True)
+            continue
+        servers.approve(spec)
+        first = next(path for path in paths if servers.spec_for(path) == spec)
+        try:
+            await servers.client(spec, servers.root / executor.relative(first), executor)
+        except LspError as exc:
+            yield ToolResult(call_id=start.id, content=str(exc), is_error=True)
+            continue
+        said = f"Started {spec.name} for {spec.language} files."
+        yield ToolResult(call_id=start.id, content=said)
+    notes = await servers.check(paths, output.diff, executor)
+    if notes:
+        yield replace(output, content=f"{output.content}\n\n{notes}")
 
 
 async def _preview(tool: Tool[Any], call: ToolUseBlock, ctx: ToolContext) -> str | None:

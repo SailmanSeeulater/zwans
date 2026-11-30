@@ -20,6 +20,8 @@ export interface ToolCall {
   args: Record<string, unknown>;
   /** Set for a call an MCP app's view made, which the model never saw. */
   byView?: boolean;
+  /** Set for a call Zwans made itself, such as starting a language server. */
+  byZwans?: boolean;
   /** From the request to the result, when the events carry times. */
   seconds?: number;
   result?: { content: string; isError: boolean; untrusted: boolean; diff: string | null; app?: AppView };
@@ -109,6 +111,7 @@ export function buildTurns(events: RawEvent[]): Turn[] {
           name: str(event.name),
           args: obj(event.args),
           ...(event.by === "view" && { byView: true }),
+          ...(event.by === "zwans" && { byZwans: true }),
           hooks: [],
           subcalls: [],
         };
@@ -261,6 +264,12 @@ export function keyArgument(call: Pick<ToolCall, "name" | "args">): string {
   if (call.name === "Diagnostics" || call.name === "RunTests") {
     const named = Array.isArray(paths) && paths.length ? paths.map(String).join(" ") : "the whole project";
     return call.args.filter ? `${named} matching ${String(call.args.filter)}` : named;
+  }
+  if (call.name === "Lsp") {
+    const { operation, path, line, symbol, query } = call.args;
+    const what = symbol ?? query;
+    const where = line ? `${String(path ?? "")}:${String(line)}` : String(path ?? "");
+    return `${String(operation ?? "")}${what ? ` ${String(what)}` : ""} in ${where}`;
   }
   if (call.name === "Rename") return `${String(call.args.old ?? "")} to ${String(call.args.new ?? "")}`;
   const keys = ["command", "pattern", "symbol", "path", "query", "url", "question", "description", "name", "job_id", "ticket", "code", "target", "ref", "action", "text", "test", "container", "expression", "source", "message", "run", "branch", "before", "title"];

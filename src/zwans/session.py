@@ -18,6 +18,7 @@ from zwans.events import (
 )
 from zwans.ext.hooks import Hooks
 from zwans.loop import run_turn, user_text
+from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
 from zwans.providers.base import Provider
@@ -44,6 +45,7 @@ class Session:
         follow_through: Callable[[], int] | None = None,
         subagent_provider: Provider | None = None,
         repeat_limit: int = 0,
+        servers: LanguageServers | None = None,
     ) -> None:
         self.provider = provider
         self.subagent_provider = subagent_provider or provider  # subagent_model, if set
@@ -56,6 +58,7 @@ class Session:
         self.compactor = compactor
         self.permissions = permissions  # None runs every call without checking
         self.hooks = hooks
+        self.servers = servers  # language servers, asked about each edit (lsp/)
         # Asked each turn for how often it may send the model back to finish what its final
         # reply only announced (see followthrough.py): /model can change the answer.
         self.follow_through = follow_through
@@ -154,6 +157,7 @@ class Session:
             steer=self._take_steering,
             limit=self.limit,
             repeat_limit=self.repeat_limit,
+            servers=self.servers,
         )
         try:
             async for event in turn:

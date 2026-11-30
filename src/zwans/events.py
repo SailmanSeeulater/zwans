@@ -46,8 +46,9 @@ class ToolCallRequested(_Event):
     call_id: str
     name: str
     args: dict[str, Any]
-    # "view" for a call an MCP app's view made (mcp/apps.py): the model never sees it.
-    by: Literal["model", "view"] = "model"
+    # "view" for a call an MCP app's view made (mcp/apps.py), "zwans" for one Zwans made
+    # itself, as starting a language server (loop.py): the model sees neither.
+    by: Literal["model", "view", "zwans"] = "model"
 
 
 class PermissionRequested(_Event):

@@ -262,6 +262,11 @@ export function ToolCard({ call, onAnswer }: { call: ToolCall; onAnswer?: Props[
               from its view
             </span>
           )}
+          {call.byZwans && (
+            <span className="tool-by" title="Zwans did this itself; the model didn't ask for it">
+              by Zwans
+            </span>
+          )}
           <span className="tool-arg" title={keyArgument(call)}>
             {keyArgument(call)}
           </span>

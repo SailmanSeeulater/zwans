@@ -56,7 +56,7 @@ const PARTS: { name: string; about: string }[] = [
   },
 ];
 
-/** The 49 built-in tools the model can call, grouped by what they're for. */
+/** The 50 built-in tools the model can call, grouped by what they're for. */
 const TOOLS: { group: string; tools: [string, string][] }[] = [
   {
     group: "Files",
@@ -82,6 +82,7 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
     tools: [
       ["Outline", "What a file or folder defines, without the bodies"],
       ["References", "Every place a name is used"],
+      ["Lsp", "Ask the language server: definitions, uses, types, a file's errors"],
       ["Rename", "Rename an identifier everywhere it's used"],
       ["Diagnostics", "Run the project's linters and type checkers"],
       ["Docs", "Signature and docs of an installed Python module or function"],

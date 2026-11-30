@@ -13,7 +13,7 @@ API, local ones included. Hooks, skills, MCP servers (with their interactive vie
 subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
 measure it against Claude Code and Codex.
 
-**Recently added:** 48 built-in tools, among them PDFs and notebooks, data files and charts,
+**Recently added:** 50 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
 containers and CI. Plan mode, `/loop` until a check passes, `/budget`, `/compact` and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
@@ -864,6 +864,81 @@ diagnostics = ["make lint", "make typecheck"]
 It only knows what the checkers know. ruff with its default rules won't notice a function
 that was deleted from another file, so it complements the tests and doesn't replace them.
 
+### Language servers
+
+After each edit, Zwans asks the file's language server what is now wrong with it and adds
+the errors to the edit's result, so the model sees a misspelled name or a wrong argument
+straight away, not later when the tests fail. Errors on the lines the edit changed come
+first, then the rest of the file's, up to ten:
+
+```
+Replaced 1 occurrence in src/app.py.
+
+pyright now reports 2 errors in src/app.py:
+On lines this edit changed:
+  42:12 "totl" is not defined [reportUndefinedVariable]
+Elsewhere in the file:
+  7:1 Import "yaml" could not be resolved [reportMissingImports]
+```
+
+Only errors are reported, not warnings. A file with none adds nothing, and a server that
+doesn't answer within a few seconds is skipped. Each file type uses the first of these
+servers that is installed (on `PATH`, or in Zwans's own environment):
+
+| Files | Server | Install |
+|---|---|---|
+| Python | basedpyright, pyright, or `ruff server` (lint errors only) | `pip install pyright` |
+| TypeScript, JavaScript | typescript-language-server | `npm i -g typescript typescript-language-server` |
+| Go | gopls | `go install golang.org/x/tools/gopls@latest` |
+| Rust | rust-analyzer | `rustup component add rust-analyzer` |
+| C, C++ | clangd | with LLVM |
+
+A server starts the first time it's needed and keeps running until the session ends. It is
+a program like any other, so starting one goes through the policy: Zwans judges its command
+(`pyright-langserver --stdio`) as if Bash ran it. In `ask` mode you're asked once per
+server per session; the question shows as a `LanguageServer` call marked *by Zwans*. In
+`auto` mode it starts without asking, an allow rule such as
+`Bash(pyright-langserver *)` stops the question, and in `read-only` mode (or plan mode) it
+doesn't start. A no lasts for the session. When nobody can answer, as with `zwans run`
+in `ask` mode, the server isn't started and nothing is said. Servers start through the
+session's executor, so with `executor = "seatbelt"` they run in the sandbox. Docker and the
+jail can't keep a program running alongside the session, so they have no language servers.
+
+Some servers run code from the project unless told not to. The built-in setups turn that
+off: rust-analyzer runs without build scripts, proc macros or `cargo check` on save;
+typescript-language-server uses the tsserver installed next to it, not the project's
+`node_modules/typescript`, and doesn't download type packages; gopls runs with
+`GOTOOLCHAIN=local` and `GOPROXY=off`, so it downloads neither a Go toolchain nor modules.
+(OpenCode 1 started its servers with neither a question nor these settings; OpenCode 2
+dropped language servers.)
+
+The `Lsp` tool puts questions to the same servers: where a name is defined, every place
+that same thing is used, its type and documentation (`hover`), what a file defines, matching
+definitions across the project, and a file's errors now. The model gives the line and the
+name as written on it, rather than a column, since models count columns badly.
+
+Add a server, or change or turn off a built-in one, by name. `lsp = false` turns all of
+this off:
+
+```toml
+[lsp_servers.pyright]
+command = ["pyright-langserver", "--stdio"]
+settings = { python = { analysis = { typeCheckingMode = "strict" } } }
+
+[lsp_servers.lua]
+command = ["lua-language-server"]
+extensions = [".lua"]
+roots = [".luarc.json"]
+
+[lsp_servers.clangd]
+disabled = true
+```
+
+A server runs in the nearest folder above the file that holds one of its `roots` files
+(`go.mod`, `tsconfig.json`, `pyproject.toml`, ...), or in the workspace. `initialization`
+replaces a built-in server's initialization options, which turns the safety settings above
+back on, so set it only for servers you trust with the project's code.
+
 ### Running the tests
 
 `RunTests` finds the project's test runner the same way (pytest, a `package.json` test
@@ -885,7 +960,8 @@ test_commands = ["make test"]
   file. The policy judges each file as an `Edit` of it.
 
 `References` and `Rename` go by the name, not by meaning: they have no language server
-behind them, so two different things with the same name are treated as one. In Python a
+behind them, so two different things with the same name are treated as one (the `Lsp`
+tool, under "Language servers", goes by meaning). In Python a
 name inside a string or a comment is left alone; in other languages a whole-word match is
 used, which can't tell.
 
@@ -1539,6 +1615,8 @@ environment variables:
 | `video` | `true` | Offer the `Video` tool, when `ffmpeg` is installed |
 | `browser` | `true` | Offer the `Browser` tool, when Playwright is installed |
 | `diagnostics` | `true` | Offer the `Diagnostics` tool; a list of commands runs those instead of the checkers it finds |
+| `lsp` | `true` | After each edit, add what the file's language server reports; offer the `Lsp` tool |
+| `lsp_servers` | none | Language servers to add, change or turn off, by name; see "Language servers" |
 | `test_commands` | none | Commands for `RunTests` to run instead of the test runners it finds |
 | `disabled_tools` | none | Tools not to offer, by name |
 | `tools_on_demand` | `true` | Offer the everyday tools, and load the rest when the model asks |

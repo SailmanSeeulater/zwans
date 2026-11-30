@@ -31,6 +31,7 @@ from zwans.ext.agents import AgentType
 from zwans.ext.hooks import Hooks
 from zwans.isolation import Copy, Isolation, IsolationError
 from zwans.loop import run_turn
+from zwans.lsp.servers import LanguageServers
 from zwans.messages import Message, TextBlock
 from zwans.policy.engine import Permissions
 from zwans.providers.base import Provider
@@ -90,6 +91,7 @@ class Parent(Protocol):
     permissions: Permissions | None
     hooks: Hooks | None
     repeat_limit: int
+    servers: LanguageServers | None
 
     def emit(self, event: Event) -> None: ...
 
@@ -160,6 +162,8 @@ class TaskTool:
             permissions=permissions,
             hooks=hooks,
             repeat_limit=parent.repeat_limit,
+            # A copy's files aren't the ones the servers have open (language_check skips them).
+            servers=parent.servers,
         )
         async for event in turn:
             if isinstance(event, UsageUpdated):
