@@ -7,19 +7,30 @@
 - hover: "<name>: a toy hover".
 - documentSymbol: `class` and `def` lines, methods nested under their class.
 - workspace/symbol: the same, across open documents, filtered by the query.
+- prepareRename: the name's range, or null on a keyword.
+- rename: every whole-word use of the name in the .py files of the workspace (the open
+  documents as the client sent them, the rest as they are on disk), as documentChanges with
+  each open document's version. A file named after the name is moved to the new name.
 
 It writes to stderr at the start, which a client must keep out of the messages, and asks the
 client for its configuration once initialized. FAKE_LSP_SILENT=1 makes it publish nothing.
+FAKE_LSP_NO_RENAME=1 makes it unable to rename; FAKE_LSP_STALE=1 gives a rename's edits an
+old version of each open document; FAKE_LSP_OUTSIDE=<path> adds an edit to that file.
 """
 
 import json
 import os
 import re
 import sys
+from pathlib import Path
 from typing import Any
+from urllib.parse import unquote, urlparse
 
 documents: dict[str, str] = {}
+versions: dict[str, int] = {}
+root: list[Path] = []  # the workspace, once initialized
 SILENT = os.environ.get("FAKE_LSP_SILENT") == "1"
+KEYWORDS = {"def", "class", "return", "import", "self"}
 
 
 def read() -> dict[str, Any] | None:
@@ -125,18 +136,77 @@ def symbols(uri: str) -> list[dict[str, Any]]:
     return found
 
 
+def uri_path(uri: str) -> Path:
+    return Path(unquote(urlparse(uri).path))
+
+
+def workspace_texts() -> dict[str, str]:
+    """Every .py file in the workspace, by URI: the open ones as the client sent them."""
+    texts: dict[str, str] = {}
+    me = Path(__file__).resolve()
+    for path in sorted(root[0].rglob("*.py")) if root else []:
+        if path.resolve() != me:
+            texts[path.as_uri()] = path.read_text(encoding="utf-8")
+    for uri, text in documents.items():
+        texts[uri] = text
+    return texts
+
+
+def rename(params: dict[str, Any]) -> object:
+    name = word_at(params["textDocument"]["uri"], params["position"])
+    new = params["newName"]
+    changes: list[dict[str, Any]] = []
+    stale = os.environ.get("FAKE_LSP_STALE") == "1"
+    for uri, text in workspace_texts().items():
+        edits = [
+            {**location(uri, number, match.start(), len(name)), "newText": new}
+            for number, line in enumerate(text.split("\n"))
+            for match in re.finditer(rf"\b{name}\b", line)
+        ]
+        for edit in edits:
+            del edit["uri"]
+        version = versions.get(uri)
+        if version is not None and stale:
+            version -= 1
+        if edits:
+            changes.append({"textDocument": {"uri": uri, "version": version}, "edits": edits})
+        path = uri_path(uri)
+        if path.stem == name:
+            target = path.with_name(f"{new}{path.suffix}")
+            changes.append({"kind": "rename", "oldUri": uri, "newUri": target.as_uri()})
+    outside = os.environ.get("FAKE_LSP_OUTSIDE")
+    if outside:
+        edit = {**location("", 0, 0, 0), "newText": new}
+        del edit["uri"]
+        uri = Path(outside).as_uri()
+        changes.append({"textDocument": {"uri": uri, "version": None}, "edits": [edit]})
+    return {"documentChanges": changes}
+
+
 def answer(method: str, params: dict[str, Any]) -> object:
     if method == "initialize":
-        return {
-            "capabilities": {
-                "textDocumentSync": 1,
-                "definitionProvider": True,
-                "referencesProvider": True,
-                "hoverProvider": True,
-                "documentSymbolProvider": True,
-                "workspaceSymbolProvider": True,
-            }
+        root.append(uri_path(params["rootUri"]))
+        capabilities: dict[str, Any] = {
+            "textDocumentSync": 1,
+            "definitionProvider": True,
+            "referencesProvider": True,
+            "hoverProvider": True,
+            "documentSymbolProvider": True,
+            "workspaceSymbolProvider": True,
+            "renameProvider": {"prepareProvider": True},
         }
+        if os.environ.get("FAKE_LSP_NO_RENAME") == "1":
+            del capabilities["renameProvider"]
+        return {"capabilities": capabilities}
+    if method == "textDocument/prepareRename":
+        uri, position = params["textDocument"]["uri"], params["position"]
+        name = word_at(uri, position)
+        if not name or name in KEYWORDS:
+            return None
+        start = documents[uri].split("\n")[position["line"]].find(name)
+        return location(uri, position["line"], start, len(name))["range"]
+    if method == "textDocument/rename":
+        return rename(params)
     if method == "textDocument/definition":
         name = word_at(params["textDocument"]["uri"], params["position"])
         for uri, text in documents.items():
@@ -187,11 +257,17 @@ def main() -> None:
         elif method == "textDocument/didOpen":
             document = params["textDocument"]
             documents[document["uri"]] = document["text"]
+            versions[document["uri"]] = document["version"]
             publish(document["uri"])
         elif method == "textDocument/didChange":
             uri = params["textDocument"]["uri"]
             documents[uri] = params["contentChanges"][-1]["text"]
+            versions[uri] = params["textDocument"]["version"]
             publish(uri)
+        elif method == "textDocument/didClose":
+            uri = params["textDocument"]["uri"]
+            documents.pop(uri, None)
+            versions.pop(uri, None)
         elif method == "exit":
             return
         elif "id" in message:

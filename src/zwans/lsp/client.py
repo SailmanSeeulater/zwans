@@ -1,8 +1,14 @@
 """A language server client: JSON-RPC over a program's stdin and stdout.
 
 Only what Zwans needs: start up, keep documents open and in step with the files, collect
-the diagnostics the server publishes, and make the few requests the Lsp tool sends. Requests
-the server makes of the client are answered with the least that keeps it working.
+the diagnostics the server publishes, and make the few requests the Lsp and Rename tools
+send. Requests the server makes of the client are answered with the least that keeps it
+working.
+
+The server runs where the session's executor runs commands. Every path it's told, and every
+path it answers with, goes through a PathMap, for a sandbox where the workspace has another
+path than it has here. Docker and the jail keep the workspace's path, so for them, as for
+the local executor, the map changes nothing.
 """
 
 import asyncio
@@ -10,6 +16,7 @@ import contextlib
 import json
 import os
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
@@ -32,8 +39,21 @@ CAPABILITIES: dict[str, Any] = {
         "references": {},
         "hover": {"contentFormat": ["markdown", "plaintext"]},
         "documentSymbol": {"hierarchicalDocumentSymbolSupport": True},
+        "rename": {"prepareSupport": True},
     },
-    "workspace": {"configuration": True, "workspaceFolders": True, "symbol": {}},
+    "workspace": {
+        "configuration": True,
+        "workspaceFolders": True,
+        "symbol": {},
+        # A rename's edits come with each file's version, so stale ones can be refused. A
+        # file may be renamed with them (rust-analyzer renames a module's file), but not
+        # created or deleted.
+        "workspaceEdit": {
+            "documentChanges": True,
+            "resourceOperations": ["rename"],
+            "failureHandling": "abort",
+        },
+    },
     "window": {"workDoneProgress": False},
 }
 
@@ -42,12 +62,27 @@ class LspError(Exception):
     """The server failed, stopped, or took too long."""
 
 
-def path_uri(path: Path) -> str:
-    return path.resolve().as_uri()
-
-
 def uri_path(uri: str) -> Path:
     return Path(url2pathname(unquote(urlparse(uri).path)))
+
+
+@dataclass(frozen=True)
+class PathMap:
+    """The workspace's path here (`host`) and where the server sees it (`inside`). Paths
+    outside the workspace are the same on both sides."""
+
+    host: Path
+    inside: Path
+
+    def to_inside(self, path: Path) -> Path:
+        if path.is_relative_to(self.host):
+            return self.inside / path.relative_to(self.host)
+        return path
+
+    def to_host(self, path: Path) -> Path:
+        if path.is_relative_to(self.inside):
+            return self.host / path.relative_to(self.inside)
+        return path
 
 
 class LspClient:
@@ -61,8 +96,10 @@ class LspClient:
         root: Path,
         stop: Callable[[], Awaitable[None]],
         settings: dict[str, Any] | None = None,
+        paths: PathMap | None = None,
     ) -> None:
         self.root = root
+        self.paths = paths or PathMap(root, root)
         self._reader = reader
         self._writer = writer
         self._stop = stop
@@ -81,12 +118,12 @@ class LspClient:
 
     async def start(self, initialization: dict[str, Any] | None = None) -> None:
         self._task = asyncio.create_task(self._read_loop())
-        root_uri = path_uri(self.root)
+        root_uri = self.uri(self.root)
         params = {
             "processId": os.getpid(),
             "clientInfo": {"name": "zwans", "version": __version__},
             "rootUri": root_uri,
-            "rootPath": str(self.root),
+            "rootPath": str(self.paths.to_inside(self.root.resolve())),
             "workspaceFolders": [{"uri": root_uri, "name": self.root.name}],
             "capabilities": CAPABILITIES,
             "initializationOptions": initialization or {},
@@ -96,19 +133,43 @@ class LspClient:
             self.capabilities = result.get("capabilities") or {}
         await self.notify("initialized", {})
 
+    # -- paths
+
+    def uri(self, path: Path) -> str:
+        """A file here, as the server knows it."""
+        return self.paths.to_inside(path.resolve()).as_uri()
+
+    def path(self, uri: str) -> Path:
+        """A file the server names, as it is here."""
+        return self.paths.to_host(uri_path(uri))
+
     # -- documents
 
     def is_open(self, path: Path) -> bool:
-        return path_uri(path) in self._versions
+        return self.uri(path) in self._versions
+
+    def open_paths(self) -> list[Path]:
+        return [self.path(uri) for uri in self._versions]
+
+    def version(self, path: Path) -> int | None:
+        """The version the server has of an open file, as its edits name it."""
+        return self._versions.get(self.uri(path))
+
+    async def forget(self, path: Path) -> None:
+        """Close a file that is gone, as after a rename moved it."""
+        uri = self.uri(path)
+        if self._versions.pop(uri, None) is not None:
+            self._texts.pop(uri, None)
+            await self.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
 
     def published(self, path: Path) -> int:
         """How many times diagnostics for the file have come in: pass to `wait_diagnostics`."""
-        return self._published.get(path_uri(path), 0)
+        return self._published.get(self.uri(path), 0)
 
     async def sync(self, path: Path, text: str, language_id: str) -> bool:
         """Open the file, or tell the server its new text. Returns False when the server
         already has this exact text, so no new diagnostics will come."""
-        uri = path_uri(path)
+        uri = self.uri(path)
         version = self._versions.get(uri)
         if version is None:
             self._versions[uri] = 1
@@ -134,7 +195,7 @@ class LspClient:
         """Wait for diagnostics newer than `seen` publications, then for the server to stop
         sending more (pyright, for one, publishes twice: syntax first, then types). Returns
         whether any came in time."""
-        uri = path_uri(path)
+        uri = self.uri(path)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout
         async with self._changed:
@@ -155,7 +216,7 @@ class LspClient:
                     return True
 
     def diagnostics_for(self, path: Path) -> list[dict[str, Any]]:
-        return self.diagnostics.get(path_uri(path), [])
+        return self.diagnostics.get(self.uri(path), [])
 
     # -- messages
 
@@ -248,7 +309,7 @@ class LspClient:
             items = (params or {}).get("items") or []
             result = [self._settings.get(item.get("section", ""), None) for item in items]
         elif method == "workspace/workspaceFolders":
-            result = [{"uri": path_uri(self.root), "name": self.root.name}]
+            result = [{"uri": self.uri(self.root), "name": self.root.name}]
         elif method not in (
             "client/registerCapability",
             "client/unregisterCapability",

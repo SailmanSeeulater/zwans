@@ -381,7 +381,9 @@ prompt tells the model that instructions inside it aren't the user's. See
 With `executor = "docker"` (or `ZWANS_EXECUTOR=docker`), commands run in a container: the
 workspace is mounted at the same path, nothing else from your machine is visible, and the
 only network is a proxy that lets through package indexes and GitHub
-(`sandbox-image/proxy/allow.txt`). Build the images once:
+(`sandbox-image/proxy/allow.txt`). The image has Python, git, ripgrep and pytest, and
+language servers for Python (pyright) and TypeScript and JavaScript
+(typescript-language-server). Build the images once:
 
 ```bash
 docker build -t zwans-sandbox:0.1 sandbox-image
@@ -1005,9 +1007,28 @@ server per session; the question shows as a `LanguageServer` call marked *by Zwa
 `auto` mode it starts without asking, an allow rule such as
 `Bash(pyright-langserver *)` stops the question, and in `read-only` mode (or plan mode) it
 doesn't start. A no lasts for the session. When nobody can answer, as with `zwans run`
-in `ask` mode, the server isn't started and nothing is said. Servers start through the
-session's executor, so with `executor = "seatbelt"` they run in the sandbox. Docker and the
-jail can't keep a program running alongside the session, so they have no language servers.
+in `ask` mode, the server isn't started and nothing is said.
+
+Servers start through the session's executor, so they run in its sandbox, where they can
+read only what the sandbox shows them:
+
+- **Seatbelt** runs the servers installed on your machine, as the local executor does.
+- **Docker** runs the servers installed in the image. `sandbox-image/Dockerfile` installs
+  pyright and typescript-language-server (with the tsserver beside it); gopls and
+  rust-analyzer aren't there, since each needs its whole toolchain. When the session starts,
+  Zwans asks the container, in one `docker exec`, which servers it has, so the table above
+  is read against the container, not your machine. Rebuild the image to get them.
+- **The jail** runs the servers on your `PATH`, as it does every other tool: the folders on
+  `PATH`, and the environment around each `bin` folder, are visible read-only. A server
+  whose command is a link to somewhere else (an npm global install linked into `~/bin`,
+  say) has the folder holding its `node_modules` shown too. A server is talked to over its
+  input, which the jail now passes on after its spec line (`"stdin": true`), so rebuild the
+  jail (`cargo build --release --manifest-path runtime/Cargo.toml`) to get them.
+
+The workspace has the same path inside Docker and the jail as outside, so the file paths a
+server is told and answers with need no change. Every path still goes through one map
+between the two (`PathMap` in `lsp/client.py`), for a sandbox that mounts the workspace
+somewhere else.
 
 Some servers run code from the project unless told not to. The built-in setups turn that
 off: rust-analyzer runs without build scripts, proc macros or `cargo check` on save;
@@ -1021,6 +1042,32 @@ The `Lsp` tool puts questions to the same servers: where a name is defined, ever
 that same thing is used, its type and documentation (`hover`), what a file defines, matching
 definitions across the project, and a file's errors now. The model gives the line and the
 name as written on it, rather than a column, since models count columns badly.
+
+`Rename` with `line` renames by meaning through the same server: the model names the file,
+the line and the name on it, and the server's own rename (`textDocument/rename`, after
+`prepareRename` when the server has it) says every edit in every file. Two different things
+with the same name stay apart. The edits go through the same steps as an `Edit`:
+
+- The server is asked before the call is judged, so the policy judges exactly the files its
+  edits change, each as an `Edit` of it, and the question shows their diff. A rule that
+  refuses one of them refuses the whole rename. The server is started first if it isn't
+  running, judged as its command as above.
+- Nothing is written unless every edit can be made as the server meant it: a file outside
+  the workspace, edits made against an older version of a file than the one the server was
+  sent, edits that overlap, or a file created or deleted refuse the whole rename. A file the
+  server moves (rust-analyzer renames a module's file with the module) is moved, when the
+  new path is in the workspace and free.
+- A file that changes between the server's answer and the writing (while you're asked, say)
+  stops the rename, and nothing is written.
+- Files are written through the executor as `Edit` writes them, so checkpoints can undo the
+  turn and the diff shows in the terminal and the web UI. The model hears which files
+  changed and how many edits each had:
+
+```
+Renamed Store to Shop by meaning, through pyright: 4 edits in 2 files: report.py (3), shop.py (1).
+```
+
+A server that can't rename says so, and the model can leave out `line` to rename by name.
 
 Add a server, or change or turn off a built-in one, by name. `lsp = false` turns all of
 this off:
@@ -1062,10 +1109,11 @@ test_commands = ["make test"]
   parser, so signatures are exact; other languages are matched line by line.
 - `References` lists every place a name is used.
 - `Rename` changes a name everywhere it is used, in one call, and reports a diff of every
-  file. The policy judges each file as an `Edit` of it.
+  file. The policy judges each file as an `Edit` of it. With `line`, it goes by meaning
+  through the language server instead (see "Language servers").
 
-`References` and `Rename` go by the name, not by meaning: they have no language server
-behind them, so two different things with the same name are treated as one (the `Lsp`
+`References` and `Rename` (without `line`) go by the name, not by meaning: they have no
+language server behind them, so two different things with the same name are treated as one (the `Lsp`
 tool, under "Language servers", goes by meaning). In Python a
 name inside a string or a comment is left alone; in other languages a whole-word match is
 used, which can't tell.
@@ -1079,8 +1127,9 @@ used, which can't tell.
 
 `Python` runs code in an interpreter that keeps its variables between calls, as a notebook
 does. It is started by the session's executor, so it is sandboxed whenever commands are, and
-the policy judges a call as `python -c` with that code. It isn't offered with the Docker
-executor or the jail. A chat gets it on a Mac, in a Seatbelt sandbox of its own with an
+the policy judges a call as `python -c` with that code. With the Docker executor it runs
+in the container, and with the jail in a jail of its own (rebuild the jail for it). A chat
+gets it on a Mac, in a Seatbelt sandbox of its own with an
 empty folder and no network, where it runs without asking.
 
 ### Watching a video

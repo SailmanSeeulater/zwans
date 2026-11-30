@@ -8,16 +8,21 @@ Zwans starts for the file's language (lsp/servers.py).
 
 The policy judges the server's command the first time it starts, as it would the same
 command run with Bash; after that a call only reads, so it needs no permission.
+
+Renaming by meaning changes files, so it isn't here but in Rename (refs.py), whose edits the
+policy judges file by file; `plan_rename` is what it asks the server with.
 """
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from zwans.executor.local import LocalExecutor
-from zwans.lsp.client import LspClient, LspError, from_utf16, uri_path, utf16_column
+from zwans.lsp.client import LspClient, LspError, from_utf16, utf16_column
+from zwans.lsp.edits import EditRefused, FileChange, plan
 from zwans.lsp.servers import BUILT_IN, LanguageServers, ServerSpec, describe
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 
@@ -104,7 +109,8 @@ class LspTool:
         "server, gopls, rust-analyzer, clangd) about the code: where a name is defined, every "
         "place that same thing is used, its type and docs, what a file defines, or the errors "
         "in a file now. It goes by meaning, so unlike References it tells apart two things "
-        "with the same name. Give the line and the name on it as written there."
+        "with the same name. Give the line and the name on it as written there. To rename "
+        "by meaning, use Rename with line."
     )
     input_model = LspInput
     read_only = True
@@ -144,8 +150,8 @@ class LspTool:
                 return await self._symbols(client, file, relative)
             if args.operation == "workspace_symbols":
                 return await self._workspace_symbols(client, args.query, executor)
-            position = _position(text, args)
-            document = {"uri": file.as_uri()}
+            position = position_of(text, args.path, args.line, args.symbol, args.column)
+            document = {"uri": client.uri(file)}
             params: dict[str, Any] = {"textDocument": document, "position": position}
             if args.operation == "hover":
                 return _hover(await client.request("textDocument/hover", params))
@@ -156,7 +162,7 @@ class LspTool:
                 found = await client.request("textDocument/definition", params)
         except LspError as exc:
             raise ToolError(str(exc)) from exc
-        return ToolOutput(content=self._locations(found, executor, args.operation))
+        return ToolOutput(content=self._locations(found, client, executor, args.operation))
 
     async def _diagnostics(self, relative: str, executor: LocalExecutor) -> ToolOutput:
         found = await self.servers.errors(relative, executor)
@@ -169,7 +175,7 @@ class LspTool:
 
     async def _symbols(self, client: LspClient, file: Path, relative: str) -> ToolOutput:
         found = await client.request(
-            "textDocument/documentSymbol", {"textDocument": {"uri": file.as_uri()}}
+            "textDocument/documentSymbol", {"textDocument": {"uri": client.uri(file)}}
         )
         rows: list[str] = []
         _symbol_rows(found if isinstance(found, list) else [], 0, rows)
@@ -186,30 +192,36 @@ class LspTool:
         rows = []
         for symbol in found if isinstance(found, list) else []:
             location = symbol.get("location") or {}
-            where = self._where(location, executor) if "range" in location else ""
+            where = self._where(location, client, executor) if "range" in location else ""
             if not where and isinstance(location.get("uri"), str):
-                where = self._shown(uri_path(location["uri"]), executor)
+                where = self._shown(client.path(location["uri"]), executor)
             rows.append(f"{_kind(symbol)} {symbol.get('name', '?')}  {where}".rstrip())
         if not rows:
             return ToolOutput(content=f"No symbols match {query}.")
         return ToolOutput(content="\n".join(_capped(rows)))
 
-    def _locations(self, found: Any, executor: LocalExecutor, operation: str) -> str:
+    def _locations(
+        self, found: Any, client: LspClient, executor: LocalExecutor, operation: str
+    ) -> str:
         items = found if isinstance(found, list) else [found] if isinstance(found, dict) else []
         rows: list[str] = []
         for item in items:
             # A LocationLink names its target; a Location is the target.
             if "targetUri" in item:
                 item = {"uri": item["targetUri"], "range": item.get("targetSelectionRange")}
-            rows.append(self._where(item, executor, with_text=True))
+            rows.append(self._where(item, client, executor, with_text=True))
         if not rows:
             return f"The server found no {operation} there."
         return "\n".join(_capped(list(dict.fromkeys(rows))))
 
     def _where(
-        self, location: dict[str, Any], executor: LocalExecutor, with_text: bool = False
+        self,
+        location: dict[str, Any],
+        client: LspClient,
+        executor: LocalExecutor,
+        with_text: bool = False,
     ) -> str:
-        path = uri_path(str(location.get("uri", "")))
+        path = client.path(str(location.get("uri", "")))
         start = (location.get("range") or {}).get("start") or {}
         line = int(start.get("line", 0) or 0)
         units = int(start.get("character", 0) or 0)
@@ -237,26 +249,95 @@ def _line_text(path: Path, line: int, executor: LocalExecutor) -> str | None:
     return lines[line] if 0 <= line < len(lines) else None
 
 
-def _position(text: str, args: LspInput) -> dict[str, int]:
+def position_of(
+    text: str, path: str, line: int | None, symbol: str | None, column: int | None
+) -> dict[str, int]:
     """Where on the line to ask, as LSP counts it, from the name given or the column."""
-    if args.line is None:
+    if line is None:
         raise ToolError("Give line, and the symbol on it, for this operation.")
     lines = text.split("\n")
-    if args.line > len(lines):
-        raise ToolError(f"{args.path} has {len(lines)} lines, so there is no line {args.line}.")
-    row = lines[args.line - 1]
-    if args.symbol:
-        match = re.search(rf"(?<!\w){re.escape(args.symbol)}(?!\w)", row)
-        index = match.start() if match else row.find(args.symbol)
+    if line > len(lines):
+        raise ToolError(f"{path} has {len(lines)} lines, so there is no line {line}.")
+    row = lines[line - 1]
+    if symbol:
+        match = re.search(rf"(?<!\w){re.escape(symbol)}(?!\w)", row)
+        index = match.start() if match else row.find(symbol)
         if index < 0:
-            raise ToolError(
-                f"{args.symbol!r} isn't on line {args.line}, which reads: {row.strip()}"
-            )
-    elif args.column is not None:
-        index = min(args.column - 1, len(row))
+            raise ToolError(f"{symbol!r} isn't on line {line}, which reads: {row.strip()}")
+    elif column is not None:
+        index = min(column - 1, len(row))
     else:
         index = len(row) - len(row.lstrip())
-    return {"line": args.line - 1, "character": utf16_column(row, index)}
+    return {"line": line - 1, "character": utf16_column(row, index)}
+
+
+@dataclass
+class RenamePlan:
+    server: str  # the server's name, for the report
+    changes: list[FileChange]
+    client: LspClient
+
+
+async def plan_rename(
+    servers: LanguageServers,
+    executor: LocalExecutor,
+    path: str,
+    line: int,
+    old: str,
+    new: str,
+) -> RenamePlan:
+    """Ask the file's server to rename `old`, on that line, to `new`, and work out the edits
+    without writing them. The server must have been allowed to start. Raises ToolError."""
+    relative = executor.relative(path)
+    file = servers.root / relative
+    spec = servers.spec_for(relative)
+    if spec is None:
+        raise ToolError(_none_for(relative) + " Or leave out line to rename by name.")
+    if not servers.approved(spec):
+        raise ToolError(
+            f"{spec.name} wasn't allowed to start, so Rename can't go by meaning here. Leave "
+            "out line to rename by name."
+        )
+    try:
+        client = await servers.client(spec, file, executor)
+        provider = client.capabilities.get("renameProvider")
+        if not provider:
+            raise ToolError(f"{spec.name} can't rename. Leave out line to rename {old} by name.")
+        await _refresh(client, servers, executor)
+        text = (await executor.read_bytes(relative)).decode("utf-8", "replace")
+        await client.sync(file, text, spec.language_id(file))
+        position = position_of(text, relative, line, old, None)
+        params: dict[str, Any] = {"textDocument": {"uri": client.uri(file)}, "position": position}
+        # A server that can say whether there's anything to rename there is asked first.
+        asks_first = isinstance(provider, dict) and provider.get("prepareProvider")
+        if asks_first and await client.request("textDocument/prepareRename", params) is None:
+            raise ToolError(f"{spec.name} says {old} on line {line} can't be renamed.")
+        found = await client.request("textDocument/rename", {**params, "newName": new})
+    except LspError as exc:
+        raise ToolError(f"{spec.name} couldn't rename {old}: {exc}") from exc
+    if found is None:
+        raise ToolError(f"{spec.name} found nothing to rename at {old} on line {line}.")
+    try:
+        changes = await plan(found, client, executor)
+    except EditRefused as exc:
+        raise ToolError(str(exc)) from exc
+    if not changes:
+        raise ToolError(f"{spec.name} had no edits to make for renaming {old} to {new}.")
+    return RenamePlan(spec.name, changes, client)
+
+
+async def _refresh(client: LspClient, servers: LanguageServers, executor: LocalExecutor) -> None:
+    """Bring the files the server has open into step with the workspace, which commands may
+    have changed since, so its edits are made against what the files hold now."""
+    for path in client.open_paths():
+        if not executor.contains(str(path)):
+            continue
+        try:
+            text = (await executor.read_bytes(str(path))).decode("utf-8", "replace")
+        except OSError:
+            continue  # gone: the edits would name it, and fail to read it
+        spec = servers.spec_for(path)
+        await client.sync(path, text, spec.language_id(path) if spec else "")
 
 
 def _hover(found: Any) -> ToolOutput:

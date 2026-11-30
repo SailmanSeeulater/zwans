@@ -151,6 +151,9 @@ class OpenedSession:
         tools added and a message for each server that didn't start. Raises DockerError."""
         if isinstance(self.executor, DockerExecutor):
             await self.executor.start()
+        servers = self.session.servers
+        if servers is not None and not servers.on_host:  # look for them in the container
+            await servers.locate(self.executor)
         if self.mcp is None:
             return [], []
         tools, problems = await self.mcp.start()
@@ -334,7 +337,8 @@ def open_session(
         agents = find_agents(agent_folders(root, config.home, config.builtin_agents))
     servers: LanguageServers | None = None
     if config.lsp and not chat and executor.interactive:  # a server must keep running
-        servers = LanguageServers(root, server_specs(config.lsp_servers))
+        specs = server_specs(config.lsp_servers)
+        servers = LanguageServers(root, specs, on_host=executor.programs_on_host)
     if not chat:
         tools = [
             ReadTool(),
@@ -344,7 +348,7 @@ def open_session(
             GrepTool(hidden=policy.hidden_from_search),
             OutlineTool(hidden=policy.hidden_from_search),
             ReferencesTool(),
-            RenameTool(root),
+            RenameTool(root, servers),
             BashTool(),
             BashOutputTool(),
             KillBashTool(),
