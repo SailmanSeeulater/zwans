@@ -21,6 +21,8 @@ const READY_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 3_000;
 const LOG_CHARS = 4_000; // of the server's output, kept to show if it fails
 const SHOWING_PX = 100; // how much of a restored window must be on a screen to grab it
+const SNAP_PX = 6; // how near a screen's side the pointer must be to snap the window there
+const SETTLE_MS = 250; // how long the window must stay still at a side before it snaps
 
 let window = null;
 let server = null;
@@ -66,6 +68,65 @@ function saveBounds() {
   } catch {
     // Next time it opens at the default size.
   }
+}
+
+/** The half of the screen a window dropped at this pointer position snaps to, or null. */
+function snapTarget(pointer) {
+  const display = screen.getDisplayNearestPoint(pointer);
+  const { bounds, workArea } = display;
+  const half = Math.floor(workArea.width / 2);
+  if (pointer.x <= bounds.x + SNAP_PX) {
+    return { x: workArea.x, y: workArea.y, width: half, height: workArea.height };
+  }
+  if (pointer.x >= bounds.x + bounds.width - 1 - SNAP_PX) {
+    const width = workArea.width - half;
+    return { x: workArea.x + half, y: workArea.y, width, height: workArea.height };
+  }
+  return null;
+}
+
+/** Drag the window to the left side of the screen and it fills the left half; to the right
+ * side, the right half. Drag a snapped window away and it gets back the size it had. Windows
+ * does this itself; macOS and Linux get it here.
+ *
+ * Electron can't tell when the mouse button comes up on a window being dragged, and on macOS
+ * "moved" fires all through the drag, so the window snaps once it has stopped moving for a
+ * moment with the pointer at a side. */
+function snapToHalves(win, settleMs = SETTLE_MS) {
+  if (process.platform === "win32") return;
+  let before = null; // the size it had before it snapped, while it's snapped
+  let placed = null; // bounds this code just set, whose own move events are ignored
+  let timer = null;
+  const same = (a, b) =>
+    a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+  const place = (bounds) => {
+    placed = bounds;
+    win.setBounds(bounds, true);
+  };
+  const settle = () => {
+    timer = null;
+    if (win.isDestroyed() || win.isMaximized() || win.isFullScreen()) return;
+    const target = snapTarget(screen.getCursorScreenPoint());
+    if (!target) return;
+    if (!before) before = win.getBounds();
+    place(target);
+  };
+  win.on("move", () => {
+    const now = win.getBounds();
+    if (same(now, placed)) return;
+    placed = null;
+    if (before && now.width !== before.width) {
+      // Pulled off a side: back to its old size, still under the pointer where it's held.
+      const pointer = screen.getCursorScreenPoint();
+      const share = Math.min(1, Math.max(0, (pointer.x - now.x) / now.width));
+      const x = Math.round(pointer.x - share * before.width);
+      const restored = { x, y: now.y, width: before.width, height: before.height };
+      before = null;
+      place(restored);
+    }
+    clearTimeout(timer);
+    timer = setTimeout(settle, settleMs);
+  });
 }
 
 /** The PATH of a login shell: an app started from the Dock gets only a minimal one, and the
@@ -248,6 +309,7 @@ function createWindow() {
     },
   });
   keepWindowHome(window.webContents);
+  snapToHalves(window);
   window.on("page-title-updated", (event) => event.preventDefault());
   window.on("close", saveBounds);
   window.on("closed", () => {
