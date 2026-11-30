@@ -19,6 +19,7 @@ import contextlib
 import os
 import re
 import shlex
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, Any
 
 from zwans.executor.local import LocalExecutor, find_program
 from zwans.lsp.client import LspClient, LspError, PathMap, from_utf16
+from zwans.lsp.watch import SourceCache
 
 if TYPE_CHECKING:
     from zwans.config import LspServerConfig
@@ -201,6 +203,7 @@ class LanguageServers:
         # Whether shell commands' changes are looked for (see lsp/watch.py): off once the
         # workspace turns out to have too many files to stamp before every command.
         self.watching = True
+        self.sources = SourceCache(self.root)  # files' text before a command, to compare with
 
     # -- which server
 
@@ -371,26 +374,66 @@ class LanguageServers:
         seen = client.published(file)
         if await client.sync(file, text, spec.language_id(file)) and wait:
             await client.wait_diagnostics(file, seen, FIRST_WAIT if first else WAIT)
-        found = [d for d in client.diagnostics_for(file) if d.get("severity", 1) == 1]
-        return spec, found, text
+        return spec, _errors_only(client.diagnostics_for(file)), text
 
-    async def check(self, paths: Sequence[str], diff: str | None, executor: LocalExecutor) -> str:
-        """What the servers now report for files an edit changed, for the model: the errors on
-        the lines it changed first. Empty when there are none, or nothing to ask."""
+    async def check(
+        self,
+        paths: Sequence[str],
+        diff: str | None,
+        executor: LocalExecutor,
+        before: Mapping[str, str] | None = None,
+    ) -> str:
+        """What the servers now report for files an edit or command changed, for the model:
+        the errors on the lines it changed first. Errors a file already had are left out when
+        its text from before is known: the server's, if it had the file open, else `before`'s
+        (text by path relative to the workspace). Empty when there's nothing new to say."""
         changed = changed_lines(diff) if diff else {}
         notes: list[str] = []
         for path in dict.fromkeys(paths):
             try:
+                had = await self._errors_before(path, executor, before or {})
                 found = await self.errors(path, executor)
             except (LspError, OSError, ValueError):
                 continue  # a server that failed says so once, when it's started
             if found is None:
                 continue
             spec, errors, text = found
+            kept = 0
+            if had is not None:
+                errors, kept = new_errors(errors, text, *had)
             if errors:
                 relative = executor.relative(path)
-                notes.append(describe(spec, relative, errors, text, changed.get(relative)))
+                note = describe(spec, relative, errors, text, changed.get(relative))
+                if kept:
+                    plural = "s" if kept != 1 else ""
+                    note += f"\nNot shown: {kept} error{plural} the file already had."
+                notes.append(note)
         return "\n\n".join(notes)
+
+    async def _errors_before(
+        self, path: str, executor: LocalExecutor, before: Mapping[str, str]
+    ) -> tuple[list[dict[str, Any]], str] | None:
+        """The errors a file had before the change, with its text then: what the server last
+        said about it, or what it says about its text in `before`. None when neither is known
+        (a new file, or one not read in time), so all its errors count as new."""
+        spec = self.spec_for(path)
+        if spec is None or not self.approved(spec):
+            return None
+        relative = executor.relative(path)
+        file = self.root / relative
+        client = await self.client(spec, file, executor)
+        if client.is_open(file):
+            text = client.text(file)
+            if text is None:
+                return None
+            return _errors_only(client.diagnostics_for(file)), text
+        text = before.get(relative)
+        if text is None:
+            return None
+        seen = client.published(file)
+        if await client.sync(file, text, spec.language_id(file)):
+            await client.wait_diagnostics(file, seen, FIRST_WAIT)
+        return _errors_only(client.diagnostics_for(file)), text
 
     async def aclose(self) -> None:
         running, self._running = list(self._running.values()), {}
@@ -447,6 +490,35 @@ def _capped(entries: list[str], limit: int = MAX_SHOWN) -> list[str]:
 def _line_of(error: dict[str, Any]) -> int:
     start = (error.get("range") or {}).get("start") or {}
     return int(start.get("line", 0) or 0)
+
+
+def _errors_only(diagnostics: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [d for d in diagnostics if d.get("severity", 1) == 1]
+
+
+def _error_key(error: dict[str, Any], lines: Sequence[str]) -> tuple[str, str, str]:
+    """What makes two errors the same one across an edit: its code, its message, and the text
+    of its line, not the line's number, which moves when lines are added above it."""
+    line = _line_of(error)
+    text = lines[line].strip() if line < len(lines) else ""
+    message = " ".join(str(error.get("message", "")).split())
+    return str(error.get("code", "")), message, text
+
+
+def new_errors(
+    errors: list[dict[str, Any]], text: str, old: list[dict[str, Any]], old_text: str
+) -> tuple[list[dict[str, Any]], int]:
+    """The errors that weren't there before, and how many of `errors` were."""
+    left = Counter(_error_key(error, old_text.split("\n")) for error in old)
+    lines = text.split("\n")
+    fresh: list[dict[str, Any]] = []
+    for error in errors:
+        key = _error_key(error, lines)
+        if left[key]:
+            left[key] -= 1
+        else:
+            fresh.append(error)
+    return fresh, len(errors) - len(fresh)
 
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")

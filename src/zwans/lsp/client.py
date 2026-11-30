@@ -163,6 +163,10 @@ class LspClient:
             self._texts.pop(uri, None)
             await self.notify("textDocument/didClose", {"textDocument": {"uri": uri}})
 
+    def text(self, path: Path) -> str | None:
+        """The text the server has for an open file."""
+        return self._texts.get(self.uri(path))
+
     def published(self, path: Path) -> int:
         """How many times diagnostics for the file have come in: pass to `wait_diagnostics`."""
         return self._published.get(self.uri(path), 0)

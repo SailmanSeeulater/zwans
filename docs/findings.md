@@ -373,7 +373,8 @@ with the wrong number of arguments. Many of the rest were noise of two kinds:
 edits through the shell, and it now does. Whether it changes pass rates needs more attempts
 than the budget left; on this evidence the next improvements are to leave out errors a file
 already had before the command (the noise above) and to wait one command before reporting
-a missing attribute.
+a missing attribute. (The first was built the same day: errors a file had before are now
+counted, not listed. Not measured yet.)
 
 ### 2026-11-30: language servers on vs off: no difference, because the models went round them
 

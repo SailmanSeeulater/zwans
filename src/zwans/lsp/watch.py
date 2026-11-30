@@ -48,3 +48,46 @@ def changed(before: Stamps, after: Stamps) -> list[str]:
     """The files that are new or different, in path order. Deleted ones are left out: there's
     nothing left to check."""
     return sorted(path for path, mark in after.items() if before.get(path) != mark)
+
+
+MAX_CACHED_BYTES = 20_000_000  # source text kept to compare against; more, and none is kept
+
+
+class SourceCache:
+    """The text of the workspace's source files as they were before a command ran, so the
+    errors a file already had can be told from the ones the command brought. Each refresh
+    reads only the files whose stamp changed since the last one."""
+
+    def __init__(self, root: Path, limit: int = MAX_CACHED_BYTES) -> None:
+        self.root = root
+        self.limit = limit
+        self.enabled = True  # off once the sources turn out to be more than `limit` bytes
+        self._entries: dict[str, tuple[tuple[int, int], str]] = {}
+
+    def refresh(self, stamps: Stamps) -> None:
+        """Bring the cache up to these stamps: read what's new or changed, drop what's gone."""
+        if not self.enabled:
+            return
+        for path in [path for path in self._entries if path not in stamps]:
+            del self._entries[path]
+        size = sum(len(text) for _, text in self._entries.values())
+        for path, mark in stamps.items():
+            held = self._entries.get(path)
+            if held is not None and held[0] == mark:
+                continue
+            try:
+                text = (self.root / path).read_bytes().decode("utf-8", "replace")
+            except OSError:
+                self._entries.pop(path, None)
+                continue
+            size += len(text) - (len(held[1]) if held else 0)
+            if size > self.limit:
+                self.enabled = False
+                self._entries.clear()
+                return
+            self._entries[path] = (mark, text)
+
+    def text(self, path: str) -> str | None:
+        """The file's text at the last refresh, if it was cached."""
+        held = self._entries.get(path)
+        return held[1] if held else None

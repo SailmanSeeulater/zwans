@@ -3,7 +3,7 @@
 import asyncio
 import re
 from collections import Counter
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -257,6 +257,7 @@ async def run_turn(
                         outputs[call.id] = ToolOutput(refusal, is_error=True)
                         yield ToolResult(call_id=call.id, content=refusal, is_error=True)
                 watched = await _stamp_for_shell(servers, runnable, ctx)
+                before = await _texts_before(servers, runnable, tools_by_name, ctx)
                 results = await asyncio.gather(
                     *(_run_tool(tools_by_name, c, ctx) for c in runnable)
                 )
@@ -265,6 +266,11 @@ async def run_turn(
                     shell_changes = await _shell_changes(
                         servers, watched, runnable, tools_by_name, ctx
                     )
+                    for paths in shell_changes.values():
+                        for path in paths:
+                            was = servers.sources.text(path)
+                            if was is not None:
+                                before.setdefault(path, was)
                 changed = changed or any(
                     not tools_by_name[c.name].read_only for c in runnable if c.name in tools_by_name
                 )
@@ -300,6 +306,7 @@ async def run_turn(
                             output,
                             ctx,
                             shell_changes.get(call.id),
+                            before,
                         ):
                             if isinstance(checked, ToolOutput):
                                 output = checked
@@ -440,7 +447,36 @@ async def _stamp_for_shell(
     if stamps is None:
         servers.watching = False  # too many files to stamp before every command
         return None
+    # The files' text now, to tell the errors they have from those the command brings.
+    await asyncio.to_thread(servers.sources.refresh, stamps)
     return suffixes, stamps
+
+
+async def _texts_before(
+    servers: LanguageServers | None,
+    runnable: Sequence[ToolUseBlock],
+    tools_by_name: dict[str, Tool[Any]],
+    ctx: ToolContext,
+) -> dict[str, str]:
+    """The text, before the batch runs, of the source files its file tools name, by path
+    relative to the workspace: to tell the errors they have from those the edits bring."""
+    executor = ctx.executor
+    if servers is None or not isinstance(executor, LocalExecutor) or executor.root != servers.root:
+        return {}
+    texts: dict[str, str] = {}
+    for call in runnable:
+        tool = tools_by_name.get(call.name)
+        if tool is None:
+            continue
+        for path in changed_paths(tool, call.input):
+            if not executor.contains(path) or servers.spec_for(path) is None:
+                continue
+            relative = executor.relative(path)
+            try:
+                texts[relative] = (await executor.read_bytes(relative)).decode("utf-8", "replace")
+            except (OSError, ValueError):
+                continue  # a file the call creates: all its errors are new
+    return texts
 
 
 async def _shell_changes(
@@ -490,10 +526,12 @@ async def language_check(
     output: ToolOutput,
     ctx: ToolContext,
     shell_paths: Sequence[str] | None = None,
+    before: Mapping[str, str] | None = None,
 ) -> AsyncIterator[Event | ToolOutput]:
     """After a call changed files, ask their language servers what's wrong with them now.
     The files are the ones a file tool names, or for a shell command `shell_paths`: those
-    found changed after it ran (at most SHELL_CHECKS of them are checked).
+    found changed after it ran (at most SHELL_CHECKS of them are checked). `before` holds
+    files' text from before the batch, so errors they already had are left out.
     Yields events for each server it starts (the policy judges its command first, and it
     shows as a call Zwans made), then, when the servers report errors, the call's output with
     them added.
@@ -516,7 +554,7 @@ async def language_check(
         async for step in start_server(servers, permissions, spec, file, call, ctx):
             if not isinstance(step, str):  # why it didn't start is said once, if at all
                 yield step
-    notes = await servers.check(paths, output.diff, executor)
+    notes = await servers.check(paths, output.diff, executor, before)
     if notes and unchecked:
         notes += f"\n\n(The command changed {unchecked} more files that weren't checked.)"
     if notes:

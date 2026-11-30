@@ -1014,22 +1014,29 @@ that was deleted from another file, so it complements the tests and doesn't repl
 ### Language servers
 
 After each edit, Zwans asks the file's language server what is now wrong with it and adds
-the errors to the edit's result, so the model sees a misspelled name or a wrong argument
-straight away, not later when the tests fail. Errors on the lines the edit changed come
-first, then the rest of the file's, up to ten:
+the errors the edit brought to its result, so the model sees a misspelled name or a wrong
+argument straight away, not later when the tests fail. Errors on the lines the edit changed
+come first, then the rest of the new ones, up to ten:
 
 ```
-Replaced 1 occurrence in src/app.py.
+Replaced 2 occurrences in src/app.py.
 
 pyright now reports 2 errors in src/app.py:
 On lines this edit changed:
   42:12 "totl" is not defined [reportUndefinedVariable]
 Elsewhere in the file:
-  7:1 Import "yaml" could not be resolved [reportMissingImports]
+  88:9 "compute_total" is not defined [reportUndefinedVariable]
+Not shown: 3 errors the file already had.
 ```
 
-Only errors are reported, not warnings. A file with none adds nothing, and a server that
-doesn't answer within a few seconds is skipped. Each file type uses the first of these
+Only errors are reported, not warnings, and only new ones: errors the file had before the
+change are counted, not listed, so a file that was never clean doesn't repeat its old
+errors after every edit. An error counts as the same one if its code, its message and the
+text of its line are the same, wherever the line has moved. The text from before comes from
+the server, if it had the file open, or is read just before the edit or command (for a
+shell command, from a copy of the workspace's source files kept up to date before each
+one, up to 20 MB). A file with no new errors adds nothing, and a server that doesn't answer
+within a few seconds is skipped. Each file type uses the first of these
 servers that is installed (on `PATH`, or in Zwans's own environment):
 
 | Files | Server | Install |
@@ -1043,7 +1050,7 @@ servers that is installed (on `PATH`, or in Zwans's own environment):
 Files changed by a `Bash` command or in the `Python` session are checked too, since models
 often edit with scripts (`sed -i`, a heredoc, a Python script over many files). Zwans notes
 the time and size of the workspace's source files before the command runs and checks the
-ones that changed after, up to ten, in path order. With no diff to go by, each file's
+ones that changed after, up to ten, in path order. With no diff to go by, each file's new
 errors are listed without the "lines this edit changed" split. Folders whose names start
 with a dot, and `node_modules`, `__pycache__`, `venv`, `env`, `target`, `dist` and `build`,
 aren't looked in; a workspace with more than 10,000 source files isn't watched.

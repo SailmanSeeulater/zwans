@@ -23,10 +23,11 @@ from zwans.lsp.servers import (
     ServerSpec,
     changed_lines,
     describe,
+    new_errors,
     server_specs,
     tsserver_beside,
 )
-from zwans.lsp.watch import changed, stamp
+from zwans.lsp.watch import SourceCache, changed, stamp
 from zwans.messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest, Permissions
 from zwans.policy.rules import Decision, Mode, Policy, PolicyFile
@@ -404,6 +405,90 @@ def test_stamps_cover_source_files_outside_dependencies_and_dot_folders(tmp_path
     (tmp_path / "new.py").write_text("3\n", encoding="utf-8")
     after = stamp(tmp_path, {".py"})
     assert after is not None and changed(before, after) == ["a.py", "new.py"]
+
+
+def error_at(line: int, message: str = "bad") -> dict[str, Any]:
+    start = {"line": line, "character": 0}
+    return {"range": {"start": start, "end": start}, "message": message, "severity": 1, "code": "x"}
+
+
+def test_an_error_is_the_same_one_if_its_line_moved_but_reads_the_same() -> None:
+    old_text = "a = bad\nb = bad\n"
+    new_text = "import os\na = bad\nb = bad\nc = bad\nb = bad\n"
+    old = [error_at(0), error_at(1)]
+    now = [error_at(1), error_at(2), error_at(3), error_at(4), error_at(2, "other")]
+
+    fresh, kept = new_errors(now, new_text, old, old_text)
+
+    # a and the first b were there before; c, the second b and the other message are new.
+    assert [(e["range"]["start"]["line"], e["message"]) for e in fresh] == [
+        (3, "bad"),
+        (4, "bad"),
+        (2, "other"),
+    ]
+    assert kept == 2
+
+
+def test_the_source_cache_rereads_only_changed_files_and_gives_up_when_too_big(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.py").write_text("one\n", encoding="utf-8")
+    (tmp_path / "b.py").write_text("two\n", encoding="utf-8")
+    cache = SourceCache(tmp_path)
+    cache.refresh(stamp(tmp_path, {".py"}) or {})
+    assert cache.text("a.py") == "one\n"
+
+    (tmp_path / "a.py").write_text("one more\n", encoding="utf-8")
+    (tmp_path / "b.py").unlink()
+    cache.refresh(stamp(tmp_path, {".py"}) or {})
+    assert cache.text("a.py") == "one more\n" and cache.text("b.py") is None
+
+    small = SourceCache(tmp_path, limit=5)
+    small.refresh(stamp(tmp_path, {".py"}) or {})
+    assert not small.enabled and small.text("a.py") is None
+
+
+def test_errors_a_file_already_had_are_left_out_after_an_edit(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "app.py").write_text("x = undefined_name\ny = 1\nz = 2\n", encoding="utf-8")
+    edits = [
+        {"path": "app.py", "old_string": "z = 2", "new_string": "z = 3"},  # nothing new
+        {"path": "app.py", "old_string": "y = 1", "new_string": "w = 0\ny = undefined_name"},
+    ]
+    calls = [ToolUseBlock(id=f"e{n}", name="Edit", input=args) for n, args in enumerate(edits)]
+    provider = FakeProvider(
+        [
+            *(ModelResponse(content=[call], stop_reason="tool_use") for call in calls),
+            ModelResponse(content=[TextBlock(text="Done.")], stop_reason="end_turn"),
+        ]
+    )
+    allow = ["Edit(**)", f"Bash({servers.specs[0].command_text})"]
+
+    _, messages = turn(provider, ctx, servers, permissions(tmp_path, "ask", allow=allow))
+
+    quiet, loud = results(messages)
+    assert "undefined_name" not in quiet  # the file's one error was there already
+    assert "fake now reports 1 error in app.py:" in loud
+    assert "3:5" in loud and "1:5" not in loud
+    assert "Not shown: 1 error the file already had." in loud
+
+
+def test_errors_a_file_already_had_are_left_out_after_a_shell_command(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "old.py").write_text("x = undefined_name\n", encoding="utf-8")
+    _, messages = shell_turn(
+        ctx,
+        servers,
+        "printf 'y = 1\\n' >> old.py",
+        "printf 'z = undefined_name\\n' >> old.py",
+    )
+
+    quiet, loud = results(messages)
+    assert "fake" not in quiet
+    assert "fake now reports 1 error in old.py:" in loud and "3:5" in loud
+    assert "Not shown: 1 error the file already had." in loud
 
 
 def test_language_servers_are_judged_as_programs_that_run_code(tmp_path: Path) -> None:
