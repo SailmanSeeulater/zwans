@@ -26,11 +26,12 @@ from zwans.executor.docker import SANDBOX_OS, DockerExecutor
 from zwans.executor.jail import JAIL_OS, JailExecutor
 from zwans.executor.local import LocalExecutor, find_bash
 from zwans.executor.seatbelt import SEATBELT_OS, SeatbeltError, SeatbeltExecutor
-from zwans.ext.agents import agent_folders, find_agents
+from zwans.ext.agents import AgentType, agent_folders, find_agents
 from zwans.ext.hooks import Hooks
 from zwans.ext.skills import find_skills, skill_folders
 from zwans.followthrough import follow_through_for
 from zwans.isolation import Isolation
+from zwans.lsp.servers import LanguageServers, server_specs
 from zwans.mcp.tools import McpServers, McpTool
 from zwans.messages import Message
 from zwans.policy.engine import Approver, Permissions
@@ -73,6 +74,7 @@ from zwans.tools.http import HttpTool
 from zwans.tools.image_diff import ImageDiffTool
 from zwans.tools.imports import ImportsTool
 from zwans.tools.logs import LogsTool
+from zwans.tools.lsp import LspTool
 from zwans.tools.memory import MemoryTool, read_notes
 from zwans.tools.multi_edit import MultiEditTool
 from zwans.tools.notebook_edit import NotebookEditTool
@@ -132,6 +134,7 @@ class OpenedSession:
     repaired: bool = False  # its last turn was cut off mid-tool
     had_turns: bool = False  # it had turns before, even if a rewind has dropped them all
     budget: Budget | None = None  # its spending cap, which /budget changes
+    agents: list[AgentType] = field(default_factory=list)  # its agent types (ext/agents.py)
 
     @property
     def id(self) -> str:
@@ -166,6 +169,8 @@ class OpenedSession:
             stop = getattr(tool, "aclose", None)
             if callable(stop):
                 await stop()
+        if self.session.servers is not None:
+            await self.session.servers.aclose()
         if self.mcp is not None:
             await self.mcp.close()
         if isinstance(self.executor, DockerExecutor):
@@ -245,7 +250,9 @@ def open_session(
         session_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         root = (config.home / CHATS / session_id if chat else workspace).resolve()
         skills = find_skills(skill_folders(root, config.home, config.builtin_skills))
-        instructions = load_instructions(root, config.home)  # for a chat, only the user's own
+        # For a chat, only the user's own: it has no project for the others to be about.
+        extra = () if chat else config.instructions
+        instructions = load_instructions(root, config.home, extra)
         followed = [path for path, _ in instructions]
         notes = read_notes(config.home, root) if "Memory" not in config.disabled_tools else []
         if chat:
@@ -322,6 +329,12 @@ def open_session(
     )
     tools: list[Tool[Any]] = []
     changes: ShowChangesTool | None = None
+    agents: list[AgentType] = []
+    if not chat:
+        agents = find_agents(agent_folders(root, config.home, config.builtin_agents))
+    servers: LanguageServers | None = None
+    if config.lsp and not chat and executor.interactive:  # a server must keep running
+        servers = LanguageServers(root, server_specs(config.lsp_servers))
     if not chat:
         tools = [
             ReadTool(),
@@ -343,6 +356,8 @@ def open_session(
             own = config.diagnostics if isinstance(config.diagnostics, list) else ()
             tools.append(DiagnosticsTool(root, own))
         tools.append(DocsTool())
+        if servers is not None:
+            tools.append(LspTool(servers))
         if config.video and shutil.which("ffprobe") and shutil.which("ffmpeg"):
             tools.append(VideoTool())
         tools += [NotebookEditTool(), LogsTool(), DatabaseTool(), DataTool(), ImageDiffTool()]
@@ -375,14 +390,14 @@ def open_session(
         if skills:
             tools.append(SkillTool(skills))
         if config.subagents:
-            agents = find_agents(agent_folders(root, config.home, config.builtin_agents))
             no_copies = (
                 f"commands run in the {config.executor} executor, which sees only the workspace"
                 if config.executor in ("docker", "jail")
                 else None
             )
             isolation = Isolation(root, config.home, info.id, problem=no_copies)
-            tools.append(TaskTool(config.subagent_max_steps, agents, isolation))
+            subagents = [agent for agent in agents if agent.subagent]
+            tools.append(TaskTool(config.subagent_max_steps, subagents, isolation))
     # Charts are drawn in the web UI, for a session or a chat; the terminal gets their summary.
     tools.append(ChartTool())
     if config.web:
@@ -419,6 +434,7 @@ def open_session(
         hooks=Hooks(policy.hooks, root) if policy.hooks and not chat else None,
         follow_through=follow_through_for(config, provider),
         subagent_provider=helper(provider, config.subagent_model),
+        servers=servers,
     )
     session.messages = messages
     session.turn = info.turns
@@ -462,7 +478,30 @@ def open_session(
         resumed=resume is not None,
         repaired=repaired,
         had_turns=had_turns,
+        agents=agents,
     )
+
+
+def choose_agent(opened: OpenedSession, name: str | None) -> AgentType | None:
+    """Make the agent type called `name` the session's agent (primary.py), or none for None
+    or "off". Returns the agent now on. Raises ConfigError for a name that isn't one, a type
+    that's only for the Task tool, or a model that can't be used."""
+    session = opened.session
+    if not name or name == "off":
+        session.set_agent(None)
+    else:
+        found = next((agent for agent in opened.agents if agent.name == name), None)
+        if found is None:
+            names = ", ".join(agent.name for agent in opened.agents if agent.primary) or "none"
+            raise ConfigError(f"There's no agent type called {name}. The ones there are: {names}.")
+        if not found.primary:
+            raise ConfigError(f"{name} is only for subagents: its file says mode: subagent.")
+        try:
+            session.set_agent(found)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
+    opened.model = str(getattr(session.provider, "model", "") or opened.model)
+    return session.agent
 
 
 class _ModelSaver:

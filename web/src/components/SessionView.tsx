@@ -31,7 +31,7 @@ import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } f
 import { CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, withNewPage, type PaneState } from "@/lib/pane";
 import { fileChanges, latestServer } from "@/lib/preview";
 import { handoffPrompt, modelName, stuckReason } from "@/lib/handoff";
-import { budgetLevel, COMMANDS, fromFiles, loopState, matching, parseCommand, type Parsed } from "@/lib/commands";
+import { budgetLevel, COMMANDS, describeAgents, fromFiles, loopState, matching, parseCommand, type Parsed } from "@/lib/commands";
 import { dollars as money } from "@/lib/format";
 import { currentTodos } from "@/lib/todos";
 import { livenessOf, phaseOf, tabTitle, turnStartedAt } from "@/lib/working";
@@ -48,6 +48,7 @@ import { PlanBar } from "./PlanBar";
 import { hasPlan } from "@/lib/planning";
 import { followAfterScroll } from "@/lib/scrolling";
 import { SidePane } from "./SidePane";
+import { Ticks } from "./Ticks";
 import { UnderTheHood } from "./UnderTheHood";
 import { TokenMissing, useHasToken } from "./useApi";
 
@@ -350,6 +351,13 @@ export function SessionView() {
       const off = command.argument.toLowerCase() === "off";
       if (command.argument) pinned.current = true;
       send(off ? { type: "plan", on: false } : { type: "plan", on: true, task: command.argument });
+    } else if (command.name === "agent") {
+      const name = command.argument;
+      if (!name) {
+        setNotice(describeAgents(status?.agents ?? [], status?.agent));
+        return;
+      }
+      send({ type: "agent", name: name.toLowerCase() === "off" ? null : name });
     } else if (command.name === "go") {
       if (!status?.planning) {
         setNotice("There's no plan to carry out: /plan <task> asks for one first.");
@@ -600,6 +608,11 @@ export function SessionView() {
                   ) : (
                     <span className="pill pill-quiet">{MODES[status.mode] ?? status.mode}</span>
                   )}
+                  {status.agent && (
+                    <span className="pill mono" title="The agent type this session works as. /agent off goes back.">
+                      {status.agent}
+                    </span>
+                  )}
                 </>
               )}
               {!status.demo && (
@@ -831,7 +844,8 @@ export function SessionView() {
                 <strong>/{trustAsk.name} runs a command from this project</strong>
                 <span className="muted small">
                   <span className="mono">{trustAsk.path}</span> came with the folder and runs{" "}
-                  <code>{trustAsk.check}</code> after each turn. Trust it as it is now? A change to the file asks again.
+                  {trustAsk.runs ? <Ticks text={trustAsk.runs} /> : <><code>{trustAsk.check}</code> after each turn</>}. Trust
+                  it as it is now? A change to the file asks again.
                 </span>
               </div>
               <button className="button button-quiet" onClick={() => setTrustAsk(null)}>

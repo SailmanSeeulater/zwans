@@ -618,13 +618,31 @@ def test_commands_from_files_run_over_the_websocket(server: Server) -> None:
         ws.send_json({"type": "command", "name": "nope", "argument": ""})
         missing = until(ws, "server_error")[-1]
 
-    assert [c["name"] for c in status["commands"]] == ["finish", "review", "debug"]  # a skill
-    assert status["commands"][1]["description"] == "Review a file"
+    assert [c["name"] for c in status["commands"]] == ["init", "finish", "review", "debug"]
+    assert status["commands"][2]["description"] == "Review a file"
     started = next(m for m in reviewed if m["type"] == "turn_started")
     assert started["prompt"] == "Review app.py."
     assert asked["check"].startswith("test -f done.txt") and asked["path"].endswith("finish.md")
     assert looped[-1]["reason"] == "passed"
     assert missing["message"] == "There's no /nope."
+
+
+def test_a_commands_shell_lines_run_once_trusted_over_the_websocket(server: Server) -> None:
+    folder = server.workspace / ".zwans" / "commands"
+    folder.mkdir(parents=True)
+    (folder / "count.md").write_text("There are !`ls | wc -l` files. Count $1.")
+    session_id = server.new_session(FakeProvider([say("Counted.")]))
+
+    with connect(server, session_id) as ws:
+        handshake(ws)
+        ws.send_json({"type": "command", "name": "count", "argument": "them"})
+        asked = until(ws, "command_needs_trust")[-1]
+        ws.send_json({"type": "command", "name": "count", "argument": "them", "trust": True})
+        counted = until(ws, "turn_ended")
+
+    assert asked["runs"] == "`ls | wc -l` before sending" and asked["check"] == ""
+    started = next(m for m in counted if m["type"] == "turn_started")
+    assert started["prompt"].replace(" ", "") == "Thereare0files.Countthem."  # .zwans is hidden
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")

@@ -14,9 +14,20 @@ A file can start with a header between `---` lines:
     Fix everything `ruff check $ARGUMENTS` reports, without changing behaviour.
 
 With `loop`, the command runs as /loop does: Zwans runs the check after each turn and sends
-what fails until it passes. A check in a project's file is a command that came with the
-folder, so it only runs once you've trusted that file as it is now, as with a project's
-policy hooks; your own files in ~/.zwans/commands need no trusting.
+what fails until it passes.
+
+A line of the text can include a command's output, as OpenCode's commands do: !`git diff
+--stat` is replaced with what `git diff --stat` printed, run in the workspace when the
+command is used, before anything is sent. $ARGUMENTS and $1..$9 inside one are put in
+quoted for the shell, so what you type is an argument, never more commands.
+
+A check, and a command in the text, in a project's file came with the folder, so they only
+run once you've trusted that file as it is now, as with a project's policy hooks; your own
+files in ~/.zwans/commands need no trusting. They run as you asked for them, not as the
+model's calls, so the permissions don't judge them.
+
+A few come with Zwans, such as /init, which has the model write the project's AGENTS.md.
+A file of yours or the project's with the same name replaces one.
 
 Skills (ext/skills.py) are commands too: /debug <task> sends the debug skill's instructions
 with the task, for a model that wouldn't load the skill itself. A command file of the same
@@ -26,10 +37,11 @@ name wins over a skill.
 import re
 import shlex
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+from zwans.executor.base import Executor
 from zwans.ext.skills import FILE_NAME, Skill, find_skills, skill_folders
 from zwans.looping import DEFAULT_ROUNDS, MOST_ROUNDS, LoopSpec
 from zwans.policy.rules import is_trusted, trust
@@ -38,13 +50,38 @@ FOLDER = "commands"
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 MOST_BYTES = 64_000  # a prompt, not a document
 KEYS = {"description", "args", "argument-hint", "loop", "rounds"}
+SHELL = re.compile(r"!`([^`\n]+)`")  # a command whose output goes in the text
+SHELL_TIMEOUT = 60  # seconds one may take
+MOST_SHELL_CHARS = 20_000  # of one's output
 # Zwans's own commands, in the terminal or the web UI: a file can't take their names.
 RESERVED = frozenset(
     {"help", "clear", "undo", "rewind", "compact", "model", "cost", "budget", "loop"}
-    | {"resume", "exit", "quit", "replay", "plan", "go"}
+    | {"resume", "exit", "quit", "replay", "plan", "go", "agent"}
 )
 
-type Scope = Literal["project", "user"]
+type Scope = Literal["project", "user", "zwans"]
+
+INIT = """\
+Write AGENTS.md at the root of this project: the standing instructions a coding agent, or a \
+new contributor, needs to work here. If AGENTS.md, CLAUDE.md or ZWANS.md is there already, \
+improve that file instead of starting another.
+
+Look first, don't guess: read the README, the build and package files (pyproject.toml, \
+package.json, Cargo.toml, go.mod, Makefile, the CI workflows) and a few typical source and \
+test files.
+
+Then write, in short sections:
+- how to set up, build, run all the tests and a single test, lint and type-check, as exact \
+commands;
+- how the code is laid out: the main folders and what lives in each;
+- the conventions a newcomer would get wrong: naming, error handling, test style, comments, \
+anything a linter doesn't enforce;
+- what not to change or commit (generated files, vendored code, secrets), if anything.
+
+Keep it under 150 lines, and specific to this project: no general advice. Write only what you \
+checked in the code.
+
+$ARGUMENTS"""
 
 
 @dataclass(frozen=True)
@@ -58,9 +95,24 @@ class CustomCommand:
     check: str = ""  # with one, it loops until the check passes
     rounds: int = DEFAULT_ROUNDS
 
+    @property
+    def shell(self) -> tuple[str, ...]:
+        """The commands in its text whose output goes in their place, as written."""
+        return tuple(match.group(1).strip() for match in SHELL.finditer(self.body))
+
+    @property
+    def runs(self) -> str:
+        """What it runs, for the question that asks to trust it."""
+        parts = [f"`{line}` before sending" for line in self.shell]
+        if self.check:
+            parts.append(f"`{self.check}` after each turn")
+        return " and ".join(parts)
+
     def needs_trust(self, home: Path) -> bool:
-        """A project's command that runs a check, which nobody has trusted as it is now."""
-        return self.scope == "project" and bool(self.check) and not is_trusted(self.path, home)
+        """A project's command that runs something (a check, or a command in its text),
+        which nobody has trusted as it is now."""
+        runs = bool(self.check) or bool(self.shell)
+        return self.scope == "project" and runs and not is_trusted(self.path, home)
 
     def trust(self, home: Path) -> None:
         trust(self.path, home)
@@ -72,6 +124,7 @@ class CustomCommand:
             "args": self.args,
             "scope": self.scope,
             "check": self.check,
+            "shell": list(self.shell),
         }
 
 
@@ -138,6 +191,20 @@ def _first_line(body: str) -> str:
     return line if len(line) <= 70 else line[:69].rstrip() + "…"
 
 
+def builtin() -> list[CustomCommand]:
+    """The commands that come with Zwans."""
+    return [
+        CustomCommand(
+            name="init",
+            path=Path(__file__),
+            scope="zwans",
+            body=INIT,
+            description="Write AGENTS.md for this project: its commands, layout and conventions",
+            args="[what else to cover]",
+        )
+    ]
+
+
 def load(
     workspace: Path | None, home: Path, reserved: Iterable[str] = (), builtin_skills: bool = True
 ) -> tuple[dict[str, CustomCommand], list[str]]:
@@ -146,6 +213,8 @@ def load(
     already has stays Zwans's. A chat (no workspace) has no skills."""
     taken = set(reserved) | RESERVED
     found: dict[str, CustomCommand] = {}
+    if workspace is not None:  # a chat has no project to write instructions for
+        found = {command.name: command for command in builtin() if command.name not in taken}
     problems: list[str] = []
     folders: list[tuple[Path, Scope]] = [(home / FOLDER, "user")]
     if workspace is not None:
@@ -193,23 +262,58 @@ def _skill_command(name: str, skill: Skill, workspace: Path) -> CustomCommand:
 
 def expand(command: CustomCommand, argument: str) -> str:
     """The message for /<name> <argument>: $ARGUMENTS and $1..$9 filled in, or the argument
-    added after the text when the file has neither."""
+    added after the text when the file has neither. Commands in the text stay as written:
+    `expand_running` runs them."""
+    body = _fill(command.body, argument)
+    if not _takes_arguments(command.body) and argument:
+        body = f"{body}\n\n{argument}"
+    return body
+
+
+async def expand_running(command: CustomCommand, argument: str, executor: Executor) -> str:
+    """`expand`, with each !`command` in the text run and replaced by what it printed."""
+    lines: list[str] = []
+
+    def hold(match: re.Match[str]) -> str:
+        lines.append(_fill(match.group(1).strip(), argument, quote=True))
+        return f"\x00{len(lines) - 1}\x00"
+
+    held = replace(command, body=SHELL.sub(hold, command.body))
+    text = _fill(held.body, argument)
+    if not _takes_arguments(command.body) and argument:
+        text = f"{text}\n\n{argument}"
+    for index, line in enumerate(lines):
+        result = await executor.run_shell(line, SHELL_TIMEOUT)
+        output = result.output.strip()
+        if len(output) > MOST_SHELL_CHARS:
+            output = output[:MOST_SHELL_CHARS] + "\n[... the rest was cut]"
+        if result.timed_out:
+            output += f"\n[`{line}` was stopped after {SHELL_TIMEOUT}s]"
+        elif result.exit_code:
+            output += f"\n[`{line}` exited with code {result.exit_code}]"
+        text = text.replace(f"\x00{index}\x00", output)
+    return text
+
+
+def _takes_arguments(body: str) -> bool:
+    return "$ARGUMENTS" in body or re.search(r"\$[1-9]", body) is not None
+
+
+def _fill(text: str, argument: str, quote: bool = False) -> str:
+    """$ARGUMENTS and $1..$9 put in, quoted for the shell when `quote`."""
     try:
         words = shlex.split(argument)
     except ValueError:
         words = argument.split()
-    body = command.body
-    used = "$ARGUMENTS" in body or re.search(r"\$[1-9]", body) is not None
-    body = body.replace("$ARGUMENTS", argument)
-    body = re.sub(r"\$([1-9])", lambda m: _word(words, int(m.group(1))), body)
-    if not used and argument:
-        body = f"{body}\n\n{argument}"
-    return body
+    shown = shlex.quote if quote else str
+    text = text.replace("$ARGUMENTS", shown(argument))
+    return re.sub(r"\$([1-9])", lambda m: shown(_word(words, int(m.group(1)))), text)
 
 
 def _word(words: list[str], number: int) -> str:
     return words[number - 1] if number <= len(words) else ""
 
 
-def loop_spec(command: CustomCommand, argument: str) -> LoopSpec:
-    return LoopSpec(check=command.check, task=expand(command, argument), rounds=command.rounds)
+def loop_spec(command: CustomCommand, task: str) -> LoopSpec:
+    """How /<name> loops, given its message as expanded."""
+    return LoopSpec(check=command.check, task=task, rounds=command.rounds)

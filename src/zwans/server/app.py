@@ -17,6 +17,7 @@ running or waits for an answer. A client may send:
     {"type": "plan", "on": true, "task": "..."}   (plan mode; the task is optional)
     {"type": "go"}                        (approve the plan: plan mode off, carry it out)
     {"type": "mode", "mode": "auto"}      (read-only, ask or auto, from the next call on)
+    {"type": "agent", "name": "reviewer"} (work as that agent type; null for none)
     {"type": "compact"}                   (/compact: summarize the older messages now)
 
 An MCP app's view (mcp/apps.py) calls its server through POST /api/sessions/{id}/apps/call
@@ -700,6 +701,7 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
                 "name": name,
                 "argument": argument,
                 "check": exc.command.check,
+                "runs": exc.command.runs,  # its check and the commands in its text
                 # Where it is in the project, which is all a reader needs to find it.
                 "path": f".zwans/commands/{exc.command.path.name}",
             }
@@ -709,6 +711,12 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         try:
             live.plan(message.get("on") is True, str(message.get("task", "")).strip())
         except Busy as exc:
+            return str(exc)
+    elif kind == "agent":
+        try:
+            chosen = message.get("name")
+            live.set_agent(str(chosen) if chosen else None)
+        except (Busy, ConfigError) as exc:
             return str(exc)
     elif kind == "mode":
         try:

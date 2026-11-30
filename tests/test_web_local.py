@@ -502,7 +502,7 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
     ]
     assert full == [
         "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "Outline", "References",
-        "Rename", "Bash", "BashOutput", "KillBash", "RunTests", "Diagnostics", "Docs",
+        "Rename", "Bash", "BashOutput", "KillBash", "RunTests", "Diagnostics", "Docs", "Lsp",
         *video, "NotebookEdit", "Logs", "Database", "Data", "ImageDiff", "Archive", "Imports",
         "OpenAPI", "Cron", "Calendar", "History", "Bisect", "Profile", "Benchmark", "Http",
         "Env", "Audit",
@@ -522,6 +522,7 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
             todos=False,
             multi_edit=False,
             diagnostics=False,
+            lsp=False,
             web=False,
             video=False,
             browser=False,

@@ -16,6 +16,8 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import ErrorDetails
 
+from zwans.lsp.servers import BUILT_IN
+
 type AuthMode = Literal["api_key", "subscription"]
 type Effort = Literal["low", "medium", "high", "xhigh", "max"]
 # What prompt caching covers: the system prompt and tools plus the conversation so far, only
@@ -95,6 +97,20 @@ class WebSearchConfig(BaseModel):
         return self
 
 
+class LspServerConfig(BaseModel):
+    """A language server to use, or a change to a built-in one of the same name; see
+    lsp/servers.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    command: list[str] = []  # the program and its arguments, as ["pyright-langserver", "--stdio"]
+    extensions: list[str] = []  # the files it's for, as [".py", ".pyi"]
+    roots: list[str] = []  # files that mark a project's folder, as ["pyproject.toml"]
+    initialization: dict[str, Any] = {}  # the server's initializationOptions
+    settings: dict[str, Any] = {}  # its answers to workspace/configuration, by section
+    disabled: bool = False  # leave out the built-in server of this name
+
+
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -130,6 +146,14 @@ class Config(BaseModel):
     # Offer Diagnostics, which runs the project's linters and type checkers: true finds them
     # from the project's files, and a list of commands runs those instead.
     diagnostics: bool | list[str] = True
+    # After an edit, ask the file's language server what's now wrong with it, and tell the
+    # model with the edit's result; also offer the Lsp tool (lsp/). lsp_servers adds servers
+    # or changes the built-in ones, by name.
+    lsp: bool = True
+    lsp_servers: dict[str, LspServerConfig] = {}
+    # More instruction files for the system prompt, by path or glob from the project's
+    # folder, as ["docs/guidelines.md", ".cursor/rules/*.mdc"] (context/instructions.py).
+    instructions: list[str] = []
     # Commands for RunTests to run instead of the test runners it finds.
     test_commands: list[str] = []
     # Tools not to offer, by name, as ["Python", "Memory"]: for a model that does better
@@ -165,6 +189,21 @@ class Config(BaseModel):
     home: Path = ZWANS_HOME  # transcripts, saved sessions, and saved tool output live here
     mcp_servers: dict[str, McpServerConfig] = {}  # tools from MCP servers, by server name
     providers: dict[str, ProviderConfig] = {}  # OpenAI-compatible servers, by name
+
+    @model_validator(mode="after")
+    def _lsp_servers_complete(self) -> Self:
+        known = {spec.name for spec in BUILT_IN}
+        for name, entry in self.lsp_servers.items():
+            if (
+                name not in known
+                and not entry.disabled
+                and not (entry.command and entry.extensions)
+            ):
+                raise ValueError(
+                    f"lsp_servers.{name} needs command and extensions, since no built-in "
+                    "server has that name"
+                )
+        return self
 
 
 @dataclass(frozen=True)

@@ -103,6 +103,9 @@ COPY_PROGRAMS = _words("mv tar zip gzip bzip2 xz")
 EXECUTE_PROGRAMS = _words(
     "pytest py.test node deno bun ruby rake perl php java javac mvn gradle make cmake ninja "
     "ruff mypy black isort flake8 pylint pyright eslint prettier tsc jest vitest tox nox "
+    # Language servers (lsp/servers.py): they read the project, and some can run its code.
+    "pyright-langserver basedpyright-langserver typescript-language-server gopls "
+    "rust-analyzer clangd "
     "source ."
 )
 NETWORK_PROGRAMS = _words(

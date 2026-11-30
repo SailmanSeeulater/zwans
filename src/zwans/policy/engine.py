@@ -100,6 +100,13 @@ class PermissionRequest:
     preview: str | None = None
 
 
+# From the most to the least careful.
+STRICTNESS = ("read-only", "ask", "auto")
+# Tools an agent's list needn't name: loading the tools it does name, and what Zwans does
+# itself, such as starting a language server.
+ALWAYS_OFFERED = frozenset({"ToolSearch", "LanguageServer"})
+
+
 class Approver(Protocol):
     def __call__(self, request: PermissionRequest) -> Awaitable[Approval]: ...
 
@@ -131,22 +138,39 @@ class Permissions:
     session_rules: list[Rule] = field(default_factory=list)  # added by "always"
     # Plan mode (planning.py): judged as read-only mode, and no allow rule widens it.
     planning: bool = False
+    # The session's agent (primary.py): the tools it may use (None for all), the mode it asks
+    # for, which only ever makes the policy's stricter, and its name, for the reasons given.
+    agent_tools: frozenset[str] | None = None
+    agent_mode: str | None = None
+    agent_name: str = ""
     # One question at a time, since subagents running together can each need one.
     _asking: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     @property
     def mode(self) -> str:
         """The mode calls are judged by: the policy's, or read-only while planning."""
-        return "read-only" if self.planning else self.policy.mode
+        if self.planning:
+            return "read-only"
+        if self.agent_mode in STRICTNESS and self.policy.mode in STRICTNESS:
+            return min(self.policy.mode, str(self.agent_mode), key=STRICTNESS.index)
+        return self.policy.mode
 
     @property
     def _strict(self) -> str:
         """Why read-only mode refused something, as the end of a reason."""
         if self.planning:
             return "Zwans is in plan mode, so nothing changes until the user approves the plan"
+        if self.agent_mode == "read-only" and self.policy.mode != "read-only":
+            return f"the {self.agent_name} agent works in read-only mode"
         return "Zwans is in read-only mode"
 
     def check(self, tool: _ToolLike, args: dict[str, Any]) -> Verdict:
+        if self.agent_tools is not None and tool.name not in self.agent_tools | ALWAYS_OFFERED:
+            return Verdict(
+                Decision.DENY,
+                f"The {self.agent_name} agent doesn't use {tool.name}; the user can switch "
+                "agents with /agent",
+            )
         commands = getattr(tool, "commands", None)
         host = getattr(tool, "host", None)
         # Several files a call changes (MultiEdit, Rename) or reads (ImageDiff), each judged

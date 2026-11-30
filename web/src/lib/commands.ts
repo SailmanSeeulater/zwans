@@ -1,7 +1,7 @@
 /**
  * Slash commands typed in a session's message box: /loop works until a check passes,
  * /budget shows or sets the spending cap, /plan and /go plan first and then carry it out,
- * /compact summarizes the older messages now,
+ * /compact summarizes the older messages now, /agent works as one of the agent types,
  * and commands from Markdown files in
  * .zwans/commands (the project's) or ~/.zwans/commands (yours) send their text.
  * Everything else goes to the model as typed.
@@ -27,7 +27,7 @@ export function fromFiles(commands: CustomCommandInfo[] | undefined): SlashComma
     args: c.args,
     about: c.description,
     example: `/${c.name}`,
-    scope: c.scope,
+    scope: c.scope === "zwans" ? undefined : c.scope,
     check: c.check || undefined,
   }));
 }
@@ -63,10 +63,25 @@ export const COMMANDS: SlashCommand[] = [
     about: "Summarize the older messages now, to free up context",
     example: "/compact",
   },
+  {
+    name: "agent",
+    args: "[name | off]",
+    about: "Work as one of the agent types: its instructions, tools and model",
+    example: "/agent reviewer",
+  },
 ];
 
+/** What /agent with nothing after it says: the agent types there are, and which is on. */
+export function describeAgents(agents: { name: string; description: string }[], current?: string | null): string {
+  if (!agents.length) return "There are no agent types here: add one in .zwans/agents/.";
+  const listed = agents.map((a) => `${a.name === current ? "* " : ""}${a.name}: ${a.description}`);
+  return `${listed.join(" · ")} — /agent <name> works as one, /agent off goes back.`;
+}
+
+const OWN = ["loop", "budget", "plan", "go", "compact", "agent"] as const;
+
 export type Parsed =
-  | { name: "loop" | "budget" | "plan" | "go" | "compact"; argument: string }
+  | { name: (typeof OWN)[number]; argument: string }
   | { name: "custom"; command: string; argument: string }
   | { name: "unknown"; typed: string };
 
@@ -81,9 +96,8 @@ export function parseCommand(text: string, custom: SlashCommand[] = []): Parsed 
   if (!/^\/[a-z][a-z0-9-]*$/i.test(first)) return null;
   const name = first.slice(1).toLowerCase();
   const argument = trimmed.slice(first.length).trim();
-  if (name === "loop" || name === "budget" || name === "plan" || name === "go" || name === "compact") {
-    return { name, argument };
-  }
+  const own = OWN.find((n) => n === name);
+  if (own) return { name: own, argument };
   if (custom.some((c) => c.name === name)) return { name: "custom", command: name, argument };
   return { name: "unknown", typed: first };
 }

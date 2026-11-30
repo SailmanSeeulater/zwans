@@ -1,8 +1,11 @@
+import asyncio
 from pathlib import Path
 
 import pytest
+from helpers import needs_bash
 
-from zwans.custom_commands import expand, load, parse
+from zwans.custom_commands import expand, expand_running, load, parse
+from zwans.executor.local import LocalExecutor
 
 
 def write(folder: Path, name: str, text: str) -> Path:
@@ -69,7 +72,7 @@ def test_the_project_wins_and_zwans_keeps_its_own_names(tmp_path: Path) -> None:
 
     found, problems = load(workspace, home, builtin_skills=False)
 
-    assert sorted(found) == ["notes", "review"]
+    assert sorted(found) == ["init", "notes", "review"]
     assert found["review"].body == "The project's." and found["review"].scope == "project"
     assert found["notes"].scope == "user"
     assert any("/loop is one of Zwans's own" in p for p in problems)
@@ -115,3 +118,58 @@ def test_a_skill_is_a_command_unless_a_file_takes_its_name(tmp_path: Path) -> No
 
     write(home / "commands", "debug.md", "My own debugging.")
     assert load(workspace, home)[0]["debug"].body == "My own debugging."
+
+
+@needs_bash
+def test_commands_in_the_text_are_run_and_their_output_put_in(tmp_path: Path) -> None:
+    (tmp_path / "notes.txt").write_text("one\ntwo\n")
+    path = write(
+        tmp_path / "commands",
+        "review.md",
+        "Lines: !`wc -l < notes.txt`\nAsked about: !`printf '%s|' $1 $ARGUMENTS`\n"
+        "Failing: !`exit 3`\nReview $1.",
+    )
+    command = parse(path, "user")
+    assert command.shell == ("wc -l < notes.txt", "printf '%s|' $1 $ARGUMENTS", "exit 3")
+
+    text = asyncio.run(expand_running(command, "'a b'; touch x", LocalExecutor(tmp_path)))
+
+    assert [line.strip() for line in text.splitlines()] == [
+        "Lines: 2",
+        # What was typed is one argument each, never a second command.
+        "Asked about: a b;|'a b'; touch x|",
+        "Failing:",
+        "[`exit 3` exited with code 3]",
+        "Review a b;.",
+    ]
+    assert not (tmp_path / "x").exists()
+
+
+def test_a_projects_commands_in_the_text_need_trusting(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    project = write(tmp_path / "ws" / ".zwans" / "commands", "status.md", "Now: !`ls -a`")
+    mine = write(home / "commands", "mine.md", "Now: !`ls -a`")
+    command, own = parse(project, "project"), parse(mine, "user")
+
+    assert command.needs_trust(home) and not own.needs_trust(home)
+    assert command.runs == "`ls -a` before sending"
+    command.trust(home)
+    assert not command.needs_trust(home)
+    plain = parse(write(tmp_path, "plain.md", "No commands, just `code`."), "project")
+    assert plain.shell == () and not plain.needs_trust(home)
+
+
+def test_init_comes_with_zwans_and_a_file_can_replace_it(tmp_path: Path) -> None:
+    home, workspace = tmp_path / "home", tmp_path / "work"
+
+    init = load(workspace, home, builtin_skills=False)[0]["init"]
+
+    assert init.scope == "zwans" and not init.needs_trust(home)
+    message = expand(init, "Mention the release steps.")
+    assert message.startswith("Write AGENTS.md at the root of this project")
+    assert message.endswith("Mention the release steps.")
+    assert "init" not in load(None, home)[0]  # a chat has no project to describe
+    assert "init" not in load(workspace, home, reserved=["init"])[0]
+
+    write(workspace / ".zwans" / "commands", "init.md", "Our own setup notes.")
+    assert load(workspace, home, builtin_skills=False)[0]["init"].scope == "project"

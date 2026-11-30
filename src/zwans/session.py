@@ -4,11 +4,12 @@ import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from zwans import planning
+from zwans import planning, primary
 from zwans.context.calls import context_split
 from zwans.context.compaction import Compactor
 from zwans.context.tokens import CHARS_PER_TOKEN
 from zwans.events import (
+    AgentChanged,
     Event,
     PlanModeChanged,
     Suggested,
@@ -17,8 +18,10 @@ from zwans.events import (
     TurnEnded,
     UsageUpdated,
 )
+from zwans.ext.agents import AgentType
 from zwans.ext.hooks import Hooks
 from zwans.loop import run_turn, user_text
+from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
 from zwans.providers.base import Provider
@@ -46,6 +49,7 @@ class Session:
         follow_through: Callable[[], int] | None = None,
         subagent_provider: Provider | None = None,
         repeat_limit: int = 0,
+        servers: LanguageServers | None = None,
     ) -> None:
         self.provider = provider
         self.subagent_provider = subagent_provider or provider  # subagent_model, if set
@@ -58,6 +62,7 @@ class Session:
         self.compactor = compactor
         self.permissions = permissions  # None runs every call without checking
         self.hooks = hooks
+        self.servers = servers  # language servers, asked about each edit (lsp/)
         # Asked each turn for how often it may send the model back to finish what its final
         # reply only announced (see followthrough.py): /model can change the answer.
         self.follow_through = follow_through
@@ -73,6 +78,9 @@ class Session:
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
+        self.agent: AgentType | None = None  # the session's own agent (primary.py)
+        self._agent_note: str | None = None  # for the next prompt, once an agent is off
+        self._model_before: str | None = None  # what the agent's model replaced
         for tool in self.tools:
             if isinstance(tool, TaskTool | WebFetchTool):
                 tool.parent = self
@@ -91,6 +99,34 @@ class Session:
             self.permissions.planning = on
         self._note = None if on else planning.GO_NOTE if approved else planning.ENDED
         self.emit(PlanModeChanged(on=on, approved=approved))
+        return True
+
+    def set_agent(self, agent: AgentType | None) -> bool:
+        """Make `agent` the session's agent, or none; False when it already was. Its model,
+        if it names one, is used until it's switched off. Raises ValueError for a session
+        whose calls aren't checked, or ConfigError when its model can't be used."""
+        previous = self.agent
+        if (agent.name if agent else None) == (previous.name if previous else None):
+            return False
+        if agent is not None and self.permissions is None:
+            raise ValueError("An agent needs a session whose tool calls are checked.")
+        set_model = getattr(self.provider, "set_model", None)
+        current = str(getattr(self.provider, "model", "") or "")
+        if callable(set_model):
+            back = self._model_before if previous and previous.model else None
+            if agent is not None and agent.model:
+                set_model(agent.model)  # raises before anything else has changed
+                self._model_before = back or current
+            elif back:
+                set_model(back)
+                self._model_before = None
+        self.agent = agent
+        if self.permissions is not None:
+            self.permissions.agent_tools = frozenset(agent.tools) if agent and agent.tools else None
+            self.permissions.agent_mode = agent.permissions if agent else None
+            self.permissions.agent_name = agent.name if agent else ""
+        self._agent_note = primary.ended(previous.name) if agent is None and previous else None
+        self.emit(AgentChanged(name=agent.name if agent else None))
         return True
 
     def _take_steering(self) -> list[str]:
@@ -139,6 +175,10 @@ class Session:
         self._note = None
         if note:
             content.append(TextBlock(text=note))
+        said = primary.note(self.agent) if self.agent else self._agent_note
+        self._agent_note = None
+        if said:
+            content.append(TextBlock(text=said))
         asked = Message(role="user", content=content, turn=self.turn)
         self.messages.append(asked)
         stop_reason: str | None = None
@@ -158,6 +198,7 @@ class Session:
             steer=self._take_steering,
             limit=self.limit,
             repeat_limit=self.repeat_limit,
+            servers=self.servers,
         )
         try:
             async for event in turn:

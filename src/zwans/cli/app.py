@@ -40,7 +40,7 @@ from zwans.messages import TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy import PolicyError
 from zwans.policy.engine import Approval, PermissionRequest
 from zwans.providers.catalog import list_all
-from zwans.runtime import OpenedSession, open_session
+from zwans.runtime import OpenedSession, choose_agent, open_session
 from zwans.store import SessionError, SessionStore
 
 app = typer.Typer(add_completion=False)
@@ -99,6 +99,14 @@ PermissionMode = Annotated[
         "commands run, network and unknown commands ask. Overrides the policy files.",
     ),
 ]
+AgentName = Annotated[
+    str | None,
+    typer.Option(
+        "--agent",
+        help="Work as this agent type (see zwans agents): its instructions, tools, model and "
+        "permissions.",
+    ),
+]
 FakeScript = Annotated[
     Path | None,
     typer.Option(hidden=True, help="Replay model responses from a JSON file, for demos and tests."),
@@ -125,11 +133,12 @@ def main(
     resume: Resume = None,
     rewind: Rewind = None,
     mode: PermissionMode = None,
+    agent: AgentName = None,
     fake_script: FakeScript = None,
 ) -> None:
     """Zwans: a coding agent built from scratch. With no command, starts a chat."""
     if ctx.invoked_subcommand is None:
-        raise typer.Exit(_start(None, workspace, model, resume, rewind, mode, fake_script))
+        raise typer.Exit(_start(None, workspace, model, resume, rewind, mode, fake_script, agent))
 
 
 @app.command()
@@ -140,10 +149,11 @@ def run(
     resume: Resume = None,
     rewind: Rewind = None,
     mode: PermissionMode = None,
+    agent: AgentName = None,
     fake_script: FakeScript = None,
 ) -> None:
     """Do one task, then exit. The exit code is 0 when the model finished normally."""
-    raise typer.Exit(_start(task, workspace, model, resume, rewind, mode, fake_script))
+    raise typer.Exit(_start(task, workspace, model, resume, rewind, mode, fake_script, agent))
 
 
 @app.command("replay")
@@ -246,7 +256,7 @@ def models(
 
 @app.command()
 def agents(workspace: Workspace = Path(".")) -> None:
-    """List the agent types subagents can be started as, and where each is defined."""
+    """List the agent types: for subagents, and for /agent and --agent."""
     try:
         config, _ = load_settings()
     except ConfigError as exc:
@@ -264,6 +274,10 @@ def agents(workspace: Workspace = Path(".")) -> None:
         ]
         if agent.max_steps:
             details.append(f"{agent.max_steps} steps")
+        if agent.permissions:
+            details.append(f"at most {agent.permissions} mode")
+        if agent.mode != "all":
+            details.append("subagent only" if agent.mode == "subagent" else "/agent only")
         typer.echo(f"{typer.style(agent.name, bold=True)} ({'; '.join(details)})")
         typer.echo(f"  {agent.description}")
         typer.secho(f"  {where}", dim=True)
@@ -330,6 +344,7 @@ def _start(
     rewind: int | None,
     mode: ModeName | None,
     fake_script: Path | None,
+    agent: str | None = None,
 ) -> int:
     _tolerate_unprintable_text()
     if rewind is not None and resume is None:
@@ -371,6 +386,13 @@ def _start(
             # Go back to the session that was open rather than quit in the middle of a chat.
             resume, rewind, switch, left = left, None, None, None
             continue
+        if agent:
+            try:
+                choose_agent(opened, agent)
+            except ConfigError as exc:
+                typer.secho(str(exc), fg="red", err=True)
+                asyncio.run(opened.close())
+                return 2
         if ignored is not None and ignored != Path(opened.info.workspace):
             typer.secho(
                 printable(
@@ -389,6 +411,9 @@ def _start(
         # A new session, or this one again, keeps the current model; another saved session
         # opens with its own.
         model = opened.model if resume in (None, opened.id) else None
+        if opened.session.agent is not None and opened.session.agent.model:
+            model = None  # choosing the agent again, below, brings its model back
+        agent = opened.session.agent.name if opened.session.agent else None
         switch, left = outcome, opened.id
         files_kept, ignored = False, None
 

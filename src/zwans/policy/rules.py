@@ -70,6 +70,7 @@ TOOL_NAMES = frozenset(
         "Read",
         "Video",
         "Logs",
+        "Lsp",
         "Database",
         "NotebookEdit",
         "Packages",

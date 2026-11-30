@@ -19,7 +19,7 @@ from zwans.looping import parse_loop, run_loop
 from zwans.providers.base import ProviderError
 from zwans.providers.catalog import CLAUDE_MODELS, PRESETS, canonical, is_known, list_all, split
 from zwans.providers.router import ModelRouter
-from zwans.runtime import OpenedSession
+from zwans.runtime import OpenedSession, choose_agent
 from zwans.session import Session
 from zwans.store import SessionError
 
@@ -48,6 +48,7 @@ COMMANDS = [
         "[task | off]",
     ),
     Command("go", "Carry out the plan: plan mode goes off"),
+    Command("agent", "List the agent types, or work as one: /agent reviewer", "[name | off]"),
     Command("resume", "List recent sessions here, or switch to one", "[number or id]"),
     Command("exit", "Quit"),
 ]
@@ -127,6 +128,8 @@ class Commands:
                 await self._loop(argument)
             case "go":
                 return self._go()
+            case "agent":
+                self._agent(argument)
             case "resume":
                 return self._resume(argument)
             case "exit" | "quit":
@@ -203,23 +206,26 @@ class Commands:
                 fg="yellow",
             )
             return None
-        if not command.check:
-            return Send(custom_commands.expand(command, argument))
         home = self.opened.config.home
         if command.needs_trust(home):
             _say(
-                f"{command.path} came with this project and runs `{printable(command.check)}` "
-                "after each turn.",
+                f"{command.path} came with this project and runs {printable(command.runs)}.",
                 fg="yellow",
             )
             if not can_prompt() or prompt_line("Trust this file? [y/N]: ").lower() not in (
                 "y",
                 "yes",
             ):
-                _say("Not run. /loop runs a check you type yourself.", fg="yellow")
+                _say("Not run. Type what it should do yourself.", fg="yellow")
                 return None
             command.trust(home)
-        spec = custom_commands.loop_spec(command, argument)
+        if command.shell:
+            task = await custom_commands.expand_running(command, argument, self.opened.executor)
+        else:
+            task = custom_commands.expand(command, argument)
+        if not command.check:
+            return Send(task)
+        spec = custom_commands.loop_spec(command, task)
         _say(f"Looping until `{spec.check}` passes, for at most {spec.rounds} turns.", dim=True)
         await run_loop(self.opened.session, self.opened.executor, spec)
         return None
@@ -233,7 +239,7 @@ class Commands:
             typer.echo()
             for custom in found.values():
                 usage = f"/{custom.name} {custom.args}".strip()
-                where = "project" if custom.scope == "project" else "yours"
+                where = {"project": "project", "zwans": "Zwans"}.get(custom.scope, "yours")
                 typer.echo(f"  {usage:<26} {printable(custom.description)} ({where})")
         for problem in problems:
             _say(printable(problem), fg="yellow")
@@ -362,6 +368,37 @@ class Commands:
         elif not argument:
             _say("Plan mode is already on. /go carries out the plan; /plan off leaves.")
         return Send(argument) if argument else None
+
+    def _agent(self, argument: str) -> None:
+        session = self.opened.session
+        if not argument:
+            choosable = [agent for agent in self.opened.agents if agent.primary]
+            if not choosable:
+                _say("There are no agent types here: add one in .zwans/agents/.")
+                return
+            current = session.agent.name if session.agent else None
+            for agent in choosable:
+                mark = "*" if agent.name == current else " "
+                _say(f"{mark} {agent.name}: {agent.description}")
+            _say("/agent <name> works as one; /agent off goes back to none.", dim=True)
+            return
+        try:
+            chosen = choose_agent(self.opened, argument)
+        except ConfigError as exc:
+            _say(str(exc), fg="yellow")
+            return
+        if chosen is None:
+            _say("No agent: back to working as Zwans itself.")
+            return
+        limits = []
+        if chosen.tools:
+            limits.append(f"tools {', '.join(chosen.tools)}")
+        if chosen.permissions:
+            limits.append(f"at most {chosen.permissions} mode")
+        if chosen.model:
+            limits.append(f"on {chosen.model}")
+        said = f" ({'; '.join(limits)})" if limits else ""
+        _say(f"Working as the {chosen.name} agent{said}. /agent off goes back.")
 
     def _go(self) -> Outcome:
         if not self.opened.session.set_planning(False, approved=True):

@@ -13,13 +13,16 @@ API, local ones included. Hooks, skills, MCP servers (with their interactive vie
 subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
 measure it against Claude Code and Codex.
 
-**Recently added:** 48 built-in tools, among them PDFs and notebooks, data files and charts,
+**Recently added:** 52 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
 containers and CI. Plan mode, `/loop` until a check passes, `/budget`, `/compact` and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
 stuck local session to Claude, steering a turn while it runs, shipping a session's work as a
 pull request, and replays to share. In the web UI: chats with no project, a Changes tab, live
 previews of a dev server, a Usage page, Settings, notifications, and a mode toggle.
+
+How Zwans compares with OpenCode, feature by feature, and what it took from it (language
+servers, primary agents, shell lines in commands, `/init`): [docs/opencode.md](docs/opencode.md).
 
 ## Screenshots
 
@@ -85,7 +88,7 @@ Commands the agent runs never see these variables.
 zwans                                        # chat in the current folder
 zwans run "make the tests pass" -w path/to/project
 zwans sessions                               # list saved sessions
-zwans agents                                 # the agent types subagents can start as
+zwans agents                                 # the agent types, for subagents and /agent
 zwans --resume 20261008-1412                 # continue one (the start of its id is enough)
 zwans --resume 20261008-1412 --rewind 3      # continue from the end of turn 3
 zwans replay 20261008-1412                   # save it as an HTML page that plays it back
@@ -608,6 +611,42 @@ To have the model split up a task, say how in the prompt:
 zwans run --mode read-only "Audit src/zwans/tools: start one reviewer agent per file, in parallel, then check what they report and list the real bugs."
 ```
 
+#### Working as an agent
+
+An agent type can also be the session's own agent, as OpenCode's primary agents are:
+`/agent reviewer` in the chat, `--agent reviewer` on the command line, or `/agent reviewer`
+in the web UI's message box. `/agent` alone lists the types there are, and `/agent off` goes
+back to none. While one is on:
+
+- its instructions go with each message you send, so the conversation works as that agent.
+  They travel in your message, like plan mode's note, rather than in the system prompt, so
+  the earlier turns stay cached, and you don't see them in the conversation;
+- a call to a tool its `tools` don't list is refused, and the model is told why. The tools
+  stay offered, which keeps the cache too;
+- its `model`, if it names one, is the session's model until you switch it off;
+- `permissions: read-only` (or `ask`) makes the policy stricter while it's on. An agent never
+  makes the policy looser, so a project's agent file can't let anything run that your policy
+  wouldn't; `permissions: auto` does nothing under an `ask` policy.
+
+Two lines in an agent file's header say where it can be used: `mode: primary` keeps it out
+of the Task tool, and `mode: subagent` keeps it out of `/agent` (as `coder` is, since it
+works in a copy of the workspace). Left out, it can be either. A docs writer that may only
+read code and write Markdown, on a cheaper model, looks like this:
+
+```markdown
+---
+description: Writes and updates the docs to match the code.
+mode: primary
+model: claude-sonnet-5-5
+tools: Read, Glob, Grep, Outline, Write, Edit
+---
+You keep README.md and docs/ in step with the code. Read the code before you describe it,
+and never change a source file.
+```
+
+The session's header in the web UI shows the agent's name. Which agent is on isn't saved
+with the session, so a resumed session starts without one.
+
 #### Isolated subagents
 
 Subagents started in one response run at the same time, and normally in the same folder, so
@@ -763,6 +802,28 @@ before running it, in the terminal or the web UI, and remembers the answer for t
 as it is: a change to the file asks again. Your own files in `~/.zwans/commands` aren't
 asked about. A file can't take the name of one of Zwans's own commands.
 
+A command can put a shell command's output in its text, as OpenCode's do: !`...` is
+replaced with what the command printed, run in the workspace when you use it, before
+anything is sent. Inside one, `$ARGUMENTS` and `$1`... are quoted for the shell, so what
+you type after the name is always an argument, never another command. A failing command
+adds a line saying so, and one still running after 60 seconds is stopped.
+
+```markdown
+---
+description: Review what's changed
+---
+Review this change for bugs, then say what you'd test:
+
+!`git diff --stat`
+
+!`git diff -- $ARGUMENTS`
+```
+
+A project's command that runs something, whether a `loop` check or a !`...` command, is
+asked about first, as above, and the question lists what it runs. These commands run because
+you used the command, not because the model asked, so the permissions don't judge them.
+An `@path` in a command's text brings in that file in the terminal, as it does in a message.
+
 Every [skill](#skills) is a command too: `/debug pytest fails on the export` sends the
 `debug` skill's instructions with the task, for a model that wouldn't load the skill by
 itself. A command file of the same name wins over a skill.
@@ -778,6 +839,21 @@ thing, is read once.
 
 A line that is only `@path/to/file.md` brings in that file, as in Claude Code: a `CLAUDE.md`
 that says `@AGENTS.md` is `AGENTS.md`. Only files inside the project are brought in.
+
+More files can be named in the config's `instructions`, by path or glob, as in OpenCode.
+A relative one counts from the project's folder; one from `~` or `/` is taken as it is.
+They come after the project's own files, each glob's matches in name order, up to 20 files:
+
+```toml
+instructions = ["docs/guidelines.md", ".cursor/rules/*.mdc", "~/team/review-rules.md"]
+```
+
+`/init` has the model write the project's `AGENTS.md`, or improve the instruction file
+that's already there. It reads the README, the build files, CI and some typical code first,
+then writes down the exact commands to build, test and lint, how the code is laid out, and
+the conventions a newcomer would get wrong, all checked in the code, in under 150 lines.
+Words after it say what else to cover: `/init mention the release steps`. It's a command
+like your own, so a `.zwans/commands/init.md` replaces it.
 
 ### Web search and fetch
 
@@ -864,6 +940,81 @@ diagnostics = ["make lint", "make typecheck"]
 It only knows what the checkers know. ruff with its default rules won't notice a function
 that was deleted from another file, so it complements the tests and doesn't replace them.
 
+### Language servers
+
+After each edit, Zwans asks the file's language server what is now wrong with it and adds
+the errors to the edit's result, so the model sees a misspelled name or a wrong argument
+straight away, not later when the tests fail. Errors on the lines the edit changed come
+first, then the rest of the file's, up to ten:
+
+```
+Replaced 1 occurrence in src/app.py.
+
+pyright now reports 2 errors in src/app.py:
+On lines this edit changed:
+  42:12 "totl" is not defined [reportUndefinedVariable]
+Elsewhere in the file:
+  7:1 Import "yaml" could not be resolved [reportMissingImports]
+```
+
+Only errors are reported, not warnings. A file with none adds nothing, and a server that
+doesn't answer within a few seconds is skipped. Each file type uses the first of these
+servers that is installed (on `PATH`, or in Zwans's own environment):
+
+| Files | Server | Install |
+|---|---|---|
+| Python | basedpyright, pyright, or `ruff server` (lint errors only) | `pip install pyright` |
+| TypeScript, JavaScript | typescript-language-server | `npm i -g typescript typescript-language-server` |
+| Go | gopls | `go install golang.org/x/tools/gopls@latest` |
+| Rust | rust-analyzer | `rustup component add rust-analyzer` |
+| C, C++ | clangd | with LLVM |
+
+A server starts the first time it's needed and keeps running until the session ends. It is
+a program like any other, so starting one goes through the policy: Zwans judges its command
+(`pyright-langserver --stdio`) as if Bash ran it. In `ask` mode you're asked once per
+server per session; the question shows as a `LanguageServer` call marked *by Zwans*. In
+`auto` mode it starts without asking, an allow rule such as
+`Bash(pyright-langserver *)` stops the question, and in `read-only` mode (or plan mode) it
+doesn't start. A no lasts for the session. When nobody can answer, as with `zwans run`
+in `ask` mode, the server isn't started and nothing is said. Servers start through the
+session's executor, so with `executor = "seatbelt"` they run in the sandbox. Docker and the
+jail can't keep a program running alongside the session, so they have no language servers.
+
+Some servers run code from the project unless told not to. The built-in setups turn that
+off: rust-analyzer runs without build scripts, proc macros or `cargo check` on save;
+typescript-language-server uses the tsserver installed next to it, not the project's
+`node_modules/typescript`, and doesn't download type packages; gopls runs with
+`GOTOOLCHAIN=local` and `GOPROXY=off`, so it downloads neither a Go toolchain nor modules.
+(OpenCode 1 started its servers with neither a question nor these settings; OpenCode 2
+dropped language servers.)
+
+The `Lsp` tool puts questions to the same servers: where a name is defined, every place
+that same thing is used, its type and documentation (`hover`), what a file defines, matching
+definitions across the project, and a file's errors now. The model gives the line and the
+name as written on it, rather than a column, since models count columns badly.
+
+Add a server, or change or turn off a built-in one, by name. `lsp = false` turns all of
+this off:
+
+```toml
+[lsp_servers.pyright]
+command = ["pyright-langserver", "--stdio"]
+settings = { python = { analysis = { typeCheckingMode = "strict" } } }
+
+[lsp_servers.lua]
+command = ["lua-language-server"]
+extensions = [".lua"]
+roots = [".luarc.json"]
+
+[lsp_servers.clangd]
+disabled = true
+```
+
+A server runs in the nearest folder above the file that holds one of its `roots` files
+(`go.mod`, `tsconfig.json`, `pyproject.toml`, ...), or in the workspace. `initialization`
+replaces a built-in server's initialization options, which turns the safety settings above
+back on, so set it only for servers you trust with the project's code.
+
 ### Running the tests
 
 `RunTests` finds the project's test runner the same way (pytest, a `package.json` test
@@ -885,7 +1036,8 @@ test_commands = ["make test"]
   file. The policy judges each file as an `Edit` of it.
 
 `References` and `Rename` go by the name, not by meaning: they have no language server
-behind them, so two different things with the same name are treated as one. In Python a
+behind them, so two different things with the same name are treated as one (the `Lsp`
+tool, under "Language servers", goes by meaning). In Python a
 name inside a string or a comment is left alone; in other languages a whole-word match is
 used, which can't tell.
 
@@ -1241,7 +1393,10 @@ for the older part and keeps the latest `keep_messages` messages word for word. 
 `compact_at` well above what one task needs at once: below that, Zwans compacts again and
 again, and the agent re-reads what was summarized (see [docs/findings.md](docs/findings.md)).
 `compact_model` names a cheaper model to write the notes (`claude-sonnet-5-5`, say); the
-session's model still decides when it's time, from its own context window.
+session's model still decides when it's time, from its own context window. If a request
+still turns out too long for the model (one huge tool result, or a local server whose window
+is smaller than its `context_window` says), Zwans compacts right away and sends it again,
+once per turn, instead of ending the turn with the provider's error.
 
 ## Web UI
 
@@ -1572,6 +1727,9 @@ environment variables:
 | `video` | `true` | Offer the `Video` tool, when `ffmpeg` is installed |
 | `browser` | `true` | Offer the `Browser` tool, when Playwright is installed |
 | `diagnostics` | `true` | Offer the `Diagnostics` tool; a list of commands runs those instead of the checkers it finds |
+| `lsp` | `true` | After each edit, add what the file's language server reports; offer the `Lsp` tool |
+| `lsp_servers` | none | Language servers to add, change or turn off, by name; see "Language servers" |
+| `instructions` | none | More instruction files, by path or glob; see "Instruction files" |
 | `test_commands` | none | Commands for `RunTests` to run instead of the test runners it finds |
 | `disabled_tools` | none | Tools not to offer, by name |
 | `tools_on_demand` | `true` | Offer the everyday tools, and load the rest when the model asks |

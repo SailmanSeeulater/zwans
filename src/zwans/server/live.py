@@ -34,7 +34,7 @@ from zwans.policy.rules import MODES
 from zwans.providers.base import ProviderError
 from zwans.providers.catalog import canonical
 from zwans.providers.router import ModelRouter, helper
-from zwans.runtime import OpenedSession, ProviderFactory, is_chat, open_session
+from zwans.runtime import OpenedSession, ProviderFactory, choose_agent, is_chat, open_session
 from zwans.store import SessionError, SessionStore, title_of
 from zwans.titles import title_model, write_title
 from zwans.tools.base import ToolError
@@ -57,7 +57,7 @@ class NeedsTrust(Exception):
     """A project's command would run a check nobody has trusted yet."""
 
     def __init__(self, command: custom_commands.CustomCommand) -> None:
-        super().__init__(f"{command.path} runs `{command.check}`, and isn't trusted yet.")
+        super().__init__(f"{command.path} runs {command.runs}, and isn't trusted yet.")
         self.command = command
 
 
@@ -110,6 +110,13 @@ class LiveSession:
             "model": opened.model,
             "mode": opened.policy.policy.mode,
             "planning": opened.session.planning,  # plan mode: nothing changes until "go"
+            # The session's own agent (primary.py), and the agent types it could be.
+            "agent": opened.session.agent.name if opened.session.agent else None,
+            "agents": [
+                {"name": agent.name, "description": agent.description}
+                for agent in opened.agents
+                if agent.primary
+            ],
             "executor": opened.config.executor,
             "running": self.running,
             "budget": opened.budget.dollars if opened.budget else None,  # the cap, in $
@@ -406,23 +413,30 @@ class LiveSession:
         if command is None:
             broken = [p for p in problems if p.startswith(f"{name}.md")]
             raise ValueError(broken[0] if broken else f"There's no /{name}.")
-        if not command.check:
-            self.prompt(custom_commands.expand(command, argument))
-            return
-        if self.running:
-            raise Busy("Wait for the turn to end, or stop it, before starting a loop.")
         home = self.opened.config.home
         if command.needs_trust(home):
             if not trusted:
                 raise NeedsTrust(command)
             command.trust(home)
-        work = run_loop(
-            self.opened.session,
-            self.opened.executor,
-            custom_commands.loop_spec(command, argument),
-        )
-        self.turn = asyncio.create_task(self._run_work(work))
+        if not command.check and not command.shell:
+            self.prompt(custom_commands.expand(command, argument))
+            return
+        if self.running:
+            raise Busy("Wait for the turn to end, or stop it, before running that command.")
+        self.turn = asyncio.create_task(self._run_work(self._run_command(command, argument)))
         self._broadcast(self.status())
+
+    async def _run_command(self, command: custom_commands.CustomCommand, argument: str) -> None:
+        """Run a command's own commands, then send its text or loop on its check."""
+        executor = self.opened.executor
+        if command.shell:
+            task = await custom_commands.expand_running(command, argument, executor)
+        else:
+            task = custom_commands.expand(command, argument)
+        if command.check:
+            await run_loop(self.opened.session, executor, custom_commands.loop_spec(command, task))
+        else:
+            await self.opened.session.send(task)
 
     def plan(self, on: bool, task: str = "") -> None:
         """Turn plan mode on, sending `task` when there is one, or off without carrying the
@@ -436,6 +450,16 @@ class LiveSession:
             self.prompt(task)
         else:
             self._broadcast(self.status())
+
+    def set_agent(self, name: str | None) -> None:
+        """Work as the agent type called `name` from the next turn, or as none. Raises Busy,
+        or ConfigError for a name that isn't one."""
+        if self.running:
+            raise Busy("Wait for the turn to end, or stop it, before switching agents.")
+        if self.opened.chat:
+            raise Busy("A chat has no agent types: it has no project.")
+        choose_agent(self.opened, name)
+        self._broadcast(self.status())
 
     def set_mode(self, mode: str) -> None:
         """Judge the calls from now on by another mode: read-only, ask or auto, as choosing it

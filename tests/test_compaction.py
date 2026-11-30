@@ -3,13 +3,14 @@ from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from helpers import user
+from helpers import collect, user
 from pydantic import BaseModel
 
 from zwans.context.compaction import SUMMARY_HEADER, Compactor
 from zwans.context.tokens import approx_tokens
 from zwans.events import (
     ContextCompacted,
+    Error,
     Event,
     ModelCalled,
     TextDelta,
@@ -17,8 +18,9 @@ from zwans.events import (
     TurnEnded,
     UsageUpdated,
 )
+from zwans.loop import run_turn, too_long
 from zwans.messages import Message, RawBlock, TextBlock, ToolResultBlock, ToolUseBlock
-from zwans.providers.base import ModelResponse
+from zwans.providers.base import ModelResponse, ProviderError
 from zwans.session import Session
 from zwans.tools.base import Tool, ToolContext, ToolOutput
 
@@ -218,3 +220,44 @@ def test_a_200_turn_session_survives_compactions_and_finishes(
     lines = (tmp_path / "log.txt").read_text(encoding="utf-8").splitlines()
     assert lines == [str(n) for n in range(1, 201)]
     assert sum(isinstance(event, TurnEnded) for event in events) == 200
+
+
+class Overflowing:
+    """Rejects the first request as too long for the model, as Claude does, then answers."""
+
+    def __init__(self) -> None:
+        self.calls: list[int] = []  # how many messages each request had
+
+    async def stream(
+        self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]
+    ) -> AsyncIterator[TextDelta | ThinkingDelta | ModelResponse]:
+        self.calls.append(len(messages))
+        if len(self.calls) == 1:
+            raise ProviderError("Claude API error 400: prompt is too long: 214000 tokens > 200000")
+        yield ModelResponse(content=[TextBlock(text="Done.")], stop_reason="end_turn")
+
+    async def aclose(self) -> None:
+        pass
+
+
+def test_a_request_too_long_for_the_model_is_compacted_and_sent_again(ctx: ToolContext) -> None:
+    provider, summarizer = Overflowing(), Summarizer()
+    messages = [user("Go"), *[m for n in range(6) for m in tool_round(n)], user("And now?")]
+    compactor = Compactor(provider, threshold=10_000_000, keep_messages=2, summarizer=summarizer)
+
+    async def go() -> list[Event]:
+        return await collect(run_turn(provider, [], messages, ctx, compactor=compactor))
+
+    events = asyncio.run(go())
+
+    assert summarizer.requests == 1
+    assert provider.calls[0] == 14 and provider.calls[1] < 14
+    assert any(isinstance(e, ContextCompacted) for e in events)
+    assert [e.stop_reason for e in events if isinstance(e, TurnEnded)] == ["end_turn"]
+    assert not any(isinstance(e, Error) for e in events)
+
+
+def test_only_errors_about_the_context_count_as_too_long() -> None:
+    assert too_long("openai error 400: This model's maximum context length is 8192 tokens")
+    assert too_long("context_length_exceeded")
+    assert not too_long("Claude rejected ANTHROPIC_API_KEY. Check its value.")
