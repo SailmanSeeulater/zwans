@@ -198,6 +198,9 @@ class LanguageServers:
         self.failed: dict[str, str] = {}  # server name -> why it couldn't start
         self._running: dict[tuple[str, Path], _Running] = {}
         self._starting: dict[tuple[str, Path], asyncio.Lock] = {}
+        # Whether shell commands' changes are looked for (see lsp/watch.py): off once the
+        # workspace turns out to have too many files to stamp before every command.
+        self.watching = True
 
     # -- which server
 
@@ -209,6 +212,18 @@ class LanguageServers:
             if suffix in spec.extensions and self._found(spec.needs) is not None:
                 return spec
         return None
+
+    def suffixes(self) -> frozenset[str]:
+        """The file suffixes a server could still check: those of installed servers that
+        haven't been refused or failed to start."""
+        return frozenset(
+            suffix
+            for spec in self.specs
+            if spec.name not in self._refused
+            and spec.name not in self.failed
+            and self._found(spec.needs) is not None
+            for suffix in spec.extensions
+        )
 
     def _found(self, program: str) -> str | None:
         if program not in self._where:

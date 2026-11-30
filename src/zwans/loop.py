@@ -34,6 +34,7 @@ from zwans.ext.hooks import Hooks, HookSpec
 from zwans.followthrough import unfinished
 from zwans.lsp.client import LspError
 from zwans.lsp.servers import LanguageServers, ServerSpec
+from zwans.lsp.watch import Stamps, changed, stamp
 from zwans.messages import (
     ContentBlock,
     ImageBlock,
@@ -255,9 +256,15 @@ async def run_turn(
                     else:
                         outputs[call.id] = ToolOutput(refusal, is_error=True)
                         yield ToolResult(call_id=call.id, content=refusal, is_error=True)
+                watched = await _stamp_for_shell(servers, runnable, ctx)
                 results = await asyncio.gather(
                     *(_run_tool(tools_by_name, c, ctx) for c in runnable)
                 )
+                shell_changes: dict[str, list[str]] = {}
+                if servers is not None and watched is not None:
+                    shell_changes = await _shell_changes(
+                        servers, watched, runnable, tools_by_name, ctx
+                    )
                 changed = changed or any(
                     not tools_by_name[c.name].read_only for c in runnable if c.name in tools_by_name
                 )
@@ -286,7 +293,13 @@ async def run_turn(
                     tool = tools_by_name.get(call.name)
                     if servers is not None and tool is not None and not output.is_error:
                         async for checked in language_check(
-                            servers, permissions, tool, call, output, ctx
+                            servers,
+                            permissions,
+                            tool,
+                            call,
+                            output,
+                            ctx,
+                            shell_changes.get(call.id),
                         ):
                             if isinstance(checked, ToolOutput):
                                 output = checked
@@ -396,6 +409,67 @@ def too_long(message: str) -> bool:
     return TOO_LONG.search(message) is not None
 
 
+# Tools that can change any file without saying which: what they changed is found by stamping
+# the workspace's source files before they run (see lsp/watch.py).
+SHELL_TOOLS = ("Bash", "Python")
+SHELL_CHECKS = 10  # of the files a shell command changed, how many are checked at most
+
+
+def _shell_call(calls: Sequence[ToolUseBlock]) -> ToolUseBlock | None:
+    """The batch's first call of a shell tool that runs to the end (not in the background)."""
+    for call in calls:
+        if call.name in SHELL_TOOLS and not call.input.get("run_in_background"):
+            return call
+    return None
+
+
+async def _stamp_for_shell(
+    servers: LanguageServers | None, runnable: Sequence[ToolUseBlock], ctx: ToolContext
+) -> tuple[frozenset[str], Stamps] | None:
+    """When the batch runs a shell command whose changes the language servers should hear
+    about, the suffixes they check and the stamps of those files now."""
+    if servers is None or not servers.watching or _shell_call(runnable) is None:
+        return None
+    executor = ctx.executor
+    if not isinstance(executor, LocalExecutor) or executor.root != servers.root:
+        return None  # as in language_check
+    suffixes = servers.suffixes()
+    if not suffixes:
+        return None
+    stamps = await asyncio.to_thread(stamp, servers.root, suffixes)
+    if stamps is None:
+        servers.watching = False  # too many files to stamp before every command
+        return None
+    return suffixes, stamps
+
+
+async def _shell_changes(
+    servers: LanguageServers,
+    watched: tuple[frozenset[str], Stamps],
+    runnable: Sequence[ToolUseBlock],
+    tools_by_name: dict[str, Tool[Any]],
+    ctx: ToolContext,
+) -> dict[str, list[str]]:
+    """The files the batch's shell call is taken to have changed, by its call id: those that
+    changed while the batch ran, less those the batch's other calls name (each of those is
+    checked with its own call). With several shell calls in a batch, the first gets them."""
+    suffixes, before = watched
+    after = await asyncio.to_thread(stamp, servers.root, suffixes)
+    shell = _shell_call(runnable)
+    executor = ctx.executor
+    if after is None or shell is None or not isinstance(executor, LocalExecutor):
+        return {}
+    named: set[str] = set()
+    for call in runnable:
+        tool = tools_by_name.get(call.name)
+        if tool is not None:
+            for path in changed_paths(tool, call.input):
+                if executor.contains(path):
+                    named.add(executor.relative(path))
+    paths = [path for path in changed(before, after) if path not in named]
+    return {shell.id: paths} if paths else {}
+
+
 def changed_paths(tool: Tool[Any], args: dict[str, Any]) -> list[str]:
     """The files a call of a file tool changes: Edit's and Write's path, or the paths a tool
     that changes several names (MultiEdit, Rename)."""
@@ -415,8 +489,11 @@ async def language_check(
     call: ToolUseBlock,
     output: ToolOutput,
     ctx: ToolContext,
+    shell_paths: Sequence[str] | None = None,
 ) -> AsyncIterator[Event | ToolOutput]:
     """After a call changed files, ask their language servers what's wrong with them now.
+    The files are the ones a file tool names, or for a shell command `shell_paths`: those
+    found changed after it ran (at most SHELL_CHECKS of them are checked).
     Yields events for each server it starts (the policy judges its command first, and it
     shows as a call Zwans made), then, when the servers report errors, the call's output with
     them added.
@@ -426,9 +503,13 @@ async def language_check(
     executor = ctx.executor
     if not isinstance(executor, LocalExecutor) or executor.root != servers.root:
         return  # an isolated subagent's copy, or a sandbox that can't keep a server running
-    paths = [path for path in changed_paths(tool, call.input) if executor.contains(path)]
+    named = changed_paths(tool, call.input) if shell_paths is None else shell_paths
+    paths = [path for path in named if executor.contains(path)]
     if not paths:
         return
+    unchecked = max(0, len(paths) - SHELL_CHECKS) if shell_paths is not None else 0
+    if unchecked:
+        paths = paths[:SHELL_CHECKS]
     for spec in servers.to_approve(paths):
         first = next(path for path in paths if servers.spec_for(path) == spec)
         file = servers.root / executor.relative(first)
@@ -436,6 +517,8 @@ async def language_check(
             if not isinstance(step, str):  # why it didn't start is said once, if at all
                 yield step
     notes = await servers.check(paths, output.diff, executor)
+    if notes and unchecked:
+        notes += f"\n\n(The command changed {unchecked} more files that weren't checked.)"
     if notes:
         yield replace(output, content=f"{output.content}\n\n{notes}")
 

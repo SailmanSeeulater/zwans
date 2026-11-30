@@ -368,7 +368,8 @@ In five of its six attempts it never called an edit tool, so pyright was never e
 times in 18 attempts; 17 of those edits came back with errors, and one attempt used the
 `Lsp` tool (4 calls). So the feature as built can't help a model that edits through the
 shell, which on this tier is how the stronger model works. The next step is to check the
-files a Bash command changed as well, then measure again.
+files a Bash command changed as well, then measure again. (Built the same day, in
+`lsp/watch.py`; not measured yet.)
 
 ### 2026-11-29: two more Sonnet attempts per long task, 10/12
 

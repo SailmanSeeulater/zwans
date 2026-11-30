@@ -1040,6 +1040,14 @@ servers that is installed (on `PATH`, or in Zwans's own environment):
 | Rust | rust-analyzer | `rustup component add rust-analyzer` |
 | C, C++ | clangd | with LLVM |
 
+Files changed by a `Bash` command or in the `Python` session are checked too, since models
+often edit with scripts (`sed -i`, a heredoc, a Python script over many files). Zwans notes
+the time and size of the workspace's source files before the command runs and checks the
+ones that changed after, up to ten, in path order. With no diff to go by, each file's
+errors are listed without the "lines this edit changed" split. Folders whose names start
+with a dot, and `node_modules`, `__pycache__`, `venv`, `env`, `target`, `dist` and `build`,
+aren't looked in; a workspace with more than 10,000 source files isn't watched.
+
 A server starts the first time it's needed and keeps running until the session ends. It is
 a program like any other, so starting one goes through the policy: Zwans judges its command
 (`pyright-langserver --stdio`) as if Bash ran it. In `ask` mode you're asked once per
@@ -1950,7 +1958,7 @@ environment variables:
 | `video` | `true` | Offer the `Video` tool, when `ffmpeg` is installed |
 | `browser` | `true` | Offer the `Browser` tool, when Playwright is installed |
 | `diagnostics` | `true` | Offer the `Diagnostics` tool; a list of commands runs those instead of the checkers it finds |
-| `lsp` | `true` | After each edit, add what the file's language server reports; offer the `Lsp` tool |
+| `lsp` | `true` | After each edit or shell command that changes source files, add what their language servers report; offer the `Lsp` tool |
 | `lsp_servers` | none | Language servers to add, change or turn off, by name; see "Language servers" |
 | `instructions` | none | More instruction files, by path or glob; see "Instruction files" |
 | `test_commands` | none | Commands for `RunTests` to run instead of the test runners it finds |

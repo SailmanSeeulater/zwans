@@ -26,12 +26,14 @@ from zwans.lsp.servers import (
     server_specs,
     tsserver_beside,
 )
+from zwans.lsp.watch import changed, stamp
 from zwans.messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest, Permissions
 from zwans.policy.rules import Decision, Mode, Policy, PolicyFile
 from zwans.providers.base import ModelResponse
 from zwans.providers.fake import FakeProvider
-from zwans.tools.base import ToolContext, ToolError
+from zwans.tools.base import Tool, ToolContext, ToolError
+from zwans.tools.bash import BashTool
 from zwans.tools.edit import EditTool
 from zwans.tools.lsp import LspInput, LspTool
 from zwans.tools.refs import RenameInput, RenameTool
@@ -321,6 +323,87 @@ def test_with_nobody_to_ask_the_server_isnt_started_or_shown(
 
     assert not any(isinstance(e, ToolCallRequested) and e.by == "zwans" for e in events)
     assert "undefined_name" not in results(messages)[0]
+
+
+def shell_turn(
+    ctx: ToolContext, servers: LanguageServers, *commands: str
+) -> tuple[list[object], list[Message]]:
+    calls = [
+        ToolUseBlock(id=f"b{n}", name="Bash", input={"command": command})
+        for n, command in enumerate(commands)
+    ]
+    provider = FakeProvider(
+        [
+            *(ModelResponse(content=[call], stop_reason="tool_use") for call in calls),
+            ModelResponse(content=[TextBlock(text="Done.")], stop_reason="end_turn"),
+        ]
+    )
+    messages = [user("change it")]
+    assert isinstance(ctx.executor, LocalExecutor)
+    perms = permissions(ctx.executor.root, "auto")
+
+    async def go() -> list[object]:
+        try:
+            tools: list[Tool[Any]] = [BashTool(), WriteTool()]
+            return list(
+                await collect(
+                    run_turn(provider, tools, messages, ctx, permissions=perms, servers=servers)
+                )
+            )
+        finally:
+            await servers.aclose()
+
+    return run(go()), messages
+
+
+def test_files_a_shell_command_changes_are_checked_like_an_edits(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    (tmp_path / "old.py").write_text("x = undefined_name\n", encoding="utf-8")  # not touched
+    events, messages = shell_turn(
+        ctx,
+        servers,
+        "printf 'y = undefined_name\\n' > new.py && printf 'z = 1\\n' > ok.py",
+        "echo nothing changes",
+    )
+
+    first, second = results(messages)
+    assert "(exit code 0)" in first
+    assert "fake now reports 1 error in new.py:" in first
+    assert "old.py" not in first and "ok.py" not in first  # unchanged, and clean
+    assert "fake" not in second
+    started = [e for e in events if isinstance(e, ToolCallRequested) and e.by == "zwans"]
+    assert len(started) == 1
+
+
+def test_only_so_many_of_a_shell_commands_files_are_checked(
+    tmp_path: Path, servers: LanguageServers, ctx: ToolContext
+) -> None:
+    files = " ".join(f"m{n}.py" for n in range(10, 22))
+    script = f"printf 'v = undefined_name\\n' | tee {files}"
+    _, messages = shell_turn(ctx, servers, script)
+
+    [said] = results(messages)
+    assert said.count("now reports 1 error in") == 10
+    assert "m10.py" in said and "m21.py" not in said  # in path order
+    assert "(The command changed 2 more files that weren't checked.)" in said
+
+
+def test_stamps_cover_source_files_outside_dependencies_and_dot_folders(tmp_path: Path) -> None:
+    names = ("a.py", "pkg/b.PY", "notes.md", ".venv/c.py", "node_modules/d.py", "x/.hidden/e.py")
+    for name in names:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("1\n", encoding="utf-8")
+
+    before = stamp(tmp_path, {".py"})
+    assert before is not None and sorted(before) == ["a.py", "pkg/b.PY"]
+    assert stamp(tmp_path, {".py"}, limit=1) is None  # too many to watch
+
+    (tmp_path / "a.py").write_text("2 + 2\n", encoding="utf-8")
+    (tmp_path / "pkg" / "b.PY").unlink()
+    (tmp_path / "new.py").write_text("3\n", encoding="utf-8")
+    after = stamp(tmp_path, {".py"})
+    assert after is not None and changed(before, after) == ["a.py", "new.py"]
 
 
 def test_language_servers_are_judged_as_programs_that_run_code(tmp_path: Path) -> None:
