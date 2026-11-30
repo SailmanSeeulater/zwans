@@ -2,7 +2,8 @@
  * Slash commands typed in a session's message box: /loop works until a check passes,
  * /budget shows or sets the spending cap, /plan and /go plan first and then carry it out,
  * /compact summarizes the older messages now, /agent works as one of the agent types,
- * and commands from Markdown files in
+ * /undo and /redo take back the last turn and bring it back, /fork starts a new session from
+ * this one, and commands from Markdown files in
  * .zwans/commands (the project's) or ~/.zwans/commands (yours) send their text.
  * Everything else goes to the model as typed.
  */
@@ -18,6 +19,8 @@ export interface SlashCommand {
   scope?: "project" | "user";
   /** A file's command that loops until this passes. */
   check?: string;
+  /** How a file's command runs, from its header: its agent, model, or a subagent. */
+  runs?: string;
 }
 
 /** Commands from files, in the shape the menu shows. */
@@ -29,7 +32,18 @@ export function fromFiles(commands: CustomCommandInfo[] | undefined): SlashComma
     example: `/${c.name}`,
     scope: c.scope === "zwans" ? undefined : c.scope,
     check: c.check || undefined,
+    runs: runsAs(c),
   }));
+}
+
+/** How a file's command runs, from its header: "as reviewer, on claude-haiku-5-5", "by a
+ * subagent". Undefined for a plain one. */
+export function runsAs(c: Pick<CustomCommandInfo, "agent" | "model" | "subagent">): string | undefined {
+  const parts = [];
+  if (c.subagent) parts.push("by a subagent");
+  if (c.agent) parts.push(`as ${c.agent}`);
+  if (c.model) parts.push(`on ${c.model}`);
+  return parts.length ? parts.join(", ") : undefined;
 }
 
 export const COMMANDS: SlashCommand[] = [
@@ -69,7 +83,35 @@ export const COMMANDS: SlashCommand[] = [
     about: "Work as one of the agent types: its instructions, tools and model",
     example: "/agent reviewer",
   },
+  {
+    name: "undo",
+    args: "",
+    about: "Undo the last turn: its file changes and its messages",
+    example: "/undo",
+  },
+  {
+    name: "redo",
+    args: "",
+    about: "Bring back what the last undo took: files and messages",
+    example: "/redo",
+  },
+  {
+    name: "fork",
+    args: "[turn] [--keep-files]",
+    about: "Start a new session from this one, up to a turn (the last by default)",
+    example: "/fork 3",
+  },
 ];
+
+/** What /fork's argument asks for: a turn (none for the last), and whether to leave the
+ * files as they are. Null when it isn't one. */
+export function parseFork(argument: string): { turn: number | null; files: boolean } | null {
+  const words = argument.split(/\s+/).filter(Boolean);
+  const files = !words.includes("--keep-files");
+  const rest = words.filter((w) => w !== "--keep-files");
+  if (rest.length > 1 || (rest[0] !== undefined && !/^\d+$/.test(rest[0]))) return null;
+  return { turn: rest[0] === undefined ? null : Number(rest[0]), files };
+}
 
 /** What /agent with nothing after it says: the agent types there are, and which is on. */
 export function describeAgents(agents: { name: string; description: string }[], current?: string | null): string {
@@ -78,7 +120,7 @@ export function describeAgents(agents: { name: string; description: string }[], 
   return `${listed.join(" · ")} — /agent <name> works as one, /agent off goes back.`;
 }
 
-const OWN = ["loop", "budget", "plan", "go", "compact", "agent"] as const;
+const OWN = ["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork"] as const;
 
 export type Parsed =
   | { name: (typeof OWN)[number]; argument: string }

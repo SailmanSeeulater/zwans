@@ -158,6 +158,10 @@ export interface CustomCommandInfo {
   /** Where it came from: the project's files, yours, or Zwans itself (such as /init). */
   scope: "project" | "user" | "zwans";
   check: string; // it loops until this passes; "" for none
+  /** From its header: the agent type and model its turn runs as, or a subagent doing it. */
+  agent?: string;
+  model?: string;
+  subagent?: boolean;
 }
 
 /** A project's command would run a check nobody has trusted yet. */
@@ -207,6 +211,10 @@ export interface SessionStatus {
   chat?: boolean;
   /** Estimated context tokens that trigger a compaction. */
   compact_at?: number;
+  /** What /redo would bring back: the turn the last undo took, and its prompt. */
+  redo?: { turn: number; prompt: string } | null;
+  /** Commands whose subagents are working in the background, as "/scan". */
+  background?: string[];
 }
 
 export interface DemoInfo {
@@ -283,6 +291,30 @@ export interface RewindResult {
   undone: FileChange[];
   /** The undone turn's prompt, to edit and send again. */
   draft: string;
+}
+
+/** POST /api/sessions/{id}/redo: what the last undo took, brought back. */
+export interface RedoResult {
+  status: SessionStatus;
+  turn: number;
+  /** What bringing the files back changed. */
+  redone: FileChange[];
+}
+
+/** POST /api/sessions/{id}/fork: the new session, open. */
+export interface ForkResult {
+  status: SessionStatus;
+  turn: number;
+  /** Whether the workspace's files went back as they were after the turn. */
+  put_back: boolean;
+  changes: FileChange[];
+}
+
+/** POST /api/sessions/import. A 409 means the folder it worked in isn't here. */
+export interface ImportResult {
+  id: string;
+  title: string;
+  turns: number;
 }
 
 /** What one provider offers: GET /api/models. */

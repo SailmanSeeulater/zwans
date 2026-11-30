@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetLevel, describeAgents, fromFiles, loopState, matching, parseCommand } from "./commands";
+import { budgetLevel, describeAgents, fromFiles, loopState, matching, parseCommand, parseFork, runsAs } from "./commands";
 
 describe("parseCommand", () => {
   it("reads /loop and /budget, and leaves paths and plain messages to the model", () => {
@@ -16,10 +16,39 @@ describe("parseCommand", () => {
   });
 
   it("offers the commands that start with what's typed", () => {
-    expect(matching("/").map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "agent"]);
+    expect(matching("/").map((c) => c.name)).toEqual([
+      "loop",
+      "budget",
+      "plan",
+      "go",
+      "compact",
+      "agent",
+      "undo",
+      "redo",
+      "fork",
+    ]);
     expect(matching("/bu").map((c) => c.name)).toEqual(["budget"]);
     expect(matching("/loop until")).toEqual([]);
     expect(matching("hello")).toEqual([]);
+  });
+});
+
+describe("undo, redo and fork", () => {
+  it("are Zwans's own commands, and /fork reads a turn and --keep-files", () => {
+    expect(parseCommand("/undo")).toEqual({ name: "undo", argument: "" });
+    expect(parseCommand("/redo")).toEqual({ name: "redo", argument: "" });
+    expect(parseCommand("/fork 3 --keep-files")).toEqual({ name: "fork", argument: "3 --keep-files" });
+    expect(parseFork("")).toEqual({ turn: null, files: true });
+    expect(parseFork("3")).toEqual({ turn: 3, files: true });
+    expect(parseFork("--keep-files 2")).toEqual({ turn: 2, files: false });
+    expect(parseFork("three")).toBeNull();
+    expect(parseFork("1 2")).toBeNull();
+  });
+
+  it("says how a file's command runs, from its header", () => {
+    expect(runsAs({ agent: "reviewer", model: "claude-haiku-5-5" })).toBe("as reviewer, on claude-haiku-5-5");
+    expect(runsAs({ subagent: true })).toBe("by a subagent");
+    expect(runsAs({})).toBeUndefined();
   });
 });
 
@@ -54,7 +83,7 @@ describe("commands from files", () => {
   });
 
   it("show in the menu after Zwans's own, with where they came from", () => {
-    expect(matching("/", custom).map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "agent", "fix-lint", "explain"]);
+    expect(matching("/", custom).map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork", "fix-lint", "explain"]);
     expect(matching("/fi", custom)).toMatchObject([{ name: "fix-lint", scope: "project", check: "ruff check ." }]);
     expect(matching("/ex", custom)[0]?.check).toBeUndefined();
   });

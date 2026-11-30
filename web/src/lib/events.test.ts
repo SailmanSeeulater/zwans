@@ -12,6 +12,19 @@ import {
 } from "./events";
 
 describe("buildTurns", () => {
+  it("puts an agent type's subagent events under its Task call", () => {
+    const turns = buildTurns([
+      { type: "turn_started", prompt: "go", turn: 1 },
+      { type: "tool_call_requested", call_id: "t1", name: "Task", args: { description: "/scan", agent: "explore" }, by: "zwans" },
+      { type: "subagent", task: "explore: /scan", event: { type: "tool_call_requested", call_id: "r1", name: "Read", args: {} } },
+    ]);
+    const item = turns[0]?.items[0];
+    expect(item?.kind).toBe("tool");
+    if (item?.kind !== "tool") return;
+    expect(item.call.byZwans).toBe(true);
+    expect(item.call.subcalls.map((c) => c.name)).toEqual(["Read"]);
+  });
+
   it("puts what was sent mid-turn where the model read it", () => {
     const [turn] = buildTurns([
       { type: "turn_started", prompt: "Write it." },

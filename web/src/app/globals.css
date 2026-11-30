@@ -681,6 +681,17 @@ html[data-desktop] .sidebar button {
 .sidebar-rename:focus {
   outline: none;
 }
+/* Where an imported session's folder is chosen, when the one it worked in isn't here. */
+.sidebar-import {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+.sidebar-import .row {
+  gap: 6px;
+  padding: 0 4px;
+}
 .sidebar-search {
   display: flex;
   align-items: center;

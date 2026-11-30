@@ -136,11 +136,11 @@ polished, and OpenCode cheaper, more open, and better for model choice.
 | Compact and retry when a request is too long | The turn failed | **Added**, once per turn, when nothing has streamed yet |
 | `instructions` list of extra files and globs | No | **Added** (files and globs; not URLs) |
 | `/init` writes `AGENTS.md` | No | **Added** as a command that comes with Zwans, which a file can replace |
-| Agent and model switching in commands' front matter | No | Not done; see below |
+| Agent and model switching in commands' front matter | No | **Added:** `agent`, `model` and `subagent: true` (a background subagent in the web UI, the foreground in the terminal) |
 | Formatters after edits | No | Not done; see below |
 | models.dev catalog | A built-in model list with prices | Not done; see below |
 | `{env:}` and `{file:}` in config | No | Not done |
-| Export, import, fork, `/redo` | Replays as HTML, `/undo`, `/rewind`, resume | Not done |
+| Export, import, fork, `/redo` | Replays as HTML, `/undo`, `/rewind`, resume | **Added:** `zwans session export\|import\|fork`, `/fork`, `/redo`, in the terminal and the web UI |
 | GitHub Action answering `/opencode` | `zwans run` works in CI; ship a session as a PR | Not done |
 | Background compaction | Compaction at a threshold | Not done |
 | Themes and keybinds | Light and dark themes in the web UI; none in the terminal | Not done |
@@ -233,9 +233,6 @@ Ideas that use what Zwans has and OpenCode doesn't:
 
 ## What's left, and why
 
-- **`agent`, `model` and `subagent` in a command's front matter.** Useful, but `/agent` and
-  `/model` do the job in two steps, and running a command as a background subagent needs the
-  Task tool's machinery outside a turn. Next in line.
 - **Formatters after edits.** They reformat lines the model didn't touch, which makes diffs
   noisy and surprises the model on its next edit. A project that wants it can add a
   `post_tool` hook that runs its formatter.
@@ -244,8 +241,6 @@ Ideas that use what Zwans has and OpenCode doesn't:
   depend on the network. It could fill in unknown models only.
 - **`{env:}` and `{file:}` in config.** Keys already come from the environment by name; nothing
   needed it yet.
-- **Export, import, fork, `/redo`.** Replays cover sharing; fork and redo are small but touch
-  the session store and checkpoints, and weren't the most valuable gap.
 - **A GitHub Action.** `zwans run` works in CI as it is; an Action and app answering comments
   need a GitHub App, secrets and a published action, more than a code change.
 - **Background compaction.** Worth measuring first (above).
