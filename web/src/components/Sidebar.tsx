@@ -1,10 +1,10 @@
 "use client";
 
-import { ChartColumn, Check, Flag, Command, Gauge, Monitor, Palette, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, Users } from "lucide-react";
+import { ChartColumn, Check, Download, Flag, Command, Gauge, Monitor, Palette, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, Upload, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api, type SavedSession, type SessionList, type SessionStatus } from "@/lib/api";
+import { api, ApiError, download, type ImportResult, type SavedSession, type SessionList, type SessionStatus } from "@/lib/api";
 import { shortcut, useIsMac } from "@/lib/platform";
 import { arrange } from "@/lib/sessions";
 import { chooseTheme, readChoice, THEMES, type ThemeChoice } from "@/lib/theme";
@@ -40,6 +40,9 @@ export function Sidebar() {
   const [editing, setEditing] = useState<string | null>(null); // the session being renamed
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement | null>(null);
+  // An export whose folder isn't on this machine, waiting for one to be chosen.
+  const [placing, setPlacing] = useState<{ data: unknown; workspace: string } | null>(null);
 
   const shown = arrange(data, query, RECENT);
   const statusOf = new Map((data?.live ?? []).map((s) => [s.id, s]));
@@ -100,6 +103,47 @@ export function Sidebar() {
       failed(what)(error);
     }
     reload();
+  };
+
+  const exportSession = async (id: string) => {
+    try {
+      await download(`/api/sessions/${encodeURIComponent(id)}/export`, `zwans-session-${id}.json`);
+      setProblem(null);
+    } catch (error) {
+      failed("export it")(error);
+    }
+  };
+
+  const importSession = async (data: unknown, workspace?: string) => {
+    try {
+      const made = await api<ImportResult>("/api/sessions/import", {
+        method: "POST",
+        body: JSON.stringify({ data, ...(workspace && { workspace }) }),
+      });
+      setPlacing(null);
+      setProblem(null);
+      reload();
+      void resume(made.id);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        const was = (data as { session?: { workspace?: string } }).session?.workspace ?? "";
+        setPlacing({ data, workspace: workspace ?? was });
+        setProblem(error.message);
+      } else {
+        failed("import it")(error);
+      }
+    }
+  };
+
+  const readImport = async (file: File) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      setProblem(`${file.name} isn't JSON: choose a file that zwans session export or Export wrote.`);
+      return;
+    }
+    await importSession(data);
   };
 
   const row = (r: Row, extra = "") => {
@@ -170,6 +214,14 @@ export function Sidebar() {
               title="Rename"
             >
               <Pencil size={13} aria-hidden="true" />
+            </button>
+            <button
+              className="sidebar-action"
+              onClick={() => void exportSession(r.id)}
+              aria-label={`Export ${r.title}`}
+              title="Export: save this session as a JSON file, to import here or on another machine. Keys and tokens are masked."
+            >
+              <Download size={13} aria-hidden="true" />
             </button>
             <button
               className="sidebar-action sidebar-delete"
@@ -251,6 +303,59 @@ export function Sidebar() {
           {shown.recent.length > 0 && <p className="sidebar-heading sidebar-recent">Recent</p>}
           {shown.recent.map((s) => row(fromSaved(s), "sidebar-recent"))}
         </>
+      )}
+      <button
+        className="sidebar-link button-quiet sidebar-recent"
+        style={{ border: 0, background: "transparent", font: "inherit", cursor: "pointer", textAlign: "left" }}
+        onClick={() => picker.current?.click()}
+        title="Import a session from a JSON file that Export or zwans session export wrote"
+      >
+        <Upload size={16} aria-hidden="true" />
+        Import a session
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void readImport(file);
+        }}
+      />
+      {placing && (
+        <form
+          className="sidebar-import"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (placing.workspace.trim()) void importSession(placing.data, placing.workspace.trim());
+          }}
+        >
+          <input
+            className="sidebar-rename"
+            value={placing.workspace}
+            onChange={(e) => setPlacing({ ...placing, workspace: e.target.value })}
+            placeholder="/path/to/the/project"
+            aria-label="The folder to import the session into"
+            autoFocus
+          />
+          <span className="row">
+            <button className="button button-primary" type="submit">
+              Import here
+            </button>
+            <button
+              className="button"
+              type="button"
+              onClick={() => {
+                setPlacing(null);
+                setProblem(null);
+              }}
+            >
+              Cancel
+            </button>
+          </span>
+        </form>
       )}
       {problem && (
         <p className="sidebar-problem status-failed" role="alert">

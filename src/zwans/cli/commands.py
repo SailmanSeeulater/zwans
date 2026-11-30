@@ -7,12 +7,13 @@ from pathlib import Path
 
 import typer
 
-from zwans import custom_commands, planning
+from zwans import copies, custom_commands, planning, redo
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
 from zwans.cli.approval import can_prompt, prompt_line
 from zwans.cli.input import MENTIONED, Command
 from zwans.cli.terminal_text import printable
+from zwans.command_runs import command_turn, run_as_subagent
 from zwans.config import Config, ConfigError
 from zwans.events import ContextCompacted
 from zwans.looping import parse_loop, run_loop
@@ -27,7 +28,13 @@ COMMANDS = [
     Command("help", "List these commands"),
     Command("clear", "Start a new session in this workspace"),
     Command("undo", "Undo the last turn: its file changes and its messages"),
+    Command("redo", "Bring back what the last /undo or /rewind took: files and messages"),
     Command("rewind", "List the turns, or go back to before one", "[turn]"),
+    Command(
+        "fork",
+        "Start a new session from this one, up to a turn (the last by default)",
+        "[turn] [--keep-files]",
+    ),
     Command("compact", "Summarize the older messages now, to free up context"),
     Command(
         "model",
@@ -66,6 +73,7 @@ class Reopen:
     resume: str | None
     rewind: int | None = None
     draft: str = ""
+    redone: bool = False  # the same session, with what /redo brought back
 
 
 @dataclass(frozen=True)
@@ -75,9 +83,11 @@ class Quit:
 
 @dataclass(frozen=True)
 class Send:
-    """Send this to the model, as if it had been typed: what a command of your own says."""
+    """Send this to the model, as if it had been typed: what a command of your own says, run
+    as its agent and on its model when it names them (command_runs.py)."""
 
     text: str
+    command: custom_commands.CustomCommand | None = None
 
 
 type Outcome = Reopen | Quit | Send | None
@@ -114,8 +124,12 @@ class Commands:
                 return Reopen(resume=None)
             case "undo":
                 return await self._rewind(str(self.opened.session.turn), undo=True)
+            case "redo":
+                return await self._redo()
             case "rewind":
                 return await self._rewind(argument)
+            case "fork":
+                return await self._fork(argument)
             case "compact":
                 await self._compact()
             case "model":
@@ -162,8 +176,11 @@ class Commands:
         if 0 < turn - 1 < first:
             _say(f"Turns before {first} were summarized, so the earliest to go back to is {first}.")
             return None
+        opened = self.opened
         try:
-            undone = await checkpoints.restore(turn)
+            undone = await redo.take_back(
+                opened.store, checkpoints, opened.transcript.path, opened.id, turn
+            )
         except (CheckpointError, OSError) as exc:
             _say(f"Couldn't put the files back: {printable(str(exc))}", fg="red")
             return None
@@ -171,7 +188,46 @@ class Commands:
             _say(_describe_undo(undone))
         else:
             _say("No files had changed since then.")
-        return Reopen(resume=self.opened.id, rewind=turn - 1, draft=_prompt_of(session, turn))
+        _say("/redo brings it back.")
+        return Reopen(resume=opened.id, rewind=turn - 1, draft=_prompt_of(session, turn))
+
+    async def _redo(self) -> Outcome:
+        opened = self.opened
+        try:
+            redone = await redo.bring_back(
+                opened.store, opened.checkpoints, opened.transcript, opened.id
+            )
+        except redo.RedoError as exc:
+            _say(printable(str(exc)), fg="yellow")
+            return None
+        turns = sorted({m.turn for m in redone.undone.messages if m.turn})
+        which = f"turn {turns[0]}" if len(turns) <= 1 else f"turns {turns[0]} to {turns[-1]}"
+        _say(f"Redid {which}. {_describe_redo(redone.changes)}")
+        return Reopen(resume=opened.id, redone=True)
+
+    async def _fork(self, argument: str) -> Outcome:
+        words = argument.split()
+        keep = "--keep-files" in words
+        rest = [word for word in words if word != "--keep-files"]
+        if len(rest) > 1 or (rest and not rest[0].isdigit()):
+            _say("/fork takes a turn's number, and --keep-files to leave the files.", fg="yellow")
+            return None
+        try:
+            forked = await copies.fork(
+                self.opened.config,
+                self.opened.id,
+                int(rest[0]) if rest else None,
+                files=not keep,
+            )
+        except copies.CopyError as exc:
+            _say(printable(str(exc)), fg="yellow")
+            return None
+        _say(f"Forked into {forked.info.id}: {printable(forked.info.title)}.")
+        if forked.put_back:
+            files = _describe_undo(forked.changes) if forked.changes else "No files had changed."
+            _say(f"{files} /redo in the fork brings the later turns' changes back.")
+        _say(f"/resume {self.opened.id} goes back to the original.")
+        return Reopen(resume=forked.info.id)
 
     async def _list_turns(self, turns: list[int]) -> None:
         checkpoints = self.opened.checkpoints
@@ -223,11 +279,23 @@ class Commands:
             task = await custom_commands.expand_running(command, argument, self.opened.executor)
         else:
             task = custom_commands.expand(command, argument)
+        if command.subagent:
+            try:
+                await run_as_subagent(self.opened, command, task)
+            except ConfigError as exc:
+                _say(printable(str(exc)), fg="yellow")
+                return None
+            _say("Its report goes to the model with your next message.")
+            return None
         if not command.check:
-            return Send(task)
+            return Send(task, command if command.agent or command.model else None)
         spec = custom_commands.loop_spec(command, task)
         _say(f"Looping until `{spec.check}` passes, for at most {spec.rounds} turns.", dim=True)
-        await run_loop(self.opened.session, self.opened.executor, spec)
+        try:
+            with command_turn(self.opened, command):
+                await run_loop(self.opened.session, self.opened.executor, spec)
+        except ConfigError as exc:
+            _say(printable(str(exc)), fg="yellow")
         return None
 
     def _help(self) -> None:
@@ -463,6 +531,21 @@ def _describe_undo(undone: list[Change]) -> str:
     if restored:
         they = "it" if len(restored) == 1 else "they"
         parts.append(f"restored {_names(restored)} to how {they} {_was(restored)}")
+    text = "; ".join(parts)
+    return f"{text[0].upper()}{text[1:]}."
+
+
+def _describe_redo(changes: list[Change]) -> str:
+    """What redoing did to the files, as "Brought back notes.md and calc.py; removed old.py." """
+    back = [printable(c.path) for c in changes if c.status != "deleted"]
+    removed = [printable(c.path) for c in changes if c.status == "deleted"]
+    parts = []
+    if back:
+        parts.append(f"brought back {_names(back)}")
+    if removed:
+        parts.append(f"removed {_names(removed)} again")
+    if not parts:
+        return "No files changed."
     text = "; ".join(parts)
     return f"{text[0].upper()}{text[1:]}."
 

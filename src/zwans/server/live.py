@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import logging
 import shutil
+import sqlite3
 import uuid
 from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -17,7 +18,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from zwans import custom_commands, planning, pricing, races, shipping, transcript, usage
+from zwans import (
+    command_runs,
+    copies,
+    custom_commands,
+    planning,
+    pricing,
+    races,
+    redo,
+    shipping,
+    transcript,
+    usage,
+)
 from zwans import demo as zwans_demo
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
@@ -86,6 +98,8 @@ class LiveSession:
         self._one_question = asyncio.Lock()
         self._titling: asyncio.Task[None] | None = None  # writing its title, after turn one
         self._closing = False  # set by close(), so a steer left unread starts nothing
+        # Subagents that commands started (command_runs.py), with each one's command.
+        self.background: dict[asyncio.Task[None], str] = {}
         opened.session.listeners.append(self._on_event)
         if opened.session.permissions is not None:
             opened.session.permissions.approver = self.approve
@@ -136,7 +150,18 @@ class LiveSession:
             # Who a stuck local session can hand its task to, when anyone.
             "handoff_model": opened.config.handoff_model if self._local() else None,
             "compact_at": opened.session.compact_at(opened.config.compact_at),
+            "redo": self._redo_status(),  # what /redo would bring back, if anything
+            "background": sorted(self.background.values()),  # commands' subagents at work
         }
+
+    def _redo_status(self) -> Message | None:
+        try:
+            undone = self.opened.store.last_undone(self.id)
+        except sqlite3.ProgrammingError:  # closed: its status is only being said goodbye with
+            return None
+        if undone is None:
+            return None
+        return {"turn": undone.turn, "prompt": undone.prompt()}
 
     def _commands_status(self) -> Message:
         if self.opened.chat:
@@ -390,6 +415,9 @@ class LiveSession:
         self.interrupt()
         if self.turn is not None:
             await asyncio.gather(self.turn, return_exceptions=True)
+        for work in list(self.background):
+            work.cancel()
+        await asyncio.gather(*self.background, return_exceptions=True)
         await self.opened.close()
 
     def loop(self, argument: str) -> None:
@@ -424,7 +452,19 @@ class LiveSession:
             if not trusted:
                 raise NeedsTrust(command)
             command.trust(home)
-        if not command.check and not command.shell:
+        try:
+            command_runs.check(self.opened, command)
+        except ConfigError as exc:
+            raise ValueError(str(exc)) from exc
+        if command.subagent:
+            # In the background: the session takes prompts while the subagent works.
+            work = asyncio.create_task(self._run_subagent(command, argument))
+            self.background[work] = f"/{name}"
+            work.add_done_callback(self._background_done)
+            self._broadcast(self.status())
+            return
+        plain = not (command.check or command.shell or command.agent or command.model)
+        if plain:
             self.prompt(custom_commands.expand(command, argument))
             return
         if self.running:
@@ -432,17 +472,42 @@ class LiveSession:
         self.turn = asyncio.create_task(self._run_work(self._run_command(command, argument)))
         self._broadcast(self.status())
 
-    async def _run_command(self, command: custom_commands.CustomCommand, argument: str) -> None:
-        """Run a command's own commands, then send its text or loop on its check."""
-        executor = self.opened.executor
+    async def _expand(self, command: custom_commands.CustomCommand, argument: str) -> str:
         if command.shell:
-            task = await custom_commands.expand_running(command, argument, executor)
-        else:
-            task = custom_commands.expand(command, argument)
-        if command.check:
-            await run_loop(self.opened.session, executor, custom_commands.loop_spec(command, task))
-        else:
-            await self.opened.session.send(task)
+            return await custom_commands.expand_running(command, argument, self.opened.executor)
+        return custom_commands.expand(command, argument)
+
+    async def _run_command(self, command: custom_commands.CustomCommand, argument: str) -> None:
+        """Run a command's own commands, then send its text or loop on its check, as its
+        agent and on its model when it names them."""
+        task = await self._expand(command, argument)
+        session = self.opened.session
+        try:
+            with command_runs.command_turn(self.opened, command):
+                if command.check:
+                    spec = custom_commands.loop_spec(command, task)
+                    await run_loop(session, self.opened.executor, spec)
+                else:
+                    await session.send(task)
+        except ConfigError as exc:
+            session.emit(Error(message=str(exc)))
+
+    async def _run_subagent(self, command: custom_commands.CustomCommand, argument: str) -> None:
+        try:
+            task = await self._expand(command, argument)
+            await command_runs.run_as_subagent(self.opened, command, task)
+        except asyncio.CancelledError:
+            pass  # the session is closing
+        except ConfigError as exc:
+            self._on_event(Error(message=str(exc)))
+        except Exception as exc:  # a bug: say so rather than lose it
+            log.exception("a command's subagent failed in session %s", self.id)
+            self._on_event(Error(message=f"Zwans failed: {exc}"))
+
+    def _background_done(self, work: "asyncio.Task[None]") -> None:
+        self.background.pop(work, None)
+        if not self._closing:
+            self._broadcast(self.status())
 
     def plan(self, on: bool, task: str = "") -> None:
         """Turn plan mode on, sending `task` when there is one, or off without carrying the
@@ -863,8 +928,8 @@ class SessionHub:
         Raises KeyError when the session isn't open, Busy, or RewindError."""
         async with self._opening:
             live = self.live[session_id]
-            if live.running:
-                raise Busy("Stop the running turn before going back.")
+            if live.running or live.background:
+                raise Busy("Stop the running turn, and wait for subagents, before going back.")
             problem = live.undo_problem()
             if problem:
                 raise RewindError(problem)
@@ -879,16 +944,47 @@ class SessionHub:
                     f"{earliest}."
                 )
             draft = session.prompt_of(turn)
+            opened = live.opened
             try:
-                undone = await checkpoints.restore(turn)
+                undone = await redo.take_back(
+                    opened.store, checkpoints, opened.transcript.path, session_id, turn
+                )
             except (CheckpointError, OSError) as exc:
                 raise RewindError(f"Couldn't put the files back: {exc}") from exc
-            mode, model = live.opened.policy.policy.mode, live.opened.model
-            await self.close(session_id)
-            reopened = await self._open(
-                workspace=Path("."), resume=session_id, rewind=turn - 1, mode=mode, model=model
-            )
+            reopened = await self._reopen(live, rewind=turn - 1)
             return Rewound(reopened, undone, draft)
+
+    async def redo(self, session_id: str) -> tuple["LiveSession", redo.Redone]:
+        """Bring back what the session's last undo took, files and turns, and reopen it with
+        them. Raises KeyError when the session isn't open, Busy, or RedoError."""
+        async with self._opening:
+            live = self.live[session_id]
+            if live.running or live.background:
+                raise Busy("Stop the running turn, and wait for subagents, before redoing.")
+            opened = live.opened
+            redone = await redo.bring_back(
+                opened.store, opened.checkpoints, opened.transcript, session_id
+            )
+            return await self._reopen(live), redone
+
+    async def fork(
+        self, session_id: str, turn: int | None = None, files: bool = True
+    ) -> tuple["LiveSession", copies.Forked]:
+        """A new session from a saved one, up to a turn, opened. Raises Busy while the
+        session is working, or CopyError."""
+        live = self.live.get(session_id)
+        if live is not None and (live.running or live.background):
+            raise Busy("Wait for the turn, and any subagents, to finish before forking.")
+        forked = await copies.fork(self.settings.config, session_id, turn, files)
+        return await self.resume(forked.info.id), forked
+
+    async def _reopen(self, live: "LiveSession", rewind: int | None = None) -> "LiveSession":
+        """Close a session and open it again from what's saved, keeping its mode and model."""
+        mode, model = live.opened.policy.policy.mode, live.opened.model
+        await self.close(live.id)
+        return await self._open(
+            workspace=Path("."), resume=live.id, rewind=rewind, mode=mode, model=model
+        )
 
     async def close(self, session_id: str) -> None:
         live = self.live.pop(session_id, None)

@@ -92,6 +92,9 @@ zwans agents                                 # the agent types, for subagents an
 zwans --resume 20261008-1412                 # continue one (the start of its id is enough)
 zwans --resume 20261008-1412 --rewind 3      # continue from the end of turn 3
 zwans replay 20261008-1412                   # save it as an HTML page that plays it back
+zwans session export 20261008-1412 > s.json  # the session as portable JSON
+zwans session import s.json                  # a new session from such a file
+zwans session fork 20261008-1412 --turn 3    # a new session from turn 3 of another
 zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b  # agents talk
 zwans race "fix the bug" -m claude-opus-5-5 -m claude-sonnet-5-5 --check "pytest -q"  # race
 python examples/run_demo.py --scripted       # demo with a scripted model: free, offline
@@ -257,7 +260,9 @@ can be sent.
 | `/help` | Lists the commands |
 | `/clear` | Starts a new session in the same workspace, after saying what the old one cost |
 | `/undo` | Undoes the last turn: puts the files back and drops it from the conversation |
+| `/redo` | Brings back what the last `/undo` or `/rewind` took: the files and the turns (see [Undo and redo](#undo-and-redo)) |
 | `/rewind [turn]` | Lists the turns and the files each changed, or goes back to before one |
+| `/fork [turn] [--keep-files]` | Starts a new session from this one, with the conversation up to a turn (the last by default), and switches to it (see [Forks](#forks)) |
 | `/compact` | Summarizes the older messages now, to free up context |
 | `/model [name]` | Lists the models Zwans knows, or switches to one for the rest of the session (Tab completes the name; for any other model, use `zwans --resume <id> --model <name>`, or `zwans --model <name>` for a new session) |
 | `/cost` | What the session has cost, and how full its context is |
@@ -862,6 +867,33 @@ A project's command that runs something, whether a `loop` check or a !`...` comm
 asked about first, as above, and the question lists what it runs. These commands run because
 you used the command, not because the model asked, so the permissions don't judge them.
 An `@path` in a command's text brings in that file in the terminal, as it does in a message.
+
+Three more header keys say how the command's turn runs:
+
+```markdown
+---
+description: Review the change for bugs
+agent: reviewer
+model: claude-haiku-5-5
+---
+Review this change for bugs: !`git diff`
+```
+
+- `agent: <name>` runs the turn as that [agent type](#working-as-an-agent), with its
+  instructions, tools, permissions and model, as if you'd typed `/agent <name>` first.
+- `model: <name>` runs the turn on that model, as `/model` would.
+- `subagent: true` hands the text to a [subagent](#subagents) instead, through the Task
+  tool's machinery: a fresh context, the session's permissions and hooks, and with `agent`,
+  that agent type (which must be one for subagents). Its work shows as a Task call marked
+  "by Zwans", and its report goes to the model with your next message, so the conversation
+  only gets the conclusion. In the web UI it works in the background, shown above the
+  message box, and you can keep working meanwhile. In the terminal it runs in the
+  foreground, since the chat can't print a subagent's work or ask its permission questions
+  while you type; Ctrl+C stops it. It needs `subagents = true`, and a chat has none. A
+  command loops or runs as a subagent, not both.
+
+After an `agent` or `model` command's turn, the session goes back to its own agent and model.
+The web UI's `/` menu shows how each such command runs.
 
 Every [skill](#skills) is a command too: `/debug pytest fails on the export` sends the
 `debug` skill's instructions with the task, for a model that wouldn't load the skill by
@@ -1472,6 +1504,58 @@ workspace, such as installing a package. If snapshotting takes over a minute, or
 when the workspace is moved or deleted mid-session), checkpoints turn off for the session and
 Zwans says why. Set `checkpoints = false` to turn them off yourself.
 
+### Undo and redo
+
+`/undo` and `/rewind` keep what they take back: a snapshot of the files as they were, and
+the dropped turns with their events. `/redo` brings back the latest one's: the files it put
+back return to how they were, and its turns come back at the end of the conversation. Several
+undos are redone one at a time, newest first. Sending a new turn forgets them, as in an
+editor, since what it builds on isn't what the undone turns built on.
+
+A redo leaves alone files you changed since the undo, unless they're among the files it would
+bring back: then it stops, names them, and changes nothing, so it never overwrites your work.
+Put them back as they were, or keep going without the redo. The redone turns' model calls
+were paid for once, and the usage page counts them once.
+
+In the web UI, an undone turn leaves a *Redo* bar above the message box until the next turn,
+and `/undo` and `/redo` work there too. Redo needs checkpoints, as undo does.
+
+### Forks
+
+`/fork [turn]` starts a new session from this one, with the conversation up to the end of
+that turn (the last, by default), and switches to it; the old one stays as it was, and
+`/resume` goes back. Its title says where it came from: "Fork of Fix the login bug at turn 3".
+It works in the same folder and starts with the original's checkpoints, so its turns can be
+undone too. A fork costs nothing until it's used, and its copied turns aren't counted again
+on the usage page.
+
+Forking at an earlier turn also puts the workspace's files back as they were after that turn,
+since the fork's conversation ends there. What the later turns changed is kept as an undo in
+the fork, so `/redo` there brings it back. The original session's later changes are then gone
+from the folder until that redo, so `--keep-files` forks only the conversation and leaves the
+files as they are. In the web UI, each finished turn has a fork button next to copy and retry,
+and the header's fork button forks at the last turn; `/fork 3 --keep-files` works there too.
+From the command line, `zwans session fork <id> --turn 3 [--keep-files]` makes the fork
+without opening it.
+
+### Exporting and importing sessions
+
+`zwans session export <id> > session.json` writes a session as portable JSON: its messages,
+its events, and what it is (title, model, folder, system prompt), with a format name and
+version. Keys and tokens that look like secrets are masked, as in a [replay](#replays), and
+thinking blocks are left out. What it cost isn't included. `-o file` writes to a file.
+
+`zwans session import session.json` makes a new session from such a file, in the folder it
+worked in when that's on this machine, or in `--workspace <folder>`; the system prompt's
+folder is changed to match. An exported chat becomes a new chat. An import checks the whole
+file before saving anything: one that isn't an export, one from a newer Zwans (a higher format
+version), or a part that doesn't validate is refused, saying which. Its checkpoints don't
+travel, so the imported turns can't be undone, and its calls aren't counted on this machine's
+usage page.
+
+In the web UI, each session in the sidebar has an Export button, and *Import a session* under
+the list takes a file; when its folder isn't here, it asks for one.
+
 ### Long sessions
 
 When the conversation passes `compact_at` tokens, Zwans has the model write handoff notes
@@ -1541,9 +1625,11 @@ one says so. A session that was open when the server stopped is resumed when you
   in the conversation where it arrived. Esc or *Stop* stops the turn instead. A steer still
   unread when a turn stops starts the next one. Images and files wait for the turn to end. `zwans
   attach` steers the same way; the local terminal holds what you type until the turn ends.
-- **Copy and retry:** your prompts and each finished reply have a copy button (a reply
+- **Copy, retry and fork:** your prompts and each finished reply have a copy button (a reply
   copies its text, without thinking or tool calls). The last turn has *Retry*, which undoes it
-  and sends its prompt again; it needs checkpoints, so a chat doesn't have it.
+  and sends its prompt again; it needs checkpoints, so a chat doesn't have it. Each finished
+  turn has a fork button, which opens a new session with the conversation up to that turn
+  (see [Forks](#forks)).
 - **Keyboard:** ⌘K (Ctrl+K) searches sessions, views and commands from any page; Enter sends,
   Shift+Enter adds a line; Esc stops the turn; `/` goes to the message box; `J` jumps to the
   latest message; `⌘\` (`Ctrl+\`) shows or hides the side pane; `?` lists these. Tab completes a
@@ -1587,6 +1673,7 @@ one says so. A session that was open when the server stopped is resumed when you
   were before that turn, using the checkpoints, and drop it and every later turn. Before
   undoing, it lists the files it would remove or restore. Afterwards the prompt is back in
   the box, to edit and send again. Its attachments aren't kept, so attach them again to resend it.
+  A *Redo* bar then brings it back, until the next turn (see [Undo and redo](#undo-and-redo)).
 - **One session, many clients:** every browser tab and `zwans attach` on the same session
   sees the whole conversation and every new event, and any of them can send the next task
   or answer a question. `zwans attach` asks the same way the chat does, with the same preview. Ctrl+C in `zwans attach` interrupts the turn; with nothing running,

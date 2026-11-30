@@ -78,6 +78,8 @@ class Session:
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
+        # Said with the next prompt: the reports of subagents that commands started.
+        self.reports: list[str] = []
         self.agent: AgentType | None = None  # the session's own agent (primary.py)
         self._agent_note: str | None = None  # for the next prompt, once an agent is off
         self._model_before: str | None = None  # what the agent's model replaced
@@ -185,6 +187,8 @@ class Session:
         self._agent_note = None
         if said:
             content.append(TextBlock(text=said))
+        reports, self.reports = self.reports, []
+        content += [TextBlock(text=report) for report in reports]
         asked = Message(role="user", content=content, turn=self.turn)
         self.messages.append(asked)
         stop_reason: str | None = None

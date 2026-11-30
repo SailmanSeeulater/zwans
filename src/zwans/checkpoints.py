@@ -119,6 +119,11 @@ class Checkpoints:
     async def restore(self, turn: int) -> list[Change]:
         """Put the files back as they were before `turn`. Returns what that changed. The files
         as they were until now are snapshotted first, on the same ref."""
+        return (await self.restore_keeping(turn))[0]
+
+    async def restore_keeping(self, turn: int) -> tuple[list[Change], str]:
+        """`restore`, also returning the snapshot of the files as they were until now, which
+        `reapply` can bring back."""
         turns = await self.turns()
         if turn not in turns:
             raise CheckpointError(f"There's no checkpoint from before turn {turn}.")
@@ -126,20 +131,57 @@ class Checkpoints:
         commit = await self._git("commit-tree", now, "-p", await self._head(), "-m", "rewound")
         await self._git("update-ref", self.ref, commit)
         undo = await self._diff(now, turns[turn])  # from now back to the checkpoint
-        for change in undo:
-            if change.status == "deleted":  # added since the checkpoint
+        await self._put(undo, turns[turn])
+        return undo, commit
+
+    async def reapply(self, before: str, after: str) -> list[Change]:
+        """Bring back what an undo took: the files that differ between the snapshots `before`
+        and `after` go back to how they are in `after`. Files changed since the undo are left
+        alone, unless the undo's own files are among them: then nothing changes, and
+        CheckpointError names them. Returns what that changed."""
+        now = await self._snapshot()
+        theirs = {c.path for c in await self._diff(before, after)}
+        since = sorted(c.path for c in await self._diff(before, now) if c.path in theirs)
+        if since:
+            names = ", ".join(since[:4]) + (f" and {len(since) - 4} more" if len(since) > 4 else "")
+            one = len(since) == 1
+            raise CheckpointError(
+                f"{names} {'has' if one else 'have'} changed since the undo, and redoing it "
+                f"would overwrite {'that' if one else 'those changes'}. Put "
+                f"{'it back as it was' if one else 'them back as they were'} first."
+            )
+        head = await self._head()
+        args = ["commit-tree", now, "-m", "redone"] + (["-p", head] if head else [])
+        await self._git("update-ref", self.ref, await self._git(*args))
+        redo = [c for c in await self._diff(now, after) if c.path in theirs]
+        await self._put(redo, after)
+        return redo
+
+    async def branch(self, session_id: str) -> "Checkpoints":
+        """Checkpoints for another session in the same workspace, starting with this one's
+        snapshots, as a fork of this session needs so its turns can be undone too."""
+        other = Checkpoints(self.workspace, self.git_dir.parent.parent, session_id)
+        other.problem = self.problem
+        head = await self._head() if self.available else ""
+        if head:
+            await self._git("update-ref", other.ref, head)
+        return other
+
+    async def _put(self, changes: list[Change], commit: str) -> None:
+        """Make the workspace match `commit` for `changes`, a diff from the files now to it."""
+        for change in changes:
+            if change.status == "deleted":  # not in `commit`
                 (self.workspace / change.path).unlink(missing_ok=True)
                 _remove_empty_parents(self.workspace / change.path, self.workspace)
-        back = [c.path for c in undo if c.status != "deleted"]
+        back = [c.path for c in changes if c.status != "deleted"]
         if back:
             await self._git(
                 "checkout",
-                turns[turn],
+                commit,
                 "--pathspec-from-file=-",
                 "--pathspec-file-nul",
                 stdin="\0".join(back),
             )
-        return undo
 
     async def _ensure_repo(self) -> None:
         if (self.git_dir / "HEAD").exists():

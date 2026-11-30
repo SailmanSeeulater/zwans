@@ -148,7 +148,11 @@ export function buildTurns(events: RawEvent[]): Turn[] {
         calls.set(call.id, call);
         if (parent) parent.subcalls.push(call);
         else if (items) items.push({ kind: "tool", call });
-        if (call.name === "Task") tasks.set(str(call.args.description), call);
+        if (call.name === "Task") {
+          tasks.set(str(call.args.description), call);
+          // An agent type's subagent reports its events as "<agent>: <description>".
+          if (call.args.agent) tasks.set(`${str(call.args.agent)}: ${str(call.args.description)}`, call);
+        }
         break;
       }
       case "permission_requested": {

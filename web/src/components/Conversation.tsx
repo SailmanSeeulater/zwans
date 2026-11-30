@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CornerDownRight, ImageIcon, Repeat, RefreshCw, RotateCcw } from "lucide-react";
+import { Check, CornerDownRight, GitFork, ImageIcon, Repeat, RefreshCw, RotateCcw } from "lucide-react";
 import {
   canAlwaysAllow,
   diffOf,
@@ -39,9 +39,11 @@ interface Props {
   animate?: boolean;
   /** Send the last turn's prompt again, in place of that turn. */
   onRetry?: (turn: number) => void;
+  /** Start a new session with the conversation up to the end of a turn. */
+  onFork?: (turn: number) => void;
 }
 
-export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = false, animate = false, onRetry }: Props) {
+export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = false, animate = false, onRetry, onFork }: Props) {
   if (turns.length === 0) return <p className="muted">Nothing yet.</p>;
   return (
     <div>
@@ -102,6 +104,7 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
                   ? () => onRetry(turn.number)
                   : undefined
               }
+              onFork={onFork && turn.number > 0 ? () => onFork(turn.number) : undefined}
             />
           </Enter>
         </section>
@@ -110,7 +113,7 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
   );
 }
 
-function TurnFoot({ turn, onRetry }: { turn: Turn; onRetry?: () => void }) {
+function TurnFoot({ turn, onRetry, onFork }: { turn: Turn; onRetry?: () => void; onFork?: () => void }) {
   if (!turn.stop) return null;
   const parts = [`${turn.modelCalls} model ${turn.modelCalls === 1 ? "call" : "calls"}`];
   if (turn.stop.reason !== "end_turn") {
@@ -124,6 +127,11 @@ function TurnFoot({ turn, onRetry }: { turn: Turn; onRetry?: () => void }) {
         {onRetry && (
           <ActionButton label="Retry: undo this turn and send its prompt again" onClick={onRetry}>
             <RefreshCw size={13} aria-hidden="true" />
+          </ActionButton>
+        )}
+        {onFork && (
+          <ActionButton label={`Fork: a new session with the conversation up to turn ${turn.number}`} onClick={onFork}>
+            <GitFork size={13} aria-hidden="true" />
           </ActionButton>
         )}
       </span>

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Check, CornerDownRight, ListChecks, Maximize2, MonitorPlay, PanelRightOpen, Paperclip, Repeat, RotateCcw, Share2, ShieldAlert, Square, X } from "lucide-react";
+import { ArrowUp, Check, CornerDownRight, GitFork, ListChecks, Maximize2, MonitorPlay, PanelRightOpen, Paperclip, Redo2, Repeat, RotateCcw, Share2, ShieldAlert, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -11,6 +11,8 @@ import {
   takeFirstPrompt,
   uploadFile,
   type DemoInfo,
+  type ForkResult,
+  type RedoResult,
   type TrustQuestion,
   type FileChange,
   type Mode,
@@ -34,7 +36,7 @@ import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } f
 import { CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, withNewPage, type PaneState } from "@/lib/pane";
 import { fileChanges, latestServer } from "@/lib/preview";
 import { handoffPrompt, modelName, stuckReason } from "@/lib/handoff";
-import { budgetLevel, COMMANDS, describeAgents, fromFiles, loopState, matching, parseCommand, type Parsed } from "@/lib/commands";
+import { budgetLevel, COMMANDS, describeAgents, fromFiles, loopState, matching, parseCommand, parseFork, type Parsed } from "@/lib/commands";
 import { dollars as money } from "@/lib/format";
 import { currentTodos } from "@/lib/todos";
 import { livenessOf, phaseOf, tabTitle, turnStartedAt } from "@/lib/working";
@@ -380,6 +382,22 @@ export function SessionView() {
     } else if (command.name === "compact") {
       pinned.current = true;
       send({ type: "compact" });
+    } else if (command.name === "undo") {
+      const last = undoable?.turns[0]?.turn;
+      if (status?.running || last === undefined) {
+        setNotice(status?.running ? "Stop the turn before undoing." : (undoable?.problem ?? "Nothing to undo yet."));
+        return;
+      }
+      setUndoing(last);
+    } else if (command.name === "redo") {
+      void redo();
+    } else if (command.name === "fork") {
+      const asked = parseFork(command.argument);
+      if (!asked) {
+        setNotice("/fork takes a turn's number, and --keep-files to leave the files as they are.");
+        return;
+      }
+      void fork(asked.turn, asked.files);
     } else if (!command.argument) {
       const cap = status?.budget;
       const spent = status?.dollars ?? 0;
@@ -489,6 +507,44 @@ export function SessionView() {
       setNotice(`Couldn't undo: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setUndoBusy(false);
+    }
+  };
+
+  const [forking, setForking] = useState(false);
+  const fork = async (turn: number | null, files = true) => {
+    setForking(true);
+    try {
+      const result = await api<ForkResult>(`/api/sessions/${encodeURIComponent(id)}/fork`, {
+        method: "POST",
+        body: JSON.stringify({ turn, files }),
+      });
+      setNotice(null);
+      router.push(`/session/?id=${encodeURIComponent(result.status.id)}`);
+    } catch (error) {
+      setNotice(`Couldn't fork it: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setForking(false);
+    }
+  };
+
+  const [redoing, setRedoing] = useState(false);
+  const redo = async () => {
+    setRedoing(true);
+    try {
+      const result = await api<RedoResult>(`/api/sessions/${encodeURIComponent(id)}/redo`, { method: "POST" });
+      setStatus(result.status);
+      setEvents([]);
+      setUndoable(null);
+      setDraft("");
+      const files = result.redone.length
+        ? `Brought back ${result.redone.map((f) => f.path).slice(0, 4).join(", ")}${result.redone.length > 4 ? ` and ${result.redone.length - 4} more` : ""}.`
+        : "No files changed.";
+      setNotice(`Redid turn ${result.turn}. ${files}`);
+      setGeneration((g) => g + 1);
+    } catch (error) {
+      setNotice(`Couldn't redo: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setRedoing(false);
     }
   };
 
@@ -713,6 +769,15 @@ export function SessionView() {
           >
             {shared ? <Check size={14} aria-hidden="true" /> : <Share2 size={14} aria-hidden="true" />}
           </button>
+          <button
+            className="button button-quiet icon-button"
+            onClick={() => void fork(null)}
+            disabled={turnCount === 0 || forking || running || connection !== "open" || Boolean(status?.demo)}
+            title="Fork: a new session with this conversation so far. A turn's own fork button starts from that turn."
+            aria-label="Fork this session"
+          >
+            <GitFork size={14} aria-hidden="true" />
+          </button>
           <button className="button button-quiet" onClick={() => openTab("context")} title="Open the inspector">
             <Maximize2 size={14} aria-hidden="true" />
             Inspect
@@ -782,6 +847,7 @@ export function SessionView() {
                 streaming={running}
                 animate={animate}
                 onRetry={connection === "open" && !running ? (turn) => void undo(turn, true) : undefined}
+                onFork={connection === "open" && !running && !status?.demo && !forking ? (turn) => void fork(turn) : undefined}
               />
               </MediaSessionContext.Provider>
               </AppSessionContext.Provider>
@@ -866,6 +932,26 @@ export function SessionView() {
               onLeave={() => send({ type: "plan", on: false })}
             />
           )}
+          {(status?.background?.length ?? 0) > 0 && (
+            <div className="loop-chip" role="status">
+              <Spark size={13} />
+              <span>
+                {status?.background?.join(", ")} working in the background: {status?.background?.length === 1 ? "its report goes" : "their reports go"} to
+                Zwans with your next message
+              </span>
+            </div>
+          )}
+          {!running && status?.redo && connection === "open" && undoing === null && (
+            <div className="server-found" role="status">
+              <Redo2 size={14} aria-hidden="true" />
+              <span className="server-found-text">
+                Turn {status.redo.turn} was undone{status.redo.prompt ? `: ${status.redo.prompt.split("\n")[0]}` : ""}
+              </span>
+              <button className="button button-small" onClick={() => void redo()} disabled={redoing}>
+                {redoing ? "Redoing…" : "Redo"}
+              </button>
+            </div>
+          )}
           {running && loop?.active && (
             <div className="loop-chip" role="status">
               <Spark size={13} />
@@ -919,7 +1005,10 @@ export function SessionView() {
                   >
                     <span className="mono slash-name">/{command.name}</span>
                     <span className="mono muted small">{command.args}</span>
-                    <span className="slash-about">{command.about}</span>
+                    <span className="slash-about">
+                      {command.about}
+                      {command.runs && <span className="muted"> · runs {command.runs}</span>}
+                    </span>
                     {command.scope && (
                       <span className="slash-scope" title={command.check ? `Loops until ${command.check} passes` : undefined}>
                         {command.check ? <Repeat size={11} aria-hidden="true" /> : null}

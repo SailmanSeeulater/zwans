@@ -128,11 +128,16 @@ class TaskTool:
                 f"one whose description fits the task:\n{listed}"
             )
 
-    async def run(self, args: TaskInput, ctx: ToolContext) -> ToolOutput:
+    async def run(
+        self, args: TaskInput, ctx: ToolContext, provider: Provider | None = None
+    ) -> ToolOutput:
+        """Run the subagent. `provider`, for a command that names a model, replaces the one
+        it would run on."""
         parent = self.parent
         if parent is None:
             raise ToolError("Subagents aren't available here.")
         agent = self._agent(args.agent)
+        chosen = provider
         provider = parent.subagent_provider
         system = parent.system + SUBAGENT_NOTE
         max_steps = self.max_steps
@@ -143,6 +148,7 @@ class TaskTool:
                 system += f"\n\nYou are the {agent.name} agent. {agent.instructions}"
             max_steps = agent.max_steps or max_steps
             task = f"{agent.name}: {args.description}"
+        provider = chosen or provider
         tools = self._tools(parent.tools, args.tools, agent)
         permissions = parent.permissions
         isolated: Copy | None = None
