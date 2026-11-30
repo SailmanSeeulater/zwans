@@ -1,0 +1,758 @@
+{
+ "format": "fixit",
+ "version": 2,
+ "tables": {
+  "buildings": {
+   "b1": {
+    "id": "b1",
+    "name": "Elm Court",
+    "address": "1 Elm Street",
+    "manager": "mia@elm.example",
+    "created_at": "2025-11-03T08:00:00Z"
+   }
+  },
+  "units": {
+   "u1": {
+    "id": "u1",
+    "building_id": "b1",
+    "label": "2A",
+    "floor": 2
+   },
+   "u2": {
+    "id": "u2",
+    "building_id": "b1",
+    "label": "3B",
+    "floor": 3
+   }
+  },
+  "residents": {},
+  "technicians": {
+   "t1": {
+    "id": "t1",
+    "name": "Tom Baker",
+    "email": "tom@fixit.example",
+    "phone": "",
+    "skills": [
+     "plumbing"
+    ],
+    "hours": {
+     "mon": "08:00-16:00",
+     "tue": "08:00-16:00",
+     "wed": "08:00-16:00",
+     "thu": "08:00-16:00",
+     "fri": "08:00-16:00"
+    },
+    "active": true,
+    "created_at": "2025-11-03T08:04:00Z",
+    "updated_at": "2025-11-03T08:04:00Z"
+   },
+   "t2": {
+    "id": "t2",
+    "name": "Raj Patel",
+    "email": "raj@fixit.example",
+    "phone": "",
+    "skills": [
+     "plumbing",
+     "carpentry"
+    ],
+    "hours": null,
+    "active": true,
+    "created_at": "2025-11-03T08:06:00Z",
+    "updated_at": "2025-11-03T08:06:00Z"
+   },
+   "t3": {
+    "id": "t3",
+    "name": "Ann Lee",
+    "email": "ann@fixit.example",
+    "phone": "",
+    "skills": [
+     "electrical"
+    ],
+    "hours": {
+     "mon": "07:00-15:00",
+     "tue": "07:00-15:00",
+     "wed": "07:00-15:00",
+     "thu": "07:00-15:00",
+     "fri": "07:00-15:00"
+    },
+    "active": true,
+    "created_at": "2025-11-03T08:08:00Z",
+    "updated_at": "2025-11-03T08:08:00Z"
+   }
+  },
+  "vendors": {},
+  "orders": {
+   "wo1": {
+    "id": "wo1",
+    "unit_id": "u1",
+    "building_id": "b1",
+    "title": "Leaking tap",
+    "description": "",
+    "category": "plumbing",
+    "priority": "high",
+    "status": "scheduled",
+    "resident_id": null,
+    "assignee": "t2",
+    "vendor_id": null,
+    "created_at": "2025-11-03T08:11:00Z",
+    "updated_at": "2025-11-03T08:42:00Z",
+    "due_at": "2025-11-04T08:11:00Z",
+    "closed_at": null,
+    "escalation_level": 0,
+    "warned": false
+   },
+   "wo2": {
+    "id": "wo2",
+    "unit_id": "u2",
+    "building_id": "b1",
+    "title": "Flickering lights",
+    "description": "",
+    "category": "electrical",
+    "priority": "normal",
+    "status": "in_progress",
+    "resident_id": null,
+    "assignee": "t3",
+    "vendor_id": null,
+    "created_at": "2025-11-03T08:16:00Z",
+    "updated_at": "2025-11-03T08:35:00Z",
+    "due_at": "2025-11-06T08:16:00Z",
+    "closed_at": null,
+    "escalation_level": 0,
+    "warned": false
+   },
+   "wo3": {
+    "id": "wo3",
+    "unit_id": "u2",
+    "building_id": "b1",
+    "title": "Broken door",
+    "description": "",
+    "category": "carpentry",
+    "priority": "low",
+    "status": "new",
+    "resident_id": null,
+    "assignee": null,
+    "vendor_id": null,
+    "created_at": "2025-11-03T08:21:00Z",
+    "updated_at": "2025-11-03T08:21:00Z",
+    "due_at": "2025-11-10T08:21:00Z",
+    "closed_at": null,
+    "escalation_level": 0,
+    "warned": false
+   }
+  },
+  "visits": {
+   "v1": {
+    "id": "v1",
+    "order_id": "wo1",
+    "start": "2025-11-04T10:00",
+    "minutes": 60,
+    "technician_id": "t2",
+    "status": "booked",
+    "worked": null,
+    "created_at": "2025-11-03T08:25:00Z"
+   },
+   "v2": {
+    "id": "v2",
+    "order_id": "wo2",
+    "start": "2025-11-04T08:00",
+    "minutes": 60,
+    "technician_id": "t3",
+    "status": "done",
+    "worked": 50,
+    "created_at": "2025-11-03T08:30:00Z"
+   }
+  },
+  "parts": {
+   "p1": {
+    "id": "p1",
+    "order_id": "wo2",
+    "part": "bulb",
+    "quantity": 3,
+    "technician_id": "t3",
+    "at": "2025-11-03T08:39:00Z"
+   }
+  },
+  "log": {
+   "lg1": {
+    "id": "lg1",
+    "order_id": "wo1",
+    "at": "2025-11-03T08:12:00Z",
+    "kind": "created",
+    "text": "Created: Leaking tap"
+   },
+   "lg2": {
+    "id": "lg2",
+    "order_id": "wo1",
+    "at": "2025-11-03T08:13:00Z",
+    "kind": "assigned",
+    "text": "Assigned to Tom Baker"
+   },
+   "lg3": {
+    "id": "lg3",
+    "order_id": "wo2",
+    "at": "2025-11-03T08:17:00Z",
+    "kind": "created",
+    "text": "Created: Flickering lights"
+   },
+   "lg4": {
+    "id": "lg4",
+    "order_id": "wo2",
+    "at": "2025-11-03T08:18:00Z",
+    "kind": "assigned",
+    "text": "Assigned to Ann Lee"
+   },
+   "lg5": {
+    "id": "lg5",
+    "order_id": "wo3",
+    "at": "2025-11-03T08:22:00Z",
+    "kind": "created",
+    "text": "Created: Broken door"
+   },
+   "lg6": {
+    "id": "lg6",
+    "order_id": "wo1",
+    "at": "2025-11-03T08:27:00Z",
+    "kind": "visit",
+    "text": "Visit v1 booked for 2025-11-04T10:00"
+   },
+   "lg7": {
+    "id": "lg7",
+    "order_id": "wo2",
+    "at": "2025-11-03T08:32:00Z",
+    "kind": "visit",
+    "text": "Visit v2 booked for 2025-11-04T08:00"
+   },
+   "lg8": {
+    "id": "lg8",
+    "order_id": "wo2",
+    "at": "2025-11-03T08:36:00Z",
+    "kind": "visit",
+    "text": "Visit v2 done (50 min)"
+   },
+   "lg9": {
+    "id": "lg9",
+    "order_id": "wo2",
+    "at": "2025-11-03T08:40:00Z",
+    "kind": "part",
+    "text": "3 x bulb (t3)"
+   },
+   "lg10": {
+    "id": "lg10",
+    "order_id": "wo1",
+    "at": "2025-11-03T08:43:00Z",
+    "kind": "assigned",
+    "text": "Assigned to Raj Patel"
+   }
+  },
+  "notices": {},
+  "subscriptions": {
+   "wh1": {
+    "id": "wh1",
+    "url": "https://hooks.example/fixit",
+    "events": [
+     "*"
+    ],
+    "technician_id": null,
+    "secret": "7aade72ddd8ab96b7b533444353d6615",
+    "active": true
+   }
+  },
+  "outbox": {
+   "ob1": {
+    "id": "ob1",
+    "subscription_id": "wh1",
+    "event": "order.created",
+    "payload": {
+     "order": {
+      "id": "wo1",
+      "building_id": "b1",
+      "unit_id": "u1",
+      "title": "Leaking tap",
+      "category": "plumbing",
+      "priority": "high",
+      "status": "assigned",
+      "assignee": "t1",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:11:00Z",
+      "due_at": "2025-11-04T08:11:00Z",
+      "closed_at": null
+     }
+    },
+    "created_at": "2025-11-03T08:14:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   },
+   "ob2": {
+    "id": "ob2",
+    "subscription_id": "wh1",
+    "event": "order.created",
+    "payload": {
+     "order": {
+      "id": "wo2",
+      "building_id": "b1",
+      "unit_id": "u2",
+      "title": "Flickering lights",
+      "category": "electrical",
+      "priority": "normal",
+      "status": "assigned",
+      "assignee": "t3",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:16:00Z",
+      "due_at": "2025-11-06T08:16:00Z",
+      "closed_at": null
+     }
+    },
+    "created_at": "2025-11-03T08:19:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   },
+   "ob3": {
+    "id": "ob3",
+    "subscription_id": "wh1",
+    "event": "order.created",
+    "payload": {
+     "order": {
+      "id": "wo3",
+      "building_id": "b1",
+      "unit_id": "u2",
+      "title": "Broken door",
+      "category": "carpentry",
+      "priority": "low",
+      "status": "new",
+      "assignee": null,
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:21:00Z",
+      "due_at": "2025-11-10T08:21:00Z",
+      "closed_at": null
+     }
+    },
+    "created_at": "2025-11-03T08:23:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   },
+   "ob4": {
+    "id": "ob4",
+    "subscription_id": "wh1",
+    "event": "visit.scheduled",
+    "payload": {
+     "visit": {
+      "id": "v1",
+      "order_id": "wo1",
+      "start": "2025-11-04T10:00",
+      "minutes": 60,
+      "technician_id": "t1",
+      "status": "booked",
+      "worked": null
+     }
+    },
+    "created_at": "2025-11-03T08:28:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   },
+   "ob5": {
+    "id": "ob5",
+    "subscription_id": "wh1",
+    "event": "visit.scheduled",
+    "payload": {
+     "visit": {
+      "id": "v2",
+      "order_id": "wo2",
+      "start": "2025-11-04T08:00",
+      "minutes": 60,
+      "technician_id": "t3",
+      "status": "booked",
+      "worked": null
+     }
+    },
+    "created_at": "2025-11-03T08:33:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   },
+   "ob6": {
+    "id": "ob6",
+    "subscription_id": "wh1",
+    "event": "visit.completed",
+    "payload": {
+     "visit": {
+      "id": "v2",
+      "order_id": "wo2",
+      "start": "2025-11-04T08:00",
+      "minutes": 60,
+      "technician_id": "t3",
+      "status": "done",
+      "worked": 50
+     }
+    },
+    "created_at": "2025-11-03T08:37:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   },
+   "ob7": {
+    "id": "ob7",
+    "subscription_id": "wh1",
+    "event": "order.assigned",
+    "payload": {
+     "order": {
+      "id": "wo1",
+      "building_id": "b1",
+      "unit_id": "u1",
+      "title": "Leaking tap",
+      "category": "plumbing",
+      "priority": "high",
+      "status": "scheduled",
+      "assignee": "t2",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:11:00Z",
+      "due_at": "2025-11-04T08:11:00Z",
+      "closed_at": null
+     },
+     "previous": "t1"
+    },
+    "created_at": "2025-11-03T08:44:00Z",
+    "status": "pending",
+    "attempts": 0,
+    "next_attempt_at": null,
+    "last_error": ""
+   }
+  }
+ },
+ "undo": [
+  {
+   "label": "add building",
+   "at": "2025-11-03T08:01:00Z",
+   "changes": [
+    {
+     "table": "buildings",
+     "id": "b1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add unit",
+   "at": "2025-11-03T08:02:00Z",
+   "changes": [
+    {
+     "table": "units",
+     "id": "u1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add unit",
+   "at": "2025-11-03T08:03:00Z",
+   "changes": [
+    {
+     "table": "units",
+     "id": "u2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add technician",
+   "at": "2025-11-03T08:05:00Z",
+   "changes": [
+    {
+     "table": "technicians",
+     "id": "t1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add technician",
+   "at": "2025-11-03T08:07:00Z",
+   "changes": [
+    {
+     "table": "technicians",
+     "id": "t2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add technician",
+   "at": "2025-11-03T08:09:00Z",
+   "changes": [
+    {
+     "table": "technicians",
+     "id": "t3",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "subscribe",
+   "at": "2025-11-03T08:10:00Z",
+   "changes": [
+    {
+     "table": "subscriptions",
+     "id": "wh1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "create order",
+   "at": "2025-11-03T08:15:00Z",
+   "changes": [
+    {
+     "table": "orders",
+     "id": "wo1",
+     "before": null
+    },
+    {
+     "table": "log",
+     "id": "lg1",
+     "before": null
+    },
+    {
+     "table": "log",
+     "id": "lg2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "create order",
+   "at": "2025-11-03T08:20:00Z",
+   "changes": [
+    {
+     "table": "orders",
+     "id": "wo2",
+     "before": null
+    },
+    {
+     "table": "log",
+     "id": "lg3",
+     "before": null
+    },
+    {
+     "table": "log",
+     "id": "lg4",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "create order",
+   "at": "2025-11-03T08:24:00Z",
+   "changes": [
+    {
+     "table": "orders",
+     "id": "wo3",
+     "before": null
+    },
+    {
+     "table": "log",
+     "id": "lg5",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "schedule visit",
+   "at": "2025-11-03T08:29:00Z",
+   "changes": [
+    {
+     "table": "visits",
+     "id": "v1",
+     "before": null
+    },
+    {
+     "table": "orders",
+     "id": "wo1",
+     "before": {
+      "id": "wo1",
+      "unit_id": "u1",
+      "building_id": "b1",
+      "title": "Leaking tap",
+      "description": "",
+      "category": "plumbing",
+      "priority": "high",
+      "status": "assigned",
+      "resident_id": null,
+      "assignee": "t1",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:11:00Z",
+      "updated_at": "2025-11-03T08:11:00Z",
+      "due_at": "2025-11-04T08:11:00Z",
+      "closed_at": null,
+      "escalation_level": 0,
+      "warned": false
+     }
+    },
+    {
+     "table": "log",
+     "id": "lg6",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "schedule visit",
+   "at": "2025-11-03T08:34:00Z",
+   "changes": [
+    {
+     "table": "visits",
+     "id": "v2",
+     "before": null
+    },
+    {
+     "table": "orders",
+     "id": "wo2",
+     "before": {
+      "id": "wo2",
+      "unit_id": "u2",
+      "building_id": "b1",
+      "title": "Flickering lights",
+      "description": "",
+      "category": "electrical",
+      "priority": "normal",
+      "status": "assigned",
+      "resident_id": null,
+      "assignee": "t3",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:16:00Z",
+      "updated_at": "2025-11-03T08:16:00Z",
+      "due_at": "2025-11-06T08:16:00Z",
+      "closed_at": null,
+      "escalation_level": 0,
+      "warned": false
+     }
+    },
+    {
+     "table": "log",
+     "id": "lg7",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "complete visit",
+   "at": "2025-11-03T08:38:00Z",
+   "changes": [
+    {
+     "table": "visits",
+     "id": "v2",
+     "before": {
+      "id": "v2",
+      "order_id": "wo2",
+      "start": "2025-11-04T08:00",
+      "minutes": 60,
+      "technician_id": "t3",
+      "status": "booked",
+      "worked": null,
+      "created_at": "2025-11-03T08:30:00Z"
+     }
+    },
+    {
+     "table": "orders",
+     "id": "wo2",
+     "before": {
+      "id": "wo2",
+      "unit_id": "u2",
+      "building_id": "b1",
+      "title": "Flickering lights",
+      "description": "",
+      "category": "electrical",
+      "priority": "normal",
+      "status": "scheduled",
+      "resident_id": null,
+      "assignee": "t3",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:16:00Z",
+      "updated_at": "2025-11-03T08:31:00Z",
+      "due_at": "2025-11-06T08:16:00Z",
+      "closed_at": null,
+      "escalation_level": 0,
+      "warned": false
+     }
+    },
+    {
+     "table": "log",
+     "id": "lg8",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "use part",
+   "at": "2025-11-03T08:41:00Z",
+   "changes": [
+    {
+     "table": "parts",
+     "id": "p1",
+     "before": null
+    },
+    {
+     "table": "log",
+     "id": "lg9",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "assign",
+   "at": "2025-11-03T08:45:00Z",
+   "changes": [
+    {
+     "table": "visits",
+     "id": "v1",
+     "before": {
+      "id": "v1",
+      "order_id": "wo1",
+      "start": "2025-11-04T10:00",
+      "minutes": 60,
+      "technician_id": "t1",
+      "status": "booked",
+      "worked": null,
+      "created_at": "2025-11-03T08:25:00Z"
+     }
+    },
+    {
+     "table": "orders",
+     "id": "wo1",
+     "before": {
+      "id": "wo1",
+      "unit_id": "u1",
+      "building_id": "b1",
+      "title": "Leaking tap",
+      "description": "",
+      "category": "plumbing",
+      "priority": "high",
+      "status": "scheduled",
+      "resident_id": null,
+      "assignee": "t1",
+      "vendor_id": null,
+      "created_at": "2025-11-03T08:11:00Z",
+      "updated_at": "2025-11-03T08:26:00Z",
+      "due_at": "2025-11-04T08:11:00Z",
+      "closed_at": null,
+      "escalation_level": 0,
+      "warned": false
+     }
+    },
+    {
+     "table": "log",
+     "id": "lg10",
+     "before": null
+    }
+   ]
+  }
+ ]
+}

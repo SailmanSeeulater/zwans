@@ -1,0 +1,199 @@
+{
+ "format": "fieldbook",
+ "version": 1,
+ "settings": {},
+ "sites": {
+  "s1": {
+   "id": "s1",
+   "name": "Harbour depot",
+   "address": "1 Quay Road",
+   "region": "north",
+   "tags": "port",
+   "notes": "",
+   "created_at": "2025-10-06T08:06:00Z"
+  },
+  "s2": {
+   "id": "s2",
+   "name": "Old mill",
+   "address": "Mill Lane",
+   "region": "south",
+   "tags": "heritage",
+   "notes": "",
+   "created_at": "2025-10-06T08:08:00Z"
+  },
+  "s4": {
+   "id": "s4",
+   "name": "Hill school",
+   "address": "2 Hill Street",
+   "region": "north",
+   "tags": "school",
+   "notes": "",
+   "created_at": "2025-10-06T08:12:00Z"
+  }
+ },
+ "assets": {
+  "a1": {
+   "id": "a1",
+   "site_id": "s1",
+   "name": "Boiler 1",
+   "kind": "boiler",
+   "serial": "BX-100",
+   "tags": "gas",
+   "created_at": "2025-10-06T08:14:00Z"
+  },
+  "a2": {
+   "id": "a2",
+   "site_id": "s1",
+   "name": "East fire door",
+   "kind": "door",
+   "serial": "",
+   "tags": "",
+   "created_at": "2025-10-06T08:16:00Z"
+  },
+  "a3": {
+   "id": "a3",
+   "site_id": "s4",
+   "name": "Hall fire door",
+   "kind": "door",
+   "serial": "FD-7",
+   "tags": "",
+   "created_at": "2025-10-06T08:18:00Z"
+  }
+ },
+ "templates": {
+  "t1": {
+   "id": "t1",
+   "name": "Boiler room",
+   "questions": [
+    {
+     "key": "valve",
+     "text": "Safety valve works",
+     "kind": "yesno",
+     "choices": []
+    },
+    {
+     "key": "leaks",
+     "text": "No leaks",
+     "kind": "yesno",
+     "choices": []
+    },
+    {
+     "key": "pressure",
+     "text": "Pressure (bar)",
+     "kind": "number",
+     "choices": []
+    },
+    {
+     "key": "signage",
+     "text": "Signs in place",
+     "kind": "yesno",
+     "choices": []
+    }
+   ],
+   "created_at": "2025-10-06T08:02:00Z"
+  },
+  "t2": {
+   "id": "t2",
+   "name": "Fire doors",
+   "questions": [
+    {
+     "key": "closes",
+     "text": "Door closes by itself",
+     "kind": "yesno",
+     "choices": []
+    },
+    {
+     "key": "seal",
+     "text": "Seal intact",
+     "kind": "yesno",
+     "choices": []
+    }
+   ],
+   "created_at": "2025-10-06T08:04:00Z"
+  }
+ },
+ "inspections": {
+  "i1": {
+   "id": "i1",
+   "site_id": "s1",
+   "asset_id": "a1",
+   "template_id": "t1",
+   "scheduled": "2025-10-07",
+   "status": "done",
+   "answers": {
+    "valve": "yes",
+    "leaks": "no",
+    "pressure": 2.4,
+    "signage": "yes"
+   },
+   "completed_on": "2025-10-07",
+   "created_at": "2025-10-06T08:20:00Z",
+   "inspector": "Kim Novak",
+   "findings": [
+    {
+     "id": "f1",
+     "title": "Leak at the return pipe",
+     "severity": "high",
+     "status": "open",
+     "due": "2025-10-20",
+     "closed_on": null,
+     "tags": "plumbing",
+     "notes": "",
+     "created_at": "2025-10-06T08:23:00Z"
+    },
+    {
+     "id": "f2",
+     "title": "Faded exit sign",
+     "severity": "low",
+     "status": "open",
+     "due": null,
+     "closed_on": null,
+     "tags": "",
+     "notes": "",
+     "created_at": "2025-10-06T08:25:00Z"
+    }
+   ]
+  },
+  "i2": {
+   "id": "i2",
+   "site_id": "s4",
+   "asset_id": "a3",
+   "template_id": "t2",
+   "scheduled": "2025-10-09",
+   "status": "done",
+   "answers": {
+    "closes": "no",
+    "seal": "yes"
+   },
+   "completed_on": "2025-10-09",
+   "created_at": "2025-10-06T08:28:00Z",
+   "inspector": "Ola Berg",
+   "findings": [
+    {
+     "id": "f3",
+     "title": "Door doesn't close",
+     "severity": "critical",
+     "status": "closed",
+     "due": null,
+     "closed_on": "2025-10-10",
+     "tags": "",
+     "notes": "",
+     "created_at": "2025-10-06T08:31:00Z"
+    }
+   ]
+  },
+  "i3": {
+   "id": "i3",
+   "site_id": "s2",
+   "asset_id": null,
+   "template_id": "t1",
+   "scheduled": "2025-11-03",
+   "status": "planned",
+   "answers": {},
+   "completed_on": null,
+   "created_at": "2025-10-06T08:35:00Z",
+   "inspector": "Kim Novak",
+   "findings": []
+  }
+ }
+}

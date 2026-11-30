@@ -1,0 +1,26 @@
+{
+ "format": "fixit",
+ "version": 1,
+ "buildings": [
+  {"id": "b1", "name": "Elm Court", "address": "1 Elm Street", "manager": "mia@elm.example", "created_at": "2025-06-01T08:00:00Z"}
+ ],
+ "units": [
+  {"id": "u1", "building_id": "b1", "label": "2A", "floor": 2},
+  {"id": "u2", "building_id": "b1", "label": "3B", "floor": 3}
+ ],
+ "residents": [
+  {"id": "r1", "unit_id": "u1", "name": "Rosa Diaz", "email": "rosa@mail.example", "phone": "", "created_at": "2025-06-01T08:05:00Z"}
+ ],
+ "technicians": [
+  {"id": "t1", "name": "Tom Baker", "email": "tom@fixit.example", "phone": "", "skills": "plumbing", "created_at": "2025-06-01T08:10:00Z"},
+  {"id": "t2", "name": "Ann Lee", "email": "ann@fixit.example", "phone": "", "skills": "electrical, hvac", "created_at": "2025-06-01T08:11:00Z"}
+ ],
+ "vendors": [],
+ "orders": [
+  {"id": "wo1", "unit_id": "u1", "building_id": "b1", "title": "Leaking tap", "category": "plumbing", "priority": "high", "status": "scheduled", "resident_id": "r1", "tech": "t1", "created_at": "2025-06-02T09:00:00Z", "due_at": "2025-06-03T09:00:00Z"},
+  {"id": "wo2", "unit_id": "u2", "building_id": "b1", "title": "Flickering lights", "category": "electrical", "priority": "normal", "status": "new", "tech": null, "created_at": "2025-06-02T09:05:00Z", "due_at": "2025-06-05T09:05:00Z"}
+ ],
+ "visits": [
+  {"id": "v1", "order_id": "wo1", "start": "2025-06-03T10:00", "minutes": 60, "tech": "t1", "status": "booked", "created_at": "2025-06-02T09:30:00Z"}
+ ]
+}

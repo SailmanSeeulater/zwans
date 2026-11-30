@@ -1,0 +1,65 @@
+# mailroom, a newsletter platform for small teams (~4,570 lines of package code in 50
+# modules plus 9 __init__ files, and ~1,060 lines of visible tests): accounts on plans
+# (free/starter/pro with subscriber, monthly message and API-per-minute limits that are
+# shown but never enforced), mailing lists with double opt-in, subscribers, segments,
+# templates, campaigns (draft, scheduled, sent), a sender that queues into an outbox, test
+# sends and resends, autoresponders, bounces and unsubscribes, a public signup form, a
+# JSON API object with keys, CSV import (which writes rows itself) and export, a JSON
+# export, reports that read the raw tables, a job runner, an undo log saved in the data
+# file (outbox and notices left out of it), backups, a versioned data file (v1 and v2), an
+# argparse CLI and a MAILROOM_NOW fixed clock. The feature: plan limits enforced on every
+# path, specified in the README's "Plan limits" section (the prompt points there).
+#
+# Right answer (solution/, 21 changed files + services/quotas.py): per-account limit
+# overrides (set_limit, None = plan default) and room.limits; subscribers counted as
+# pending+active over all the account's lists and refused whole on subscribe,
+# subscribe_many, the form (FormResult quota_exceeded, no confirmation queued), CSV import
+# (rows counted up front, nothing imported), list copy and resubscribe, but never on
+# confirm; messages counted per UTC month in a new `usage` table on every queue path
+# (campaign send, resend, test send, autoresponders; confirmations never), refused whole
+# before anything is queued; the job runner holding a campaign that doesn't fit (stays
+# scheduled, a quota.exceeded notice each try, campaigns_held) and sending autoresponders
+# while they fit, per account (autoresponders_waiting); quota.warning notices only on
+# crossing 80% upwards; QuotaExceeded with its message; API 403 bodies, a per-key
+# calendar-minute rate limit with 429 and Retry-After, GET /usage; room.usage, `mailroom
+# usage`, `account limit`, the account report's usage entry; usage left out of undo but
+# saved, backed up and restored; data file v3 with the counts rebuilt from the outbox of
+# v1/v2 files and backups.
+#
+# Why it's hard: the limits already exist and are displayed, so it looks like one check in
+# Mailroom.subscribe and one in Mailroom.send. But subscribers arrive through the form and
+# the importer (both write rows themselves), list copies and resubscribes; messages are
+# queued by test sends, resends, the job runner and autoresponders; the counts must survive
+# undo (the undo log restores every table it records), backups and old files that have no
+# counts at all. Easy misses: the form, the importer, copy, resubscribe, confirm wrongly
+# refused, test sends, confirmations counted, the runner calling the sender directly, the
+# per-account autoresponder pass, undo refunding messages, backups dropping the new table,
+# old files starting at zero, warning on every operation over 80%, rate counts per account.
+#
+# Hidden tests (204, ~1 s): copies of the 78 visible tests (2 updated: file version 3),
+# plus limits and overrides 11, subscribers 25, messages 18, job runner 11, warnings 20,
+# API (403, 429, Retry-After, /usage) 16, storage, undo, backups and upgrades 15, CLI 4,
+# and 6 seeded random histories (160 steps each: subscribe, form, import, unsubscribe,
+# resubscribe, confirm, campaign and test sends, clock moves into new months, limit
+# changes, undo, save-and-reopen, over two accounts) checked after every step against
+# tests/quota_model.py (subscriber counts, message counts, refusals, warnings).
+#
+# Decoys (each is the solution with one place missed; failing hidden tests in brackets):
+# form-skips-quota [12], import-skips-quota [9], copy-skips-quota [1],
+# resubscribe-not-counted [7], confirming-counts [6], test-sends-not-counted [23],
+# confirmations-counted [45], check-only-in-room-send [5], autoresponders-unchecked [3],
+# undo-refunds [7], backup-drops-usage [4], old-files-start-at-zero [9],
+# warning-every-time [10], rate-limit-per-account [1].
+prompt = """\
+mailroom shows each account's plan limits but never enforces them: a free account can \
+add as many subscribers and send as many emails as it likes, and the API has no rate \
+limit. We wrote down exactly how the limits should work in the README, under "Plan \
+limits". Please build it. It has to hold on every path where subscribers arrive or \
+messages are queued, including the signup form, imports, the job runner and the API. \
+Existing data files, backups and undo history must keep working, and the existing tests \
+should keep passing.\
+"""
+check = "python -m pytest -q -p no:cacheprovider"
+category = "feature"
+timeout = 2400
+max_cost = 4.00

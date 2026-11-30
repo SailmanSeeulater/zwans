@@ -1,0 +1,27 @@
+{
+ "format": "hirelane",
+ "version": 2,
+ "tables": {
+  "jobs": {
+   "j1": {"id": "j1", "title": "Site Reliability Engineer", "department": "Ops", "location": "Remote", "openings": 1, "hiring_manager": "pat", "status": "open", "opened_at": "2025-09-01T09:00:00Z", "closed_at": null}
+  },
+  "candidates": {
+   "c1": {"id": "c1", "name": "Radia Perlman", "emails": ["radia@example.com"], "phone": "+1 555 0142", "birth_date": "1985-01-01", "address": "1 Spanning Tree Way", "salary_expectation": 98000, "source": "linkedin", "tags": ["networks"], "status": "active", "created_at": "2025-09-02T10:00:00Z"},
+   "c2": {"id": "c2", "name": "Frances Allen", "emails": ["frances@example.com"], "phone": "", "birth_date": null, "address": "", "salary_expectation": null, "source": "", "tags": [], "status": "active", "created_at": "2025-09-03T10:00:00Z"}
+  },
+  "applications": {
+   "a1": {"id": "a1", "candidate_id": "c1", "job_id": "j1", "stage": "screen", "history": [{"stage": "applied", "at": "2025-09-02T10:05:00Z"}, {"stage": "screen", "at": "2025-09-04T11:00:00Z"}], "applied_at": "2025-09-02T10:05:00Z", "reject_reason": ""}
+  },
+  "interviews": {},
+  "scorecards": {},
+  "offers": {},
+  "notes": {
+   "n1": {"id": "n1", "candidate_id": "c1", "text": "Invented STP", "at": "2025-09-02T10:10:00Z", "edited_at": null}
+  },
+  "referrals": {},
+  "outbox": {}
+ },
+ "undo": [
+  {"label": "move", "at": "2025-09-04T11:00:01Z", "changes": [{"table": "applications", "id": "a1", "before": {"id": "a1", "candidate_id": "c1", "job_id": "j1", "stage": "applied", "history": [{"stage": "applied", "at": "2025-09-02T10:05:00Z"}], "applied_at": "2025-09-02T10:05:00Z", "reject_reason": ""}}]}
+ ]
+}

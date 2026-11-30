@@ -1,0 +1,69 @@
+# taskforge, a small issue tracker (~4,350 lines of package code in 52 modules plus 9
+# __init__ files, and ~890 lines of visible tests): projects with keys, issues numbered per
+# project with a workflow, comments, labels, milestones, saved filters, a query language
+# (project:, status:, label:, is:open, negation), a search index with facets and a label
+# index (in memory, rebuilt on open, kept current from an event bus), webhooks through an
+# outbox, mail notifications from templates, CSV import (with column aliases) and export,
+# JSON export, release notes, reports (summary over the raw tables, velocity, burndown,
+# workload, aging), jobs (dispatcher, digest, stale issues, checks), an undo log of
+# before-images saved in the data file, a versioned JSON data file with migrations (v1 ->
+# v2), backups whose restore copies only the tables it knows (backup.REQUIRED), settings
+# from taskforge.toml and the environment, and an argparse CLI. The change: "project" is
+# renamed "workspace" everywhere a user or integrator sees it, with everything old still
+# working, specified in the README's "Projects are now workspaces (3.0)" section.
+#
+# Right answer (solution/, 41 files changed incl. the new compat.py): Workspace model
+# (Project an alias), issue/milestone/subscription .workspace with a .project property;
+# Tracker workspace methods plus the old ones as wrappers giving one DeprecationWarning
+# naming the new name, and project= accepted beside workspace= on add_issue, list_issues,
+# add_milestone, milestones, subscribe, the reports, csv_text, import_csv
+# (default_project=), stale_issues (both -> TypeError); export_project kept; every JSON
+# key, payload, webhook event (workspace.*), CSV column, error message, mail template,
+# report text, card, undo label and CLI line says workspace; data file v3 with a v2 -> v3
+# migration converting the table, the rows' fields, saved filter queries, subscription
+# events, AND the undo history (changes, before-images and labels) while leaving queued
+# outbox messages and mails as they were; backup.REQUIRED and the backup listing renamed
+# (old backups restore and list as workspaces); the query language and saved filters
+# rewrite project: to workspace: (any case, negated); subscribing with old event names
+# stores the new ones once, in order; the search index facet and its subscription to
+# workspace.updated; importer aliases (project, proj, project key -> workspace); CLI
+# `workspace` command and --workspace on every command, with `project`/--project still
+# accepted and printing one stderr note each; settings default_workspace /
+# TASKFORGE_WORKSPACE with the old ones still read, in the README's precedence order.
+#
+# Why it's hard: nothing is clever, but the word is spread over ~40 files and a
+# search-and-replace breaks every old caller, old file, old filter and old webhook, while
+# a careful rename of the obvious places misses the ones hidden in data: the undo history
+# inside old files (before-images and labels), saved filter text (both when saving and in
+# old files), subscription events in old files, the backup table manifest and listing, the
+# search index's event subscription, the importer's alias table, the digest's plural, the
+# old environment variable, and the queued outbox that must NOT be rewritten. Easy to get
+# right: the model, the methods, the CLI command.
+#
+# Hidden tests (149 new + the 67 visible, updated for 3.0): Python API and deprecation
+# warnings 28, CLI (new and old spellings, notes on stderr, JSON output, settings) 38,
+# query language and saved filters 20, data file upgrade/undo/backups 13, texts (errors,
+# mails, digest, reports, release notes, undo labels, cards) 29, webhooks 13, and 8 seeded
+# random histories (workspaces via old and new methods, issues, labels, filters saved with
+# project: in any case, finds, undo, save-and-reopen, downgrade to a 2.x file and reopen)
+# checked after every step against tests/ws_model.py.
+#
+# Decoys (each is the solution with one place missed; failing hidden tests in brackets):
+# old-undo-rows-keep-project [3], old-undo-labels-kept [8], saved-filters-kept-as-typed
+# [15], old-filters-not-upgraded [8], search-index-misses-renames [3],
+# backup-checks-projects-table [3], old-backups-listed-as-projects [1],
+# old-event-names-stored-as-given [10], old-subscriptions-not-upgraded [4],
+# queued-messages-rewritten [1], importer-forgets-old-aliases [2], digest-counts-projects
+# [4], old-environment-variable-ignored [3], old-methods-do-not-warn [7].
+prompt = """\
+We're renaming "projects" to "workspaces" in taskforge for 3.0. The rules are written \
+down in the README, under "Projects are now workspaces (3.0)". Can you make the change? \
+Everything people and integrations see has to say workspace: the Python API, the CLI, \
+queries and saved filters, webhooks, mails, reports, imports and exports. At the same \
+time nothing old may break: old code, old scripts and commands, old webhooks, and old \
+data files and backups must keep working.\
+"""
+check = "python -m pytest -q -p no:cacheprovider"
+category = "feature"
+timeout = 2400
+max_cost = 4.00

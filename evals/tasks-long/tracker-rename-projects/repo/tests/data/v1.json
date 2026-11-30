@@ -1,0 +1,20 @@
+{
+ "version": 1,
+ "projects": [
+  {"key": "WEB", "name": "Website", "lead": "sam", "counter": 3, "created": "2025-10-01T09:00:00Z"},
+  {"key": "MOB", "name": "Mobile app", "lead": "", "counter": 1, "created": "2025-10-03T09:00:00Z"}
+ ],
+ "issues": [
+  {"key": "WEB-1", "project_key": "WEB", "title": "Broken footer links", "status": "resolved",
+   "priority": "low", "labels": "ui", "assignee": "kim", "created": "2025-10-02T10:00:00Z"},
+  {"key": "WEB-3", "project_key": "WEB", "title": "Checkout is slow", "status": "in progress",
+   "priority": "high", "labels": "perf, checkout", "assignee": "sam", "reporter": "lee",
+   "created": "2025-10-05T10:00:00Z"},
+  {"key": "MOB-1", "project_key": "MOB", "title": "Push notifications", "status": "open",
+   "priority": "medium", "labels": "", "assignee": "", "created": "2025-10-06T10:00:00Z"}
+ ],
+ "comments": [
+  {"id": 1, "issue": "WEB-3", "author": "lee", "text": "Mostly the tax lookup", "created": "2025-10-06T11:00:00Z"},
+  {"id": 2, "issue": "WEB-3", "author": "sam", "text": "Caching it", "created": "2025-10-07T11:00:00Z"}
+ ]
+}

@@ -1,0 +1,64 @@
+"""The `hirelane` command.
+
+Every command opens the data file, does its work, and saves the file if it changed
+anything. Errors print as "error: ..." on stderr with exit code 1.
+"""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from hirelane import __version__
+from hirelane.cli import (
+    application_cmds,
+    candidate_cmds,
+    data_cmds,
+    interview_cmds,
+    job_cmds,
+    offer_cmds,
+    report_cmds,
+)
+from hirelane.clock import clock_from_env
+from hirelane.errors import HirelaneError
+from hirelane.hirelane import Hirelane
+
+MODULES = (
+    job_cmds,
+    candidate_cmds,
+    application_cmds,
+    interview_cmds,
+    offer_cmds,
+    data_cmds,
+    report_cmds,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="hirelane", description="A small applicant tracker.")
+    parser.add_argument(
+        "--db", type=Path, help="the data file (default: $HIRELANE_DB or ./hirelane.json)"
+    )
+    parser.add_argument("--json", action="store_true", help="print JSON where it applies")
+    parser.add_argument("--version", action="version", version=f"hirelane {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    for module in MODULES:
+        module.register(commands)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    path = args.db or Path(os.environ.get("HIRELANE_DB", "hirelane.json"))
+    try:
+        hl = Hirelane.open(path, clock=clock_from_env())
+        changed = args.handler(hl, args)
+        if changed:
+            hl.save()
+    except HirelaneError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0

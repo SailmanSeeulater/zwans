@@ -1,0 +1,1197 @@
+{
+ "format": "taskforge",
+ "version": 2,
+ "tables": {
+  "projects": {
+   "WEB": {
+    "name": "Web shop",
+    "description": "",
+    "lead": "sam",
+    "archived": false,
+    "next_number": 3,
+    "created_at": "2026-02-02T10:00:00Z",
+    "updated_at": "2026-02-04T23:00:00Z",
+    "id": "WEB"
+   },
+   "API": {
+    "name": "Public API",
+    "description": "",
+    "lead": "kim",
+    "archived": false,
+    "next_number": 3,
+    "created_at": "2026-02-02T13:00:00Z",
+    "updated_at": "2026-02-02T13:00:00Z",
+    "id": "API"
+   },
+   "OPS": {
+    "name": "Operations",
+    "description": "",
+    "lead": "",
+    "archived": true,
+    "next_number": 2,
+    "created_at": "2026-02-02T16:00:00Z",
+    "updated_at": "2026-02-04T13:00:00Z",
+    "id": "OPS"
+   }
+  },
+  "issues": {
+   "WEB-1": {
+    "id": "WEB-1",
+    "project": "WEB",
+    "title": "Login times out",
+    "type": "bug",
+    "status": "in_progress",
+    "priority": "high",
+    "description": "",
+    "assignee": "sam",
+    "reporter": "kim",
+    "labels": [
+     "auth"
+    ],
+    "estimate": 3,
+    "milestone_id": "m1",
+    "watchers": [
+     "kim",
+     "lee",
+     "sam"
+    ],
+    "created_at": "2026-02-03T00:00:00Z",
+    "updated_at": "2026-02-03T19:00:00Z",
+    "resolved_at": null
+   },
+   "WEB-2": {
+    "id": "WEB-2",
+    "project": "WEB",
+    "title": "Dark mode",
+    "type": "story",
+    "status": "done",
+    "priority": "medium",
+    "description": "",
+    "assignee": "kim",
+    "reporter": "",
+    "labels": [],
+    "estimate": 5,
+    "milestone_id": "m1",
+    "watchers": [
+     "kim"
+    ],
+    "created_at": "2026-02-03T06:00:00Z",
+    "updated_at": "2026-02-04T09:00:00Z",
+    "resolved_at": "2026-02-04T09:00:00Z"
+   },
+   "API-1": {
+    "id": "API-1",
+    "project": "API",
+    "title": "Rate limits",
+    "type": "task",
+    "status": "todo",
+    "priority": "urgent",
+    "description": "",
+    "assignee": "sam",
+    "reporter": "",
+    "labels": [
+     "auth"
+    ],
+    "estimate": null,
+    "milestone_id": null,
+    "watchers": [
+     "sam"
+    ],
+    "created_at": "2026-02-03T11:00:00Z",
+    "updated_at": "2026-02-03T11:00:00Z",
+    "resolved_at": null
+   },
+   "OPS-1": {
+    "id": "OPS-1",
+    "project": "OPS",
+    "title": "Rotate certificates",
+    "type": "task",
+    "status": "todo",
+    "priority": "medium",
+    "description": "",
+    "assignee": "lee",
+    "reporter": "",
+    "labels": [],
+    "estimate": null,
+    "milestone_id": null,
+    "watchers": [
+     "lee"
+    ],
+    "created_at": "2026-02-03T15:00:00Z",
+    "updated_at": "2026-02-03T15:00:00Z",
+    "resolved_at": null
+   },
+   "API-2": {
+    "id": "API-2",
+    "project": "API",
+    "title": "Pagination",
+    "type": "story",
+    "status": "todo",
+    "priority": "medium",
+    "description": "",
+    "assignee": "",
+    "reporter": "",
+    "labels": [],
+    "estimate": 2,
+    "milestone_id": null,
+    "watchers": [],
+    "created_at": "2026-02-04T20:00:00Z",
+    "updated_at": "2026-02-04T20:00:00Z",
+    "resolved_at": null
+   }
+  },
+  "comments": {
+   "cm1": {
+    "id": "cm1",
+    "issue_id": "WEB-1",
+    "body": "Only on Safari",
+    "author": "lee",
+    "created_at": "2026-02-04T00:00:00Z"
+   }
+  },
+  "milestones": {
+   "m1": {
+    "id": "m1",
+    "project": "WEB",
+    "name": "1.0",
+    "due": "2026-03-15",
+    "closed": false,
+    "created_at": "2026-02-02T21:00:00Z",
+    "closed_at": null
+   }
+  },
+  "filters": {
+   "f1": {
+    "id": "f1",
+    "name": "web-open",
+    "query": "project:WEB is:open",
+    "owner": "sam",
+    "created_at": "2026-02-04T16:00:00Z"
+   },
+   "f2": {
+    "id": "f2",
+    "name": "auth-not-api",
+    "query": "label:auth -Project:API",
+    "owner": "kim",
+    "created_at": "2026-02-04T18:00:00Z"
+   }
+  },
+  "subscriptions": {
+   "wh1": {
+    "id": "wh1",
+    "url": "https://hooks.example/all",
+    "events": [
+     "*"
+    ],
+    "project": null,
+    "secret": "s3cret",
+    "active": true,
+    "created_at": "2026-02-02T08:00:00Z"
+   },
+   "wh2": {
+    "id": "wh2",
+    "url": "https://hooks.example/web",
+    "events": [
+     "project.updated",
+     "issue.created",
+     "project.archived"
+    ],
+    "project": "WEB",
+    "secret": "w3b",
+    "active": true,
+    "created_at": "2026-02-02T19:00:00Z"
+   }
+  },
+  "outbox": {
+   "ob1": {
+    "id": "ob1",
+    "subscription_id": "wh1",
+    "event": "project.created",
+    "payload": {
+     "project": {
+      "key": "WEB",
+      "name": "Website",
+      "description": "",
+      "lead": "sam",
+      "archived": false,
+      "created_at": "2026-02-02T10:00:00Z",
+      "updated_at": "2026-02-02T10:00:00Z"
+     }
+    },
+    "created_at": "2026-02-02T11:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-02T11:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob2": {
+    "id": "ob2",
+    "subscription_id": "wh1",
+    "event": "project.created",
+    "payload": {
+     "project": {
+      "key": "API",
+      "name": "Public API",
+      "description": "",
+      "lead": "kim",
+      "archived": false,
+      "created_at": "2026-02-02T13:00:00Z",
+      "updated_at": "2026-02-02T13:00:00Z"
+     }
+    },
+    "created_at": "2026-02-02T14:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-02T14:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob3": {
+    "id": "ob3",
+    "subscription_id": "wh1",
+    "event": "project.created",
+    "payload": {
+     "project": {
+      "key": "OPS",
+      "name": "Operations",
+      "description": "",
+      "lead": "",
+      "archived": false,
+      "created_at": "2026-02-02T16:00:00Z",
+      "updated_at": "2026-02-02T16:00:00Z"
+     }
+    },
+    "created_at": "2026-02-02T17:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-02T17:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob4": {
+    "id": "ob4",
+    "subscription_id": "wh1",
+    "event": "milestone.created",
+    "payload": {
+     "milestone": {
+      "id": "m1",
+      "project": "WEB",
+      "name": "1.0",
+      "due": "2026-03-15",
+      "closed": false,
+      "created_at": "2026-02-02T21:00:00Z",
+      "closed_at": null
+     }
+    },
+    "created_at": "2026-02-02T22:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-02T22:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob5": {
+    "id": "ob5",
+    "subscription_id": "wh1",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "WEB-1",
+      "project": "WEB",
+      "title": "Login times out",
+      "type": "bug",
+      "status": "todo",
+      "priority": "high",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "kim",
+      "labels": [
+       "auth"
+      ],
+      "estimate": 3,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T00:00:00Z",
+      "updated_at": "2026-02-03T00:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-03T03:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T03:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob6": {
+    "id": "ob6",
+    "subscription_id": "wh2",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "WEB-1",
+      "project": "WEB",
+      "title": "Login times out",
+      "type": "bug",
+      "status": "todo",
+      "priority": "high",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "kim",
+      "labels": [
+       "auth"
+      ],
+      "estimate": 3,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T00:00:00Z",
+      "updated_at": "2026-02-03T00:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-03T04:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T04:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob7": {
+    "id": "ob7",
+    "subscription_id": "wh1",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "WEB-2",
+      "project": "WEB",
+      "title": "Dark mode",
+      "type": "story",
+      "status": "todo",
+      "priority": "medium",
+      "description": "",
+      "assignee": "kim",
+      "reporter": "",
+      "labels": [],
+      "estimate": 5,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T06:00:00Z",
+      "updated_at": "2026-02-03T06:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-03T08:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T08:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob8": {
+    "id": "ob8",
+    "subscription_id": "wh2",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "WEB-2",
+      "project": "WEB",
+      "title": "Dark mode",
+      "type": "story",
+      "status": "todo",
+      "priority": "medium",
+      "description": "",
+      "assignee": "kim",
+      "reporter": "",
+      "labels": [],
+      "estimate": 5,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T06:00:00Z",
+      "updated_at": "2026-02-03T06:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-03T09:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T09:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob9": {
+    "id": "ob9",
+    "subscription_id": "wh1",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "API-1",
+      "project": "API",
+      "title": "Rate limits",
+      "type": "task",
+      "status": "todo",
+      "priority": "urgent",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "",
+      "labels": [
+       "auth"
+      ],
+      "estimate": null,
+      "milestone_id": null,
+      "created_at": "2026-02-03T11:00:00Z",
+      "updated_at": "2026-02-03T11:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-03T13:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T13:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob10": {
+    "id": "ob10",
+    "subscription_id": "wh1",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "OPS-1",
+      "project": "OPS",
+      "title": "Rotate certificates",
+      "type": "task",
+      "status": "todo",
+      "priority": "medium",
+      "description": "",
+      "assignee": "lee",
+      "reporter": "",
+      "labels": [],
+      "estimate": null,
+      "milestone_id": null,
+      "created_at": "2026-02-03T15:00:00Z",
+      "updated_at": "2026-02-03T15:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-03T17:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T17:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob11": {
+    "id": "ob11",
+    "subscription_id": "wh1",
+    "event": "issue.transitioned",
+    "payload": {
+     "issue": {
+      "id": "WEB-1",
+      "project": "WEB",
+      "title": "Login times out",
+      "type": "bug",
+      "status": "in_progress",
+      "priority": "high",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "kim",
+      "labels": [
+       "auth"
+      ],
+      "estimate": 3,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T00:00:00Z",
+      "updated_at": "2026-02-03T19:00:00Z",
+      "resolved_at": null
+     },
+     "from": "todo",
+     "to": "in_progress"
+    },
+    "created_at": "2026-02-03T22:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-03T22:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob12": {
+    "id": "ob12",
+    "subscription_id": "wh1",
+    "event": "comment.added",
+    "payload": {
+     "comment": {
+      "id": "cm1",
+      "issue_id": "WEB-1",
+      "body": "Only on Safari",
+      "author": "lee",
+      "created_at": "2026-02-04T00:00:00Z"
+     },
+     "issue": {
+      "id": "WEB-1",
+      "project": "WEB",
+      "title": "Login times out",
+      "type": "bug",
+      "status": "in_progress",
+      "priority": "high",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "kim",
+      "labels": [
+       "auth"
+      ],
+      "estimate": 3,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T00:00:00Z",
+      "updated_at": "2026-02-03T19:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-04T03:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-04T03:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob13": {
+    "id": "ob13",
+    "subscription_id": "wh1",
+    "event": "issue.transitioned",
+    "payload": {
+     "issue": {
+      "id": "WEB-2",
+      "project": "WEB",
+      "title": "Dark mode",
+      "type": "story",
+      "status": "in_progress",
+      "priority": "medium",
+      "description": "",
+      "assignee": "kim",
+      "reporter": "",
+      "labels": [],
+      "estimate": 5,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T06:00:00Z",
+      "updated_at": "2026-02-04T05:00:00Z",
+      "resolved_at": null
+     },
+     "from": "todo",
+     "to": "in_progress"
+    },
+    "created_at": "2026-02-04T07:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-04T07:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob14": {
+    "id": "ob14",
+    "subscription_id": "wh1",
+    "event": "issue.transitioned",
+    "payload": {
+     "issue": {
+      "id": "WEB-2",
+      "project": "WEB",
+      "title": "Dark mode",
+      "type": "story",
+      "status": "done",
+      "priority": "medium",
+      "description": "",
+      "assignee": "kim",
+      "reporter": "",
+      "labels": [],
+      "estimate": 5,
+      "milestone_id": "m1",
+      "created_at": "2026-02-03T06:00:00Z",
+      "updated_at": "2026-02-04T09:00:00Z",
+      "resolved_at": "2026-02-04T09:00:00Z"
+     },
+     "from": "in_progress",
+     "to": "done"
+    },
+    "created_at": "2026-02-04T11:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-04T11:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob15": {
+    "id": "ob15",
+    "subscription_id": "wh1",
+    "event": "project.archived",
+    "payload": {
+     "project": {
+      "key": "OPS",
+      "name": "Operations",
+      "description": "",
+      "lead": "",
+      "archived": true,
+      "created_at": "2026-02-02T16:00:00Z",
+      "updated_at": "2026-02-04T13:00:00Z"
+     }
+    },
+    "created_at": "2026-02-04T14:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-04T14:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob16": {
+    "id": "ob16",
+    "subscription_id": "wh1",
+    "event": "issue.created",
+    "payload": {
+     "issue": {
+      "id": "API-2",
+      "project": "API",
+      "title": "Pagination",
+      "type": "story",
+      "status": "todo",
+      "priority": "medium",
+      "description": "",
+      "assignee": "",
+      "reporter": "",
+      "labels": [],
+      "estimate": 2,
+      "milestone_id": null,
+      "created_at": "2026-02-04T20:00:00Z",
+      "updated_at": "2026-02-04T20:00:00Z",
+      "resolved_at": null
+     }
+    },
+    "created_at": "2026-02-04T21:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-04T21:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob17": {
+    "id": "ob17",
+    "subscription_id": "wh1",
+    "event": "project.updated",
+    "payload": {
+     "project": {
+      "key": "WEB",
+      "name": "Web shop",
+      "description": "",
+      "lead": "sam",
+      "archived": false,
+      "created_at": "2026-02-02T10:00:00Z",
+      "updated_at": "2026-02-04T23:00:00Z"
+     },
+     "changed": [
+      "name"
+     ]
+    },
+    "created_at": "2026-02-05T00:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-05T00:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   },
+   "ob18": {
+    "id": "ob18",
+    "subscription_id": "wh2",
+    "event": "project.updated",
+    "payload": {
+     "project": {
+      "key": "WEB",
+      "name": "Web shop",
+      "description": "",
+      "lead": "sam",
+      "archived": false,
+      "created_at": "2026-02-02T10:00:00Z",
+      "updated_at": "2026-02-04T23:00:00Z"
+     },
+     "changed": [
+      "name"
+     ]
+    },
+    "created_at": "2026-02-05T01:00:00Z",
+    "attempts": 0,
+    "next_attempt_at": "2026-02-05T01:00:00Z",
+    "delivered_at": null,
+    "failed": false,
+    "last_error": ""
+   }
+  },
+  "mail": {
+   "ml1": {
+    "id": "ml1",
+    "to": "kim",
+    "subject": "[WEB] WEB-1 created: Login times out",
+    "body": "A new bug was filed in project Website.\n\nWEB-1: Login times out\nPriority: high\nAssignee: sam\nReporter: kim\n\nhttps://tracker.example/issues/WEB-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T01:00:00Z",
+    "sent_at": null
+   },
+   "ml2": {
+    "id": "ml2",
+    "to": "sam",
+    "subject": "[WEB] WEB-1 created: Login times out",
+    "body": "A new bug was filed in project Website.\n\nWEB-1: Login times out\nPriority: high\nAssignee: sam\nReporter: kim\n\nhttps://tracker.example/issues/WEB-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T02:00:00Z",
+    "sent_at": null
+   },
+   "ml3": {
+    "id": "ml3",
+    "to": "kim",
+    "subject": "[WEB] WEB-2 created: Dark mode",
+    "body": "A new story was filed in project Website.\n\nWEB-2: Dark mode\nPriority: medium\nAssignee: kim\nReporter: nobody\n\nhttps://tracker.example/issues/WEB-2\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T07:00:00Z",
+    "sent_at": null
+   },
+   "ml4": {
+    "id": "ml4",
+    "to": "sam",
+    "subject": "[API] API-1 created: Rate limits",
+    "body": "A new task was filed in project Public API.\n\nAPI-1: Rate limits\nPriority: urgent\nAssignee: sam\nReporter: nobody\n\nhttps://tracker.example/issues/API-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T12:00:00Z",
+    "sent_at": null
+   },
+   "ml5": {
+    "id": "ml5",
+    "to": "lee",
+    "subject": "[OPS] OPS-1 created: Rotate certificates",
+    "body": "A new task was filed in project Operations.\n\nOPS-1: Rotate certificates\nPriority: medium\nAssignee: lee\nReporter: nobody\n\nhttps://tracker.example/issues/OPS-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T16:00:00Z",
+    "sent_at": null
+   },
+   "ml6": {
+    "id": "ml6",
+    "to": "kim",
+    "subject": "[WEB] WEB-1: todo -> in_progress",
+    "body": "WEB-1 (Login times out) moved from todo to in_progress.\nProject: Website\n\nhttps://tracker.example/issues/WEB-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T20:00:00Z",
+    "sent_at": null
+   },
+   "ml7": {
+    "id": "ml7",
+    "to": "sam",
+    "subject": "[WEB] WEB-1: todo -> in_progress",
+    "body": "WEB-1 (Login times out) moved from todo to in_progress.\nProject: Website\n\nhttps://tracker.example/issues/WEB-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-03T21:00:00Z",
+    "sent_at": null
+   },
+   "ml8": {
+    "id": "ml8",
+    "to": "kim",
+    "subject": "[WEB] New comment on WEB-1",
+    "body": "lee wrote on WEB-1 (Login times out):\n\nOnly on Safari\n\nProject: Website\nhttps://tracker.example/issues/WEB-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-04T01:00:00Z",
+    "sent_at": null
+   },
+   "ml9": {
+    "id": "ml9",
+    "to": "sam",
+    "subject": "[WEB] New comment on WEB-1",
+    "body": "lee wrote on WEB-1 (Login times out):\n\nOnly on Safari\n\nProject: Website\nhttps://tracker.example/issues/WEB-1\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-04T02:00:00Z",
+    "sent_at": null
+   },
+   "ml10": {
+    "id": "ml10",
+    "to": "kim",
+    "subject": "[WEB] WEB-2: todo -> in_progress",
+    "body": "WEB-2 (Dark mode) moved from todo to in_progress.\nProject: Website\n\nhttps://tracker.example/issues/WEB-2\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-04T06:00:00Z",
+    "sent_at": null
+   },
+   "ml11": {
+    "id": "ml11",
+    "to": "kim",
+    "subject": "[WEB] WEB-2: in_progress -> done",
+    "body": "WEB-2 (Dark mode) moved from in_progress to done.\nProject: Website\n\nhttps://tracker.example/issues/WEB-2\n\n-- \ntaskforge: you get this because you watch the issue or lead the project.\n",
+    "created_at": "2026-02-04T10:00:00Z",
+    "sent_at": null
+   }
+  }
+ },
+ "undo": [
+  {
+   "label": "subscribe",
+   "at": "2026-02-02T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscriptions",
+     "id": "wh1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add project",
+   "at": "2026-02-02T12:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "WEB",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add project",
+   "at": "2026-02-02T15:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "API",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add project",
+   "at": "2026-02-02T18:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "OPS",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "subscribe",
+   "at": "2026-02-02T20:00:00Z",
+   "changes": [
+    {
+     "table": "subscriptions",
+     "id": "wh2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add milestone",
+   "at": "2026-02-02T23:00:00Z",
+   "changes": [
+    {
+     "table": "milestones",
+     "id": "m1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add issue",
+   "at": "2026-02-03T05:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "WEB",
+     "before": {
+      "name": "Website",
+      "description": "",
+      "lead": "sam",
+      "archived": false,
+      "next_number": 1,
+      "created_at": "2026-02-02T10:00:00Z",
+      "updated_at": "2026-02-02T10:00:00Z",
+      "id": "WEB"
+     }
+    },
+    {
+     "table": "issues",
+     "id": "WEB-1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add issue",
+   "at": "2026-02-03T10:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "WEB",
+     "before": {
+      "name": "Website",
+      "description": "",
+      "lead": "sam",
+      "archived": false,
+      "next_number": 2,
+      "created_at": "2026-02-02T10:00:00Z",
+      "updated_at": "2026-02-02T10:00:00Z",
+      "id": "WEB"
+     }
+    },
+    {
+     "table": "issues",
+     "id": "WEB-2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add issue",
+   "at": "2026-02-03T14:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "API",
+     "before": {
+      "name": "Public API",
+      "description": "",
+      "lead": "kim",
+      "archived": false,
+      "next_number": 1,
+      "created_at": "2026-02-02T13:00:00Z",
+      "updated_at": "2026-02-02T13:00:00Z",
+      "id": "API"
+     }
+    },
+    {
+     "table": "issues",
+     "id": "API-1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add issue",
+   "at": "2026-02-03T18:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "OPS",
+     "before": {
+      "name": "Operations",
+      "description": "",
+      "lead": "",
+      "archived": false,
+      "next_number": 1,
+      "created_at": "2026-02-02T16:00:00Z",
+      "updated_at": "2026-02-02T16:00:00Z",
+      "id": "OPS"
+     }
+    },
+    {
+     "table": "issues",
+     "id": "OPS-1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "transition",
+   "at": "2026-02-03T23:00:00Z",
+   "changes": [
+    {
+     "table": "issues",
+     "id": "WEB-1",
+     "before": {
+      "id": "WEB-1",
+      "project": "WEB",
+      "title": "Login times out",
+      "type": "bug",
+      "status": "todo",
+      "priority": "high",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "kim",
+      "labels": [
+       "auth"
+      ],
+      "estimate": 3,
+      "milestone_id": "m1",
+      "watchers": [
+       "kim",
+       "sam"
+      ],
+      "created_at": "2026-02-03T00:00:00Z",
+      "updated_at": "2026-02-03T00:00:00Z",
+      "resolved_at": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "comment",
+   "at": "2026-02-04T04:00:00Z",
+   "changes": [
+    {
+     "table": "comments",
+     "id": "cm1",
+     "before": null
+    },
+    {
+     "table": "issues",
+     "id": "WEB-1",
+     "before": {
+      "id": "WEB-1",
+      "project": "WEB",
+      "title": "Login times out",
+      "type": "bug",
+      "status": "in_progress",
+      "priority": "high",
+      "description": "",
+      "assignee": "sam",
+      "reporter": "kim",
+      "labels": [
+       "auth"
+      ],
+      "estimate": 3,
+      "milestone_id": "m1",
+      "watchers": [
+       "kim",
+       "sam"
+      ],
+      "created_at": "2026-02-03T00:00:00Z",
+      "updated_at": "2026-02-03T19:00:00Z",
+      "resolved_at": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "transition",
+   "at": "2026-02-04T08:00:00Z",
+   "changes": [
+    {
+     "table": "issues",
+     "id": "WEB-2",
+     "before": {
+      "id": "WEB-2",
+      "project": "WEB",
+      "title": "Dark mode",
+      "type": "story",
+      "status": "todo",
+      "priority": "medium",
+      "description": "",
+      "assignee": "kim",
+      "reporter": "",
+      "labels": [],
+      "estimate": 5,
+      "milestone_id": "m1",
+      "watchers": [
+       "kim"
+      ],
+      "created_at": "2026-02-03T06:00:00Z",
+      "updated_at": "2026-02-03T06:00:00Z",
+      "resolved_at": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "transition",
+   "at": "2026-02-04T12:00:00Z",
+   "changes": [
+    {
+     "table": "issues",
+     "id": "WEB-2",
+     "before": {
+      "id": "WEB-2",
+      "project": "WEB",
+      "title": "Dark mode",
+      "type": "story",
+      "status": "in_progress",
+      "priority": "medium",
+      "description": "",
+      "assignee": "kim",
+      "reporter": "",
+      "labels": [],
+      "estimate": 5,
+      "milestone_id": "m1",
+      "watchers": [
+       "kim"
+      ],
+      "created_at": "2026-02-03T06:00:00Z",
+      "updated_at": "2026-02-04T05:00:00Z",
+      "resolved_at": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "archive project",
+   "at": "2026-02-04T15:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "OPS",
+     "before": {
+      "name": "Operations",
+      "description": "",
+      "lead": "",
+      "archived": false,
+      "next_number": 2,
+      "created_at": "2026-02-02T16:00:00Z",
+      "updated_at": "2026-02-02T16:00:00Z",
+      "id": "OPS"
+     }
+    }
+   ]
+  },
+  {
+   "label": "save filter",
+   "at": "2026-02-04T17:00:00Z",
+   "changes": [
+    {
+     "table": "filters",
+     "id": "f1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "save filter",
+   "at": "2026-02-04T19:00:00Z",
+   "changes": [
+    {
+     "table": "filters",
+     "id": "f2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add issue",
+   "at": "2026-02-04T22:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "API",
+     "before": {
+      "name": "Public API",
+      "description": "",
+      "lead": "kim",
+      "archived": false,
+      "next_number": 2,
+      "created_at": "2026-02-02T13:00:00Z",
+      "updated_at": "2026-02-02T13:00:00Z",
+      "id": "API"
+     }
+    },
+    {
+     "table": "issues",
+     "id": "API-2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "update project",
+   "at": "2026-02-05T02:00:00Z",
+   "changes": [
+    {
+     "table": "projects",
+     "id": "WEB",
+     "before": {
+      "name": "Website",
+      "description": "",
+      "lead": "sam",
+      "archived": false,
+      "next_number": 3,
+      "created_at": "2026-02-02T10:00:00Z",
+      "updated_at": "2026-02-02T10:00:00Z",
+      "id": "WEB"
+     }
+    }
+   ]
+  }
+ ]
+}

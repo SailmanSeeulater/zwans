@@ -1,0 +1,39 @@
+"""Record ids: a short prefix naming the table, then a number ("m12", "c3", "h40")."""
+
+import re
+
+PREFIXES = {
+    "branches": "b",
+    "titles": "t",
+    "copies": "c",
+    "members": "m",
+    "loans": "l",
+    "holds": "h",
+    "transfers": "x",
+    "notices": "n",
+}
+
+_ID = re.compile(r"^([a-z]+)(\d+)$")
+
+
+def split(record_id: str) -> tuple[str, int]:
+    match = _ID.match(record_id)
+    if not match:
+        return record_id, 0
+    return match.group(1), int(match.group(2))
+
+
+def sort_key(record_id: str) -> tuple[str, int, str]:
+    prefix, number = split(record_id)
+    return prefix, number, record_id
+
+
+def looks_like(table: str, text: str) -> bool:
+    prefix, number = split(text)
+    return prefix == PREFIXES[table] and number > 0
+
+
+def next_id(store, table: str) -> str:
+    prefix = PREFIXES[table]
+    highest = max((split(key)[1] for key in store.keys(table)), default=0)
+    return f"{prefix}{highest + 1}"
