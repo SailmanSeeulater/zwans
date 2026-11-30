@@ -65,3 +65,28 @@ def test_the_system_prompt_includes_each_file(tmp_path: Path) -> None:
     prompt = system_prompt(tmp_path, "bash", [(path, "Run tests with `make test`.")])
 
     assert f'<instructions file="{path}">\nRun tests with `make test`.\n</instructions>' in prompt
+
+
+def test_the_configs_instructions_add_files_by_path_or_glob(tmp_path: Path) -> None:
+    workspace, elsewhere = tmp_path / "project", tmp_path / "shared"
+    rules = workspace / ".cursor" / "rules"
+    rules.mkdir(parents=True)
+    elsewhere.mkdir()
+    (workspace / "AGENTS.md").write_text("Use pnpm.", encoding="utf-8")
+    (rules / "b.mdc").write_text("No default exports.", encoding="utf-8")
+    (rules / "a.mdc").write_text("Tabs, not spaces.", encoding="utf-8")
+    (rules / "copy.mdc").write_text("Use pnpm.", encoding="utf-8")  # said already
+    (elsewhere / "team.md").write_text("Squash merges.", encoding="utf-8")
+
+    found = load_instructions(
+        workspace,
+        tmp_path / "no-home",
+        [".cursor/rules/*.mdc", str(elsewhere / "team.md"), "missing.md", "AGENTS.md"],
+    )
+
+    assert [text for _, text in found] == [
+        "Use pnpm.",
+        "Tabs, not spaces.",
+        "No default exports.",
+        "Squash merges.",
+    ]

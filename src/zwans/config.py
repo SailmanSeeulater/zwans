@@ -150,6 +150,9 @@ class Config(BaseModel):
     # or changes the built-in ones, by name.
     lsp: bool = True
     lsp_servers: dict[str, LspServerConfig] = {}
+    # More instruction files for the system prompt, by path or glob from the project's
+    # folder, as ["docs/guidelines.md", ".cursor/rules/*.mdc"] (context/instructions.py).
+    instructions: list[str] = []
     # Commands for RunTests to run instead of the test runners it finds.
     test_commands: list[str] = []
     # Tools not to offer, by name, as ["Python", "Memory"]: for a model that does better

@@ -239,7 +239,7 @@ class Commands:
             typer.echo()
             for custom in found.values():
                 usage = f"/{custom.name} {custom.args}".strip()
-                where = "project" if custom.scope == "project" else "yours"
+                where = {"project": "project", "zwans": "Zwans"}.get(custom.scope, "yours")
                 typer.echo(f"  {usage:<26} {printable(custom.description)} ({where})")
         for problem in problems:
             _say(printable(problem), fg="yellow")

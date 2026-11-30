@@ -27,7 +27,7 @@ export function fromFiles(commands: CustomCommandInfo[] | undefined): SlashComma
     args: c.args,
     about: c.description,
     example: `/${c.name}`,
-    scope: c.scope,
+    scope: c.scope === "zwans" ? undefined : c.scope,
     check: c.check || undefined,
   }));
 }

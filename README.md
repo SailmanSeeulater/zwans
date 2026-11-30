@@ -837,6 +837,21 @@ thing, is read once.
 A line that is only `@path/to/file.md` brings in that file, as in Claude Code: a `CLAUDE.md`
 that says `@AGENTS.md` is `AGENTS.md`. Only files inside the project are brought in.
 
+More files can be named in the config's `instructions`, by path or glob, as in OpenCode.
+A relative one counts from the project's folder; one from `~` or `/` is taken as it is.
+They come after the project's own files, each glob's matches in name order, up to 20 files:
+
+```toml
+instructions = ["docs/guidelines.md", ".cursor/rules/*.mdc", "~/team/review-rules.md"]
+```
+
+`/init` has the model write the project's `AGENTS.md`, or improve the instruction file
+that's already there. It reads the README, the build files, CI and some typical code first,
+then writes down the exact commands to build, test and lint, how the code is laid out, and
+the conventions a newcomer would get wrong, all checked in the code, in under 150 lines.
+Words after it say what else to cover: `/init mention the release steps`. It's a command
+like your own, so a `.zwans/commands/init.md` replaces it.
+
 ### Web search and fetch
 
 The model can search the web (`web_search`) and read a page (`web_fetch`), for a library's
@@ -1343,7 +1358,10 @@ for the older part and keeps the latest `keep_messages` messages word for word. 
 `compact_at` well above what one task needs at once: below that, Zwans compacts again and
 again, and the agent re-reads what was summarized (see [docs/findings.md](docs/findings.md)).
 `compact_model` names a cheaper model to write the notes (`claude-sonnet-5-5`, say); the
-session's model still decides when it's time, from its own context window.
+session's model still decides when it's time, from its own context window. If a request
+still turns out too long for the model (one huge tool result, or a local server whose window
+is smaller than its `context_window` says), Zwans compacts right away and sends it again,
+once per turn, instead of ending the turn with the provider's error.
 
 ## Web UI
 
@@ -1675,6 +1693,7 @@ environment variables:
 | `diagnostics` | `true` | Offer the `Diagnostics` tool; a list of commands runs those instead of the checkers it finds |
 | `lsp` | `true` | After each edit, add what the file's language server reports; offer the `Lsp` tool |
 | `lsp_servers` | none | Language servers to add, change or turn off, by name; see "Language servers" |
+| `instructions` | none | More instruction files, by path or glob; see "Instruction files" |
 | `test_commands` | none | Commands for `RunTests` to run instead of the test runners it finds |
 | `disabled_tools` | none | Tools not to offer, by name |
 | `tools_on_demand` | `true` | Offer the everyday tools, and load the rest when the model asks |

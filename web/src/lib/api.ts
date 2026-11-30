@@ -155,7 +155,8 @@ export interface CustomCommandInfo {
   name: string;
   description: string;
   args: string;
-  scope: "project" | "user";
+  /** Where it came from: the project's files, yours, or Zwans itself (such as /init). */
+  scope: "project" | "user" | "zwans";
   check: string; // it loops until this passes; "" for none
 }
 

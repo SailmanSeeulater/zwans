@@ -1,6 +1,7 @@
 """The agent loop: call the model, run the tools it asks for, repeat until it stops."""
 
 import asyncio
+import re
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import replace
@@ -14,6 +15,7 @@ from zwans.context.calls import TimedCall, context_split, counted_input
 from zwans.context.compaction import Compactor
 from zwans.context.truncation import fit_output
 from zwans.events import (
+    ContextCompacted,
     Error,
     Event,
     HookReported,
@@ -115,6 +117,7 @@ async def run_turn(
     stop_blocks: Counter[HookSpec] = Counter()  # how often each stop hook sent the model back
     sent_back = 0  # how often follow_through has sent the model back this turn
     repeats = Repeats()
+    shrunk = False  # whether a request too long for the model has been compacted this turn
     for _ in range(max_steps):
         stop = limit() if limit is not None else None
         if stop is not None:
@@ -136,6 +139,19 @@ async def run_turn(
                     streamed.append(item.text)
                 yield item
         except ProviderError as exc:
+            if compactor is not None and not shrunk and not streamed and too_long(str(exc)):
+                # The request outgrew the model's context before compaction thought it would
+                # (a huge tool result, or a smaller window than configured): compact now
+                # and ask again, once per turn.
+                shrunk = True
+                try:
+                    events = await compactor.compact(messages)
+                except ProviderError:
+                    events = []
+                for event in events:
+                    yield event
+                if any(isinstance(event, ContextCompacted) for event in events):
+                    continue
             yield Error(message=str(exc))
             return
         except asyncio.CancelledError:
@@ -355,6 +371,20 @@ class _ServerStart:
 
 
 SERVER_START = _ServerStart()
+
+
+# How providers say a request is longer than the model's context: Anthropic's "prompt is too
+# long", OpenAI's context_length_exceeded, and the wordings of local servers.
+TOO_LONG = re.compile(
+    r"prompt is too long|context[_ ]length|maximum context|context window|too many tokens"
+    r"|input is too long|exceeds? the (?:model's )?(?:max|context)",
+    re.IGNORECASE,
+)
+
+
+def too_long(message: str) -> bool:
+    """Whether a provider's error says the request didn't fit the model's context."""
+    return TOO_LONG.search(message) is not None
 
 
 def changed_paths(tool: Tool[Any], args: dict[str, Any]) -> list[str]:

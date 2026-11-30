@@ -244,7 +244,9 @@ def open_session(
         session_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         root = (config.home / CHATS / session_id if chat else workspace).resolve()
         skills = find_skills(skill_folders(root, config.home, config.builtin_skills))
-        instructions = load_instructions(root, config.home)  # for a chat, only the user's own
+        # For a chat, only the user's own: it has no project for the others to be about.
+        extra = () if chat else config.instructions
+        instructions = load_instructions(root, config.home, extra)
         followed = [path for path, _ in instructions]
         notes = read_notes(config.home, root) if "Memory" not in config.disabled_tools else []
         if chat:

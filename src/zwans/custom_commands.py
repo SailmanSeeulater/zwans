@@ -26,6 +26,9 @@ run once you've trusted that file as it is now, as with a project's policy hooks
 files in ~/.zwans/commands need no trusting. They run as you asked for them, not as the
 model's calls, so the permissions don't judge them.
 
+A few come with Zwans, such as /init, which has the model write the project's AGENTS.md.
+A file of yours or the project's with the same name replaces one.
+
 Skills (ext/skills.py) are commands too: /debug <task> sends the debug skill's instructions
 with the task, for a model that wouldn't load the skill itself. A command file of the same
 name wins over a skill.
@@ -56,7 +59,29 @@ RESERVED = frozenset(
     | {"resume", "exit", "quit", "replay", "plan", "go", "agent"}
 )
 
-type Scope = Literal["project", "user"]
+type Scope = Literal["project", "user", "zwans"]
+
+INIT = """\
+Write AGENTS.md at the root of this project: the standing instructions a coding agent, or a \
+new contributor, needs to work here. If AGENTS.md, CLAUDE.md or ZWANS.md is there already, \
+improve that file instead of starting another.
+
+Look first, don't guess: read the README, the build and package files (pyproject.toml, \
+package.json, Cargo.toml, go.mod, Makefile, the CI workflows) and a few typical source and \
+test files.
+
+Then write, in short sections:
+- how to set up, build, run all the tests and a single test, lint and type-check, as exact \
+commands;
+- how the code is laid out: the main folders and what lives in each;
+- the conventions a newcomer would get wrong: naming, error handling, test style, comments, \
+anything a linter doesn't enforce;
+- what not to change or commit (generated files, vendored code, secrets), if anything.
+
+Keep it under 150 lines, and specific to this project: no general advice. Write only what you \
+checked in the code.
+
+$ARGUMENTS"""
 
 
 @dataclass(frozen=True)
@@ -166,6 +191,20 @@ def _first_line(body: str) -> str:
     return line if len(line) <= 70 else line[:69].rstrip() + "…"
 
 
+def builtin() -> list[CustomCommand]:
+    """The commands that come with Zwans."""
+    return [
+        CustomCommand(
+            name="init",
+            path=Path(__file__),
+            scope="zwans",
+            body=INIT,
+            description="Write AGENTS.md for this project: its commands, layout and conventions",
+            args="[what else to cover]",
+        )
+    ]
+
+
 def load(
     workspace: Path | None, home: Path, reserved: Iterable[str] = (), builtin_skills: bool = True
 ) -> tuple[dict[str, CustomCommand], list[str]]:
@@ -174,6 +213,8 @@ def load(
     already has stays Zwans's. A chat (no workspace) has no skills."""
     taken = set(reserved) | RESERVED
     found: dict[str, CustomCommand] = {}
+    if workspace is not None:  # a chat has no project to write instructions for
+        found = {command.name: command for command in builtin() if command.name not in taken}
     problems: list[str] = []
     folders: list[tuple[Path, Scope]] = [(home / FOLDER, "user")]
     if workspace is not None:

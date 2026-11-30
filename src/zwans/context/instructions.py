@@ -6,24 +6,35 @@ three are read when there are several, AGENTS.md first and ZWANS.md last, since 
 file wins where two disagree; a file that's a link to another, or says the same thing, is
 read once.
 
+The config's `instructions` adds more files, by path or glob, as OpenCode's does:
+["docs/guidelines.md", ".cursor/rules/*.mdc"] counts from the project's folder; a path from
+~ or / is taken as it is. They come after the project's own files, each glob's matches in
+name order, at most MAX_EXTRA files.
+
 A line that is only `@path/to/file.md` brings in that file, as Claude Code does: a CLAUDE.md
 that says `@AGENTS.md` is AGENTS.md. Only files inside the folder are brought in, one level
 deep.
 """
 
+import glob
+from collections.abc import Sequence
 from pathlib import Path
 
 FILE_NAME = "ZWANS.md"
 PROJECT_FILES = ("AGENTS.md", "CLAUDE.md", FILE_NAME)  # in order: the last one wins
+MAX_EXTRA = 20  # files the config's `instructions` may add
 
 
-def load_instructions(workspace: Path, home: Path) -> list[tuple[Path, str]]:
+def load_instructions(
+    workspace: Path, home: Path, extra: Sequence[str] = ()
+) -> list[tuple[Path, str]]:
     """Return (path, text) for each instruction file found: the user's first, then the
-    project's."""
+    project's, then those `extra` names (the config's `instructions`)."""
     found: list[tuple[Path, str]] = []
     seen_paths: set[Path] = set()
     seen_texts: set[str] = set()
     candidates = [home / FILE_NAME, *(workspace / name for name in PROJECT_FILES)]
+    candidates += _matching(workspace, extra)
     for path in candidates:
         resolved = path.resolve()
         if resolved in seen_paths or not resolved.is_file():
@@ -34,6 +45,17 @@ def load_instructions(workspace: Path, home: Path) -> list[tuple[Path, str]]:
             seen_texts.add(text)
             found.append((resolved, text))
     return found
+
+
+def _matching(workspace: Path, patterns: Sequence[str]) -> list[Path]:
+    """The files the config's `instructions` name, each glob's in name order."""
+    files: list[Path] = []
+    for pattern in patterns:
+        expanded = Path(pattern).expanduser()
+        where = expanded if expanded.is_absolute() else workspace / expanded
+        matches = sorted(glob.glob(str(where), recursive=True))
+        files += [Path(match) for match in matches if Path(match).is_file()]
+    return files[:MAX_EXTRA]
 
 
 def _read(path: Path) -> str:

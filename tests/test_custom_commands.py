@@ -72,7 +72,7 @@ def test_the_project_wins_and_zwans_keeps_its_own_names(tmp_path: Path) -> None:
 
     found, problems = load(workspace, home, builtin_skills=False)
 
-    assert sorted(found) == ["notes", "review"]
+    assert sorted(found) == ["init", "notes", "review"]
     assert found["review"].body == "The project's." and found["review"].scope == "project"
     assert found["notes"].scope == "user"
     assert any("/loop is one of Zwans's own" in p for p in problems)
@@ -157,3 +157,19 @@ def test_a_projects_commands_in_the_text_need_trusting(tmp_path: Path) -> None:
     assert not command.needs_trust(home)
     plain = parse(write(tmp_path, "plain.md", "No commands, just `code`."), "project")
     assert plain.shell == () and not plain.needs_trust(home)
+
+
+def test_init_comes_with_zwans_and_a_file_can_replace_it(tmp_path: Path) -> None:
+    home, workspace = tmp_path / "home", tmp_path / "work"
+
+    init = load(workspace, home, builtin_skills=False)[0]["init"]
+
+    assert init.scope == "zwans" and not init.needs_trust(home)
+    message = expand(init, "Mention the release steps.")
+    assert message.startswith("Write AGENTS.md at the root of this project")
+    assert message.endswith("Mention the release steps.")
+    assert "init" not in load(None, home)[0]  # a chat has no project to describe
+    assert "init" not in load(workspace, home, reserved=["init"])[0]
+
+    write(workspace / ".zwans" / "commands", "init.md", "Our own setup notes.")
+    assert load(workspace, home, builtin_skills=False)[0]["init"].scope == "project"
