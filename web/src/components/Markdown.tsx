@@ -1,10 +1,11 @@
 "use client";
 
 import { Children, createContext, isValidElement, memo, useContext, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { heal } from "@/lib/smooth";
 import { Diagram } from "./Diagram";
+import { MarkdownImage } from "./Media";
 import { useSmoothText } from "./useSmoothText";
 
 /** Whether the reply is still arriving: a diagram in it waits until it stops changing. */
@@ -18,7 +19,13 @@ const COMPONENTS = {
     </a>
   ),
   pre: CodeBlock,
+  img: MarkdownImage,
 };
+
+/** Links keep the usual rules. A picture's address goes to MarkdownImage as written, which
+ * decides what can be shown, so a data: image inside the reply isn't thrown away. */
+const urlTransform: UrlTransform = (url, key, node) =>
+  key === "src" && node.tagName === "img" ? url : defaultUrlTransform(url);
 
 /** A fenced block: drawn when it's a ```mermaid diagram, shown as code otherwise. */
 function CodeBlock({ children }: { children?: ReactNode }) {
@@ -34,13 +41,14 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 }
 
 /**
- * The model's reply as formatted text. Raw HTML in it stays text, and links open elsewhere.
+ * The model's reply as formatted text. Raw HTML in it stays text, links open elsewhere, and
+ * pictures show as MarkdownImage allows.
  * Memoized: a finished reply isn't parsed again each time something else arrives.
  */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>

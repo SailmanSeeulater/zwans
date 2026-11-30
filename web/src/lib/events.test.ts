@@ -26,6 +26,29 @@ describe("buildTurns", () => {
     ]);
   });
 
+  it("keeps the files sent with a prompt and the pictures a result carried", () => {
+    const [turn] = buildTurns([
+      {
+        type: "turn_started",
+        prompt: "What's in these?",
+        images: 1,
+        files: [
+          { name: "report.pdf", kind: "pdf", size: 1200, path: ".zwans/attachments/report.pdf" },
+          { name: "odd", kind: "hologram", size: 3, path: ".zwans/attachments/odd" },
+        ],
+      },
+      { type: "tool_call_requested", call_id: "r1", name: "Read", args: { path: "shot.png" } },
+      { type: "tool_result", call_id: "r1", content: "PNG image", images: 2 },
+    ]);
+    expect(turn?.images).toBe(1);
+    expect(turn?.files).toEqual([
+      { name: "report.pdf", kind: "pdf", size: 1200, path: ".zwans/attachments/report.pdf" },
+      { name: "odd", kind: "other", size: 3, path: ".zwans/attachments/odd" },
+    ]);
+    const call = turn?.items[0]?.kind === "tool" ? turn.items[0].call : null;
+    expect(call?.result?.images).toBe(2);
+  });
+
   it("groups text, calls, results, diffs and questions into turns", () => {
     const events: RawEvent[] = [
       { type: "turn_started", prompt: "Fix the bug." },

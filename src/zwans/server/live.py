@@ -28,7 +28,7 @@ from zwans.looping import parse_loop, run_loop
 from zwans.mcp.apps import app_result
 from zwans.mcp.client import McpError
 from zwans.mcp.tools import result_text
-from zwans.messages import ImageBlock, TextBlock, ToolUseBlock
+from zwans.messages import ContentBlock, ImageBlock, TextBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest
 from zwans.policy.rules import MODES
 from zwans.providers.base import ProviderError
@@ -166,16 +166,22 @@ class LiveSession:
     def unsubscribe(self, queue: asyncio.Queue[Message]) -> None:
         self.clients.discard(queue)
 
-    def prompt(self, text: str, images: list[ImageBlock] | None = None) -> None:
+    def prompt(
+        self,
+        text: str,
+        images: list[ImageBlock] | None = None,
+        attached: list[ContentBlock] | None = None,
+    ) -> None:
         """Start a turn, or, while one runs, steer it: the text goes to the model at its next
-        step. Anything still unread when the turn ends starts the next one."""
+        step. Anything still unread when the turn ends starts the next one. `attached` are
+        the blocks for files uploaded with it (attachments.py)."""
         if self.running:
-            if images:
-                raise Busy("Images can't be added to a running turn. Wait for it to finish.")
+            if images or attached:
+                raise Busy("Files can't be added to a running turn. Wait for it to finish.")
             self.opened.session.steering.append(text)
             self._broadcast(self.status())
             return
-        self.turn = asyncio.create_task(self._run(text, images or []))
+        self.turn = asyncio.create_task(self._run(text, images or [], attached or []))
         self._broadcast(self.status())
 
     def set_model(self, name: str) -> None:
@@ -513,8 +519,8 @@ class LiveSession:
         self.opened.budget.dollars = parse_dollars(text)
         self._broadcast(self.status())
 
-    async def _run(self, text: str, images: list[ImageBlock]) -> None:
-        await self._run_work(self.opened.session.send(text, images))
+    async def _run(self, text: str, images: list[ImageBlock], attached: list[ContentBlock]) -> None:
+        await self._run_work(self.opened.session.send(text, images, attached))
 
     async def _run_work(self, work: Coroutine[Any, Any, object]) -> None:
         try:

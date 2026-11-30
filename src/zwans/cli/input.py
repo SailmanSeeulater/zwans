@@ -10,7 +10,10 @@ After a turn, the next steps it suggests (suggestions.py) show in grey on the em
 Right arrow fills in the first, and typing the start of another fills in that one.
 
 An @path names a file in the workspace: its text goes along with the message, so the model
-doesn't spend a step reading it. A folder sends its listing.
+doesn't spend a step reading it. A folder sends its listing, and a file that isn't text (a
+PDF, a video, a spreadsheet) is named with the tool that opens it. A file outside the
+workspace, given by its full path (@/Users/me/report.pdf or @~/Downloads/data.csv, as a
+file dragged onto the terminal pastes it), is copied into .zwans/attachments/ first.
 """
 
 import asyncio
@@ -37,14 +40,16 @@ from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent
 from prompt_toolkit.key_binding.key_processor import KeyPress
 from prompt_toolkit.output import Output
 
+from zwans import attachments
+from zwans.attachments import AttachmentError
 from zwans.events import Event, Suggested, TurnStarted
 from zwans.images import ImageError, image_block, media_type
-from zwans.messages import ImageBlock
+from zwans.messages import ContentBlock, ImageBlock
 
 if sys.platform != "win32":
     import termios
 
-MENTION = re.compile(r"(?<!\S)@(\S+)")
+MENTION = re.compile(r"(?<!\S)@((?:\\ |\S)+)")  # a space escaped with \ is part of it
 TRAILING = ",.;:!?)]}'\""  # punctuation after a mention, as in "look at @calc.py."
 MAX_FILE_CHARS = 100_000  # a bigger file is named but not sent; the model can Read parts of it
 MAX_LISTING = 200
@@ -69,17 +74,26 @@ class Mentions:
     text: str  # the message with the files' contents after it
     files: list[str] = field(default_factory=list)  # workspace-relative paths that were sent
     images: list[ImageBlock] = field(default_factory=list)  # from mentioned image files
+    # Files named by their path, and files from outside the workspace (attachments.py).
+    attached: list[ContentBlock] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)  # @paths that couldn't be sent
 
 
-def expand_mentions(message: str, workspace: Path) -> Mentions:
+def expand_mentions(message: str, workspace: Path, chat: bool = False) -> Mentions:
     """Add the contents of each @path in the workspace to the message. An @word that isn't a
-    path there is left alone: it may be a handle or a decorator."""
+    path there is left alone: it may be a handle or a decorator. A full path to a file
+    outside the workspace attaches a copy of it. In a chat, which has no tools, a file that
+    isn't text can't be opened, so it isn't sent."""
     root = workspace.resolve()
     result = Mentions(text=message)
     blocks: list[str] = []
     for match in MENTION.finditer(message):
-        name = match.group(1).rstrip(TRAILING)
+        name = match.group(1).rstrip(TRAILING).replace("\\ ", " ")
+        if name.startswith(("/", "~/")):
+            outside = Path(name).expanduser().resolve()
+            if outside.is_file() and not outside.is_relative_to(root):
+                _attach_outside(outside, root, chat, result)
+                continue
         path = (root / name).resolve()
         if not path.is_relative_to(root) or not path.exists():
             continue
@@ -97,8 +111,18 @@ def expand_mentions(message: str, workspace: Path) -> Mentions:
         else:
             try:
                 text = path.read_text(encoding="utf-8-sig")
-            except (OSError, UnicodeDecodeError):
-                result.problems.append(f"@{name} isn't a text file, so it wasn't sent.")
+            except UnicodeDecodeError:
+                if chat:
+                    result.problems.append(f"@{name} isn't a text file, so it wasn't sent.")
+                    continue
+                with path.open("rb") as file:
+                    kind = attachments.kind_of(file.read(8192), path.name)
+                size = path.stat().st_size
+                result.attached.append(attachments.reference(path.name, kind, size, relative))
+                result.files.append(relative)
+                continue
+            except OSError:
+                result.problems.append(f"@{name} couldn't be read, so it wasn't sent.")
                 continue
             if len(text) > MAX_FILE_CHARS:
                 result.problems.append(
@@ -111,6 +135,27 @@ def expand_mentions(message: str, workspace: Path) -> Mentions:
         joined = "\n\n".join(blocks)
         result.text = f"{message}{MENTIONED}{joined}"
     return result
+
+
+def _attach_outside(path: Path, root: Path, chat: bool, result: Mentions) -> None:
+    """Send a file from outside the workspace: an image as itself, anything else copied
+    into .zwans/attachments/ and sent as an attached file is."""
+    try:
+        if path.stat().st_size > attachments.MAX_FILE_BYTES:
+            raise AttachmentError(
+                f"{path.name} is too big: files can be at most "
+                f"{attachments.shown_size(attachments.MAX_FILE_BYTES)}."
+            )
+        data = path.read_bytes()
+        if media_type(data) is not None:
+            result.images.append(image_block(data, path.name))
+        else:
+            saved = attachments.save(root, path.name, data, chat)
+            result.attached += attachments.blocks(root, [saved.path], chat)
+    except (OSError, ImageError, AttachmentError) as exc:
+        result.problems.append(str(exc))
+        return
+    result.files.append(str(path))
 
 
 def _is_image(path: Path) -> bool:

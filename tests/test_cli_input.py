@@ -70,15 +70,44 @@ def test_words_that_arent_workspace_paths_are_left_alone(workspace: Path, tmp_pa
     assert mentions.text == "Ask @alice about @../outside.txt and email a@b.c"
 
 
-def test_a_huge_or_binary_file_is_named_but_not_sent(workspace: Path) -> None:
+def test_a_huge_file_is_left_to_read_and_a_binary_one_named_with_its_tool(
+    workspace: Path,
+) -> None:
     (workspace / "big.txt").write_text("x" * (MAX_FILE_CHARS + 1))
-    (workspace / "data.bin").write_bytes(b"\x00\xff\xfe\x01")
+    (workspace / "talk.mp4").write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\xff")
 
-    mentions = expand_mentions("Look at @big.txt and @data.bin", workspace)
+    mentions = expand_mentions("Look at @big.txt and @talk.mp4", workspace)
+    in_a_chat = expand_mentions("Look at @talk.mp4", workspace, chat=True)
 
-    assert mentions.files == [] and mentions.images == []
+    assert mentions.files == ["talk.mp4"] and mentions.images == []
     assert "too long to send" in mentions.problems[0]
-    assert "isn't a text file" in mentions.problems[1]
+    [named] = mentions.attached
+    assert isinstance(named, TextBlock) and named.text.startswith('<attachment name="talk.mp4"')
+    assert 'kind="video"' in named.text and "Video tool" in named.text
+    assert in_a_chat.attached == [] and "isn't a text file" in in_a_chat.problems[0]
+
+
+def test_a_file_from_outside_the_workspace_is_copied_in_and_attached(
+    workspace: Path, tmp_path: Path
+) -> None:
+    downloads = tmp_path / "My Downloads"
+    downloads.mkdir()
+    (downloads / "report.pdf").write_bytes(b"%PDF-1.4\n%\xe2\xe3\n")
+    (downloads / "notes.md").write_text("# Notes\nShip on Friday.\n")
+    (downloads / "shot.png").write_bytes(PNG_HEADER + b"\x00" * 16)
+    escaped = str(downloads).replace(" ", "\\ ")
+
+    mentions = expand_mentions(
+        f"Read @{escaped}/report.pdf, @{escaped}/notes.md and @{escaped}/shot.png.", workspace
+    )
+
+    assert mentions.problems == [] and len(mentions.images) == 1
+    assert mentions.files == [str(downloads / n) for n in ("report.pdf", "notes.md", "shot.png")]
+    pdf, notes = [b.text for b in mentions.attached if isinstance(b, TextBlock)]
+    assert 'path=".zwans/attachments/report.pdf"' in pdf and "Read" in pdf
+    assert "Ship on Friday." in notes  # short text goes inside the message
+    attached = workspace / ".zwans" / "attachments"
+    assert sorted(p.name for p in attached.iterdir()) == [".gitignore", "notes.md", "report.pdf"]
 
 
 def test_a_mentioned_image_is_sent_as_an_image(workspace: Path) -> None:

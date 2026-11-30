@@ -243,6 +243,14 @@ are left for the model to read in parts.
 screenshot or a design. The model can look at images too: its Read tool shows it an image
 file instead of refusing it. Images can be up to 3.75 MB, and each costs about 1,600 tokens.
 
+`@path` to a file that isn't text, such as a PDF, a spreadsheet or a video, names it in the
+message with the tool that opens it (Read, Data, Video, Archive). A file outside the
+workspace can be sent by its full path, `@/Users/me/Downloads/report.pdf` or
+`@~/Desktop/data.csv` (dragging a file onto the terminal types its path, with `\ ` before
+spaces, which works too): it's copied into `.zwans/attachments/` and sent as the web UI
+sends an attached file (below). In a chat, which has no tools, only text, images and PDFs
+can be sent.
+
 | Command | Does |
 |---|---|
 | `/help` | Lists the commands |
@@ -1409,6 +1417,12 @@ zwans attach                                  # a new session, from the terminal
 zwans attach 20261102-2049                    # join one that's open in the browser
 ```
 
+The window is three columns that meet at a line, with nothing floating between them: the
+sidebar, the conversation with its header bar on top and the input box docked at the
+bottom, and the side pane. Every page keeps the sidebar flush the same way, and a narrow
+window puts it across the top. In the desktop app the window's buttons sit in a strip at
+the top of the sidebar, which also drags the window.
+
 The link carries a token after `#`, which the browser keeps; every API call and WebSocket
 needs it, and the server listens on 127.0.0.1 only. The server also leaves its address and
 token in `~/.zwans/server.json`, readable only by you, for `zwans attach`. Each start makes a
@@ -1447,7 +1461,7 @@ one says so. A session that was open when the server stopped is resumed when you
   beside *Stop*, queues it above the input box, "at the next step"; the model reads it after
   its current tool calls, or before it would finish, and carries on with it in mind. It shows
   in the conversation where it arrived. Esc or *Stop* stops the turn instead. A steer still
-  unread when a turn stops starts the next one. Images wait for the turn to end. `zwans
+  unread when a turn stops starts the next one. Images and files wait for the turn to end. `zwans
   attach` steers the same way; the local terminal holds what you type until the turn ends.
 - **Copy and retry:** your prompts and each finished reply have a copy button (a reply
   copies its text, without thinking or tool calls). The last turn has *Retry*, which undoes it
@@ -1469,12 +1483,32 @@ one says so. A session that was open when the server stopped is resumed when you
   It follows your own `~/.zwans/ZWANS.md`, and it is saved, listed, resumed
   (from the terminal too, with `zwans --resume`) and billed like any session. Hooks, MCP
   servers, skills and undo don't apply to it.
-- **Images:** paste, drop or attach (the image button) up to 5 PNG, JPEG, GIF or WebP
-  images, 3.75 MB each, to send with a message. The server checks each one's bytes.
+- **Files:** paste, drop (anywhere on the conversation) or attach (the paperclip) any file
+  to send with a message. Each shows as a chip with its name, kind and size, and an × to
+  take it off before sending; the sent message keeps the chips. How a file reaches the model
+  depends on what it is, told by its bytes where they say:
+  - PNG, JPEG, GIF and WebP images go as images, up to 5 a message and 3.75 MB each.
+  - Text and code, CSV, JSON and the like up to 100 KB go inside the message.
+  - Everything else, up to 100 MB and 10 files a message, is saved in the session's folder
+    under `.zwans/attachments/` (a `.gitignore` there keeps it out of git and out of what
+    *Ship* commits) and named in the message by its path, with the tool that opens it: Read
+    for a PDF (page by page) or a long text file, Data for a spreadsheet or Parquet file,
+    Video for a video, Archive for a zip or tarball, and a command for the rest: `whisper`
+    for a recording, `textutil` or `pandoc` for a Word or PowerPoint file.
+  - A chat has no tools, so there a PDF's text is read by the server and sent inside the
+    message, and a file only a tool could open is refused with the reason.
+
+  A file too big, or one too many, is refused with a message saying so.
+- **Pictures in replies:** a Markdown image in a reply shows in the conversation. One in the
+  session's folder (`![chart](out/chart.png)`) is fetched from it; one embedded as a `data:`
+  PNG, JPEG, GIF or WebP shows as it is; one on the web waits for you to click *Show*, since
+  loading it tells that server it was seen and a reply steered by a planted instruction could
+  put anything in its address. Pictures a tool returns (a screenshot, a scanned PDF page, a
+  video's frames) show under its call while the conversation still holds them.
 - **Undo:** hover over one of your messages and choose Undo to put the files back as they
   were before that turn, using the checkpoints, and drop it and every later turn. Before
   undoing, it lists the files it would remove or restore. Afterwards the prompt is back in
-  the box, to edit and send again. Its images aren't kept, so attach them again to resend it.
+  the box, to edit and send again. Its attachments aren't kept, so attach them again to resend it.
 - **One session, many clients:** every browser tab and `zwans attach` on the same session
   sees the whole conversation and every new event, and any of them can send the next task
   or answer a question. `zwans attach` asks the same way the chat does, with the same preview. Ctrl+C in `zwans attach` interrupts the turn; with nothing running,

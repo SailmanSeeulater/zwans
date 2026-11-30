@@ -5,6 +5,7 @@
  */
 
 import { parseApp, type AppView } from "./apps";
+import type { FileKind, SentFile } from "./attachments";
 
 export interface RawEvent {
   type: string;
@@ -24,7 +25,15 @@ export interface ToolCall {
   byZwans?: boolean;
   /** From the request to the result, when the events carry times. */
   seconds?: number;
-  result?: { content: string; isError: boolean; untrusted: boolean; diff: string | null; app?: AppView };
+  result?: {
+    content: string;
+    isError: boolean;
+    untrusted: boolean;
+    diff: string | null;
+    app?: AppView;
+    /** Pictures that came with the result, which the server hands out one at a time. */
+    images?: number;
+  };
   /** `rules` is what "always allow" would add; `preview` the diff an Edit or Write would make. */
   permission?: { state: PermissionState; reason: string; rules: string[]; preview: string | null };
   hooks: { event: string; message: string }[];
@@ -51,6 +60,8 @@ export interface Turn {
   number: number;
   /** How many images were sent with the prompt. */
   images: number;
+  /** The other files attached to it. */
+  files?: SentFile[];
   items: Item[];
   stop?: { reason: string; detail: string };
   modelCalls: number;
@@ -62,6 +73,23 @@ const str = (value: unknown): string => (typeof value === "string" ? value : "")
 const num = (value: unknown): number => (typeof value === "number" ? value : 0);
 const obj = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+const KINDS = new Set(["image", "pdf", "text", "data", "video", "audio", "archive", "document", "other"]);
+
+/** The files on a turn_started event, as the server lists them. */
+function filesOf(value: unknown): SentFile[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => {
+    const file = obj(item);
+    const kind = str(file.kind);
+    return {
+      name: str(file.name),
+      kind: (KINDS.has(kind) ? kind : "other") as FileKind,
+      size: num(file.size),
+      path: str(file.path),
+    };
+  });
+}
 
 export function buildTurns(events: RawEvent[]): Turn[] {
   const turns: Turn[] = [];
@@ -92,6 +120,7 @@ export function buildTurns(events: RawEvent[]): Turn[] {
             prompt: str(event.prompt),
             number: num(event.turn),
             images: num(event.images),
+            files: filesOf(event.files),
             items: [],
             modelCalls: 0,
             inputTokens: 0,
@@ -153,6 +182,7 @@ export function buildTurns(events: RawEvent[]): Turn[] {
             untrusted: Boolean(event.untrusted),
             diff: typeof event.diff === "string" ? event.diff : null,
             ...(app && { app }),
+            ...(num(event.images) > 0 && { images: num(event.images) }),
           };
           const start = started.get(call.id);
           if (start !== undefined && event.time) call.seconds = (Date.parse(str(event.time)) - start) / 1000;

@@ -615,7 +615,7 @@ def _chat(
             if not isinstance(outcome, Send):
                 continue
             line = outcome.text  # a command of your own: its text goes to the model
-        mentions = expand_mentions(line, workspace)
+        mentions = expand_mentions(line, workspace, opened.chat)
         for problem in mentions.problems:
             typer.secho(problem, fg="yellow")
         if mentions.files:
@@ -627,7 +627,7 @@ def _chat(
         turns = opened.session.turn
         try:
             with _typing_ahead(composer, runner):
-                runner.run(opened.session.send(mentions.text, mentions.images))
+                runner.run(opened.session.send(mentions.text, mentions.images, mentions.attached))
         except KeyboardInterrupt:
             typer.secho("Interrupted. The conversation is kept, so carry on.", fg="yellow")
         failed = opened.session.turn == turns

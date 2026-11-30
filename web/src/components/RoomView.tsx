@@ -467,6 +467,7 @@ function RoomChat({ id }: { id: string }) {
               ))}
             </div>
           )}
+          <div className="composer-field">
           <textarea
             className="textarea"
             rows={2}
@@ -546,6 +547,7 @@ function RoomChat({ id }: { id: string }) {
                 </>
               )}
             </span>
+          </div>
           </div>
         </div>
       </div>

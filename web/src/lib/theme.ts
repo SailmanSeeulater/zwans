@@ -51,8 +51,10 @@ export function chooseTheme(choice: ThemeChoice) {
   document.documentElement.dataset.theme = resolve(choice);
 }
 
-/** Runs in <head> before anything paints. Kept tiny and dependency-free. */
+/** Runs in <head> before anything paints. Kept tiny and dependency-free. It also marks the
+ * desktop app (data-desktop), whose window buttons sit over the sidebar: by its bridge, or by
+ * Electron in the user agent, so the room for them is left even without the bridge. */
 export const THEME_SCRIPT = `(function(){var d=document.documentElement,c="system";try{c=localStorage.getItem("${KEY}")||"system"}catch(e){}
 function a(){var t=c;if(t==="system"||${JSON.stringify(IDS)}.indexOf(t)<0){t=matchMedia("(prefers-color-scheme: dark)").matches?"graphite":"paper"}d.dataset.theme=t}
 a();matchMedia("(prefers-color-scheme: dark)").addEventListener("change",function(){try{c=localStorage.getItem("${KEY}")||"system"}catch(e){}a()});
-if(window.zwansDesktop){d.dataset.desktop="1"}})();`;
+if(window.zwansDesktop||navigator.userAgent.indexOf(" Electron/")>=0){d.dataset.desktop="1"}})();`;

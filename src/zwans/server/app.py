@@ -43,20 +43,31 @@ from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import anyio
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, WebSocket, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    Request,
+    WebSocket,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
-from zwans import __version__, races, replay, shipping, transcript, usage
+from zwans import __version__, attachments, races, replay, shipping, transcript, usage
 from zwans import demo as zwans_demo
+from zwans.attachments import AttachmentError
 from zwans.config import ConfigError
 from zwans.executor.docker import DockerError
-from zwans.images import ImageError, image_block
+from zwans.executor.local import OutsideWorkspaceError
+from zwans.images import ImageError, image_block, media_type
 from zwans.mcp.client import McpError
-from zwans.messages import ImageBlock
+from zwans.messages import ContentBlock, ImageBlock, ToolResultBlock
 from zwans.policy.rules import Mode, PolicyError
 from zwans.providers.catalog import canonical, list_all, register_prices, resolve
 from zwans.races import RaceError
@@ -80,6 +91,7 @@ AUTH_TIMEOUT = 10.0  # seconds a WebSocket has to send the token
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_NOT_FOUND = 4404
 MAX_PROMPT_IMAGES = 5  # per message; each is up to 3.75 MB, so about 25 MB of base64
+MAX_SHOWN_IMAGE_BYTES = 20_000_000  # a picture in the workspace that a reply shows
 
 NO_UI = """<!doctype html><meta charset="utf-8"><title>Zwans</title>
 <p>The Zwans server is running, but the web UI isn't built. Build it with
@@ -298,6 +310,64 @@ def create_app(settings: ServerSettings) -> FastAPI:
         provider = _live(hub, session_id).opened.session.provider
         request = getattr(provider, "last_request", None)
         return {"request": json.loads(json.dumps(request, default=str)) if request else None}
+
+    @api.post("/sessions/{session_id}/attachments", status_code=status.HTTP_201_CREATED)
+    async def attach(session_id: str, request: Request, name: str = "file") -> dict[str, Any]:
+        """A file to send with the next message, as the request's body. It's saved in the
+        workspace under .zwans/attachments/; the reply says where, what it is, and whether
+        it will go inside the message or be named by its path (attachments.py)."""
+        live = _live(hub, session_id)
+        too_big = HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            f"{attachments.clean_name(name)} is too big: files can be at most "
+            f"{attachments.shown_size(attachments.MAX_FILE_BYTES)}.",
+        )
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > attachments.MAX_FILE_BYTES:
+            raise too_big
+        data = bytearray()
+        async for chunk in request.stream():
+            data += chunk
+            if len(data) > attachments.MAX_FILE_BYTES:
+                raise too_big
+        root, chat = live.opened.executor.root, live.opened.chat
+        try:
+            saved = await anyio.to_thread.run_sync(
+                lambda: attachments.save(root, name, bytes(data), chat)
+            )
+        except AttachmentError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return dataclasses.asdict(saved)
+
+    @api.get("/sessions/{session_id}/results/{call_id}/images/{number}")
+    def result_image(session_id: str, call_id: str, number: int) -> Response:
+        """A picture that came back with a tool's result, for the web UI to show under the
+        call. Only while the conversation still holds it: compaction can drop it."""
+        image = _result_image(_live(hub, session_id).opened.session.messages, call_id, number)
+        if image is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "That picture isn't kept any more.")
+        return Response(
+            base64.b64decode(image.source.data),
+            media_type=image.source.media_type,
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+
+    @api.get("/sessions/{session_id}/image")
+    async def workspace_image(session_id: str, path: str) -> Response:
+        """A picture in the workspace, as a reply names it in Markdown (![plot](plot.png)).
+        Only PNG, JPEG, GIF and WebP, told by their bytes, are served."""
+        executor = _live(hub, session_id).opened.executor
+        try:
+            file = executor.resolve(path)
+            data = await anyio.to_thread.run_sync(file.read_bytes)
+        except (OutsideWorkspaceError, OSError) as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such picture.") from exc
+        kind = media_type(data)
+        if kind is None or len(data) > MAX_SHOWN_IMAGE_BYTES:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "That isn't a picture that can be shown."
+            )
+        return Response(data, media_type=kind, headers={"Cache-Control": "no-store"})
 
     @api.post("/sessions/{session_id}/apps/call")
     async def app_call(session_id: str, body: AppCall) -> Message:
@@ -677,12 +747,15 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         text = str(message.get("text", "")).strip()
         try:
             images = _images(message.get("images"))
-        except ImageError as exc:
+            attached = _attached(live, message.get("files"))
+        except (ImageError, AttachmentError) as exc:
             return str(exc)
-        if not text and not images:
+        if not text and not images and not attached:
             return "The prompt is empty."
+        if not text:
+            text = "What do you see in this image?" if not attached else "Have a look at these."
         try:
-            live.prompt(text or "What do you see in this image?", images)
+            live.prompt(text, images, attached)
         except Busy as exc:
             return str(exc)
     elif kind == "loop":
@@ -748,6 +821,28 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         live.interrupt()
     else:
         return f"Unknown message type: {kind!r}"
+    return None
+
+
+def _attached(live: LiveSession, value: object) -> list[ContentBlock]:
+    """The files uploaded for a prompt, given as the paths the upload answered with.
+    Raises AttachmentError."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(path, str) for path in value):
+        raise AttachmentError("files must be a list of the paths the uploads gave.")
+    return attachments.blocks(live.opened.executor.root, value, live.opened.chat)
+
+
+def _result_image(messages: list[Any], call_id: str, number: int) -> ImageBlock | None:
+    """The `number`th picture (from 0) in the result of the call `call_id`."""
+    for message in reversed(messages):
+        for block in message.content:
+            if isinstance(block, ToolResultBlock) and block.tool_use_id == call_id:
+                if isinstance(block.content, str):
+                    return None
+                found = [b for b in block.content if isinstance(b, ImageBlock)]
+                return found[number] if 0 <= number < len(found) else None
     return None
 
 
