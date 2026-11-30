@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zwans draft 06: Talk and Work</title>
+<!-- Draft 06, "Talk | Work": an original direction. The conversation stays short and readable on
+     the left; what the tools did (diffs, test runs, attached files) opens on a large stage on
+     the right; the inspector is a strip along the bottom. Static mock at 1600x1000. -->
+<style>
+  :root {
+    --bg: #131316; --panel: #18181c; --el: #202026; --el2: #28282f; --line: #27272d; --line-hi: #34343c;
+    --text: #ececf1; --muted: #9b9ba8; --faint: #66666f;
+    --accent: #a78bfa; --accent-soft: rgba(167,139,250,.13); --green: #6ee7a8; --red: #f87171; --amber: #fbbf24;
+    --ui: system-ui, "Helvetica Neue", sans-serif; --mono: Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .app { display: grid; grid-template-columns: 232px 1fr; height: 1000px; }
+
+  .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  .chrome { height: 50px; display: flex; align-items: center; padding: 0 14px 0 18px; }
+  .lights { display: flex; gap: 8px; }
+  .lights span { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights span:nth-child(2) { background: #febc2e; } .lights span:nth-child(3) { background: #28c840; }
+  .chrome .z { margin-left: auto; width: 24px; height: 24px; border-radius: 6px; background: var(--accent); color: #1a1033; display: grid; place-items: center; }
+  .chrome .z svg { width: 9px; height: 11px; }
+  .newb { margin: 2px 12px 6px; height: 34px; border-radius: 8px; background: var(--el2); display: flex; align-items: center; gap: 8px; padding: 0 12px; font-weight: 500; }
+  .newb kbd { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
+  .r { display: flex; align-items: center; gap: 9px; height: 30px; margin: 0 8px; padding: 0 10px; border-radius: 7px; color: var(--muted); font-size: 13.5px; }
+  .r kbd { margin-left: auto; font: 11px var(--mono); color: var(--faint); }
+  .lab { font-size: 11.5px; color: var(--faint); padding: 14px 18px 4px; font-weight: 500; }
+  .s { margin: 0 8px; padding: 6px 10px; border-radius: 7px; }
+  .s b { display: block; font-weight: 450; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s small { font-size: 11.5px; color: var(--faint); }
+  .s.on { background: var(--accent-soft); }
+  .s.on b { color: #fff; font-weight: 550; }
+  .s.rc b { color: #c2c2cc; }
+  .bot { margin-top: auto; padding: 8px 0 10px; border-top: 1px solid var(--line); }
+
+  .main { display: grid; grid-template-rows: 1fr 64px; min-width: 0; }
+  .split { display: grid; grid-template-columns: 540px 1fr; min-height: 0; }
+
+  .talk { border-right: 1px solid var(--line); display: grid; grid-template-rows: 50px 1fr auto; min-height: 0; }
+  .th { display: flex; align-items: center; gap: 8px; padding: 0 18px; border-bottom: 1px solid var(--line); }
+  .th h1 { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sp { flex: 1; }
+  .pill { font-size: 12px; color: var(--muted); padding: 3px 8px; border-radius: 6px; background: var(--el); white-space: nowrap; display: flex; align-items: center; gap: 5px; }
+  .ico { color: var(--muted); display: flex; align-items: center; gap: 5px; font-size: 12.5px; white-space: nowrap; }
+  .chat { overflow: hidden; padding: 18px 22px 0; display: flex; flex-direction: column; gap: 12px; }
+  .you { align-self: flex-end; max-width: 440px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .att { display: flex; gap: 6px; }
+  .chipf { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px 0 4px; border-radius: 8px; background: var(--el); border: 1px solid var(--line-hi); font-size: 12px; }
+  .chipf small { color: var(--faint); }
+  .chipf .th1 { width: 26px; height: 22px; border-radius: 4px; background: linear-gradient(#f4f1ea 0 30%, #cfcabd 30% 38%, #f4f1ea 38% 62%, #e0805f 62% 74%, #f4f1ea 74%); }
+  .chipf .pd { width: 26px; height: 22px; border-radius: 4px; background: #3a2024; color: var(--red); font: 700 8px/22px var(--ui); text-align: center; }
+  .bub { background: var(--accent); color: #17102b; padding: 10px 14px; border-radius: 14px 14px 4px 14px; font-size: 14.5px; line-height: 1.45; }
+  .thought { font-size: 12.5px; color: var(--faint); display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; }
+  .thought b { color: var(--muted); font-weight: 500; }
+  .refs { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .ref { display: grid; grid-template-columns: 18px 70px 1fr auto 14px; gap: 8px; align-items: center; height: 34px; padding: 0 12px; font-size: 13px; border-bottom: 1px solid var(--line); color: var(--muted); position: relative; }
+  .ref:last-child { border-bottom: 0; }
+  .ref b { color: var(--text); font-weight: 550; }
+  .ref code { font: 12px var(--mono); color: var(--muted); }
+  .ref .st { font-size: 12px; }
+  .ref.sel { background: var(--accent-soft); color: var(--text); }
+  .ref.sel::after { content: ""; position: absolute; right: -1px; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .g { color: var(--green); } .rd { color: var(--red); } .ac { color: var(--accent); }
+  .reply { font-size: 14.5px; line-height: 1.6; }
+  .reply p { margin-bottom: 8px; }
+  .reply code { font: 12.5px var(--mono); background: var(--el2); border-radius: 4px; padding: 1px 5px; }
+  .reply ul { margin: 0 0 8px 18px; }
+  .acts { display: flex; gap: 12px; color: var(--faint); font-size: 12px; align-items: center; }
+
+  .comp { border-top: 1px solid var(--line); padding: 12px 18px 14px; display: flex; flex-direction: column; gap: 10px; background: var(--panel); }
+  .comp .ph { color: var(--faint); font-size: 14.5px; }
+  .cr { display: flex; align-items: center; gap: 8px; }
+  .sq { width: 32px; height: 32px; border-radius: 8px; background: var(--el); border: 1px solid var(--line-hi); display: grid; place-items: center; color: var(--muted); }
+  .seg { display: flex; background: var(--el); border-radius: 8px; padding: 3px; font-size: 12.5px; }
+  .seg span { padding: 4px 10px; border-radius: 6px; color: var(--muted); }
+  .seg .on { background: var(--el2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-hi); }
+  .send { margin-left: auto; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--accent); color: #17102b; display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; }
+
+  .work { display: grid; grid-template-rows: 50px 44px 1fr 226px; min-height: 0; min-width: 0; background: #111114; }
+  .wt { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .wtab { display: flex; align-items: center; gap: 8px; padding: 0 16px; font-size: 13px; color: var(--muted); border-right: 1px solid var(--line); white-space: nowrap; }
+  .wtab.on { background: #111114; color: var(--text); margin-bottom: -1px; box-shadow: inset 0 2px 0 var(--accent); }
+  .wtab small { font: 11px var(--mono); }
+  .wt .end { margin-left: auto; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+  .crumb { display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
+  .crumb b { color: var(--text); font-weight: 550; }
+  .nav { display: flex; gap: 4px; margin-left: auto; }
+  .nav span { height: 26px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line-hi); display: flex; align-items: center; gap: 5px; }
+  .code { overflow: hidden; font: 12.5px/21px var(--mono); padding: 10px 0; }
+  .cl { display: flex; white-space: pre; }
+  .cl .n { width: 56px; text-align: right; padding-right: 18px; color: #4c4c56; flex: none; }
+  .cl .m { width: 18px; flex: none; color: var(--faint); }
+  .cl.d { background: rgba(248,113,113,.10); } .cl.d .m, .cl.d .n { color: var(--red); }
+  .cl.a { background: rgba(110,231,168,.09); } .cl.a .m, .cl.a .n { color: var(--green); }
+  .cl.fold { color: var(--faint); background: var(--el); margin-top: 4px; font-family: var(--ui); font-size: 12px; }
+  .kw { color: #c4a7ff; } .fn { color: #7cc4ff; } .str { color: #a7d98b; } .ty { color: #f3c97a; } .cm { color: #6b6b78; } .nu { color: #f0a07a; }
+  .tests { border-top: 1px solid var(--line); display: grid; grid-template-rows: 40px 1fr; background: var(--panel); }
+  .tsh { display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .tsh b { font-weight: 600; }
+  .tsh .sp + span { color: var(--faint); font-size: 12px; }
+  .tgrid { display: grid; grid-template-columns: 1fr 150px 150px; font-size: 13px; padding: 4px 0; }
+  .tgrid > div { padding: 6px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  .tgrid .hd { font-size: 11.5px; color: var(--faint); padding-top: 4px; padding-bottom: 4px; }
+  .tgrid code { font: 12.5px var(--mono); }
+  .ok, .no { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .ok { background: rgba(110,231,168,.15); color: var(--green); }
+  .no { background: rgba(248,113,113,.15); color: var(--red); }
+  .tgrid .hl { background: rgba(167,139,250,.06); }
+
+  .hood { border-top: 1px solid var(--line); background: var(--panel); display: grid; grid-template-columns: 1.7fr 1.3fr .6fr .6fr auto; align-items: center; }
+  .hood > div { padding: 0 22px; height: 100%; display: flex; flex-direction: column; justify-content: center; border-right: 1px solid var(--line); }
+  .hood .lbl { font-size: 11px; color: var(--faint); margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .hood .lbl b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .cbar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--el2); }
+  .cbar span { display: block; height: 100%; border-right: 2px solid var(--panel); }
+  .cbar .rest { flex: 1; border: 0; background: repeating-linear-gradient(90deg, var(--el2) 0 6px, var(--el) 6px 8px); }
+  .calls { display: flex; align-items: flex-end; gap: 5px; height: 22px; }
+  .calls i { flex: 1; border-radius: 2px 2px 0 0; background: var(--el2); position: relative; }
+  .calls i.c { background: var(--accent); opacity: .85; }
+  .calls i span { position: absolute; left: 0; right: 0; bottom: 0; background: #5d4d99; border-radius: 2px 2px 0 0; }
+  .callnames { display: flex; gap: 5px; margin-top: 3px; font-size: 10px; color: var(--faint); }
+  .callnames span { flex: 1; text-align: center; }
+  .calls { height: 18px !important; }
+  .big { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+  .hood .open { border-right: 0; padding: 0 18px; }
+  .ob { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-hi); display: flex; align-items: center; gap: 7px; font-size: 13px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="z" viewBox="0 0 906 1120"><path fill="currentColor" d="M59.82 1060V1041.82L585.58 90.3H297.7Q247.7 90.3 216.64 113.03Q185.58 135.76 161.33 179.7L91.64 302.42H76.48L87.09 60H828V78.18L302.24 1029.7H632.55Q682.55 1029.7 712.09 1006.21Q741.64 982.73 765.88 938.79L831.03 817.58H846.18L835.58 1060Z"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 3 2.8 3 6"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4h12l-2.5 4 2.5 4H5"/></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H6v18h12V7zM14 3v4h4"/></symbol>
+  <symbol id="term" viewBox="0 0 24 24"><path d="M4 6l6 6-6 6M12 19h8"/></symbol>
+  <symbol id="pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+  <symbol id="img" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 8"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="chrome"><div class="lights"><span></span><span></span><span></span></div><span class="z"><svg><use href="#z"/></svg></span></div>
+    <div class="newb"><svg class="i"><use href="#plus"/></svg>New session<kbd>⌘N</kbd></div>
+    <div class="r"><svg class="i"><use href="#cmd"/></svg>Commands<kbd>⌘K</kbd></div>
+    <div class="r"><svg class="i"><use href="#search"/></svg>Find a session<kbd>/</kbd></div>
+    <div class="lab">Open</div>
+    <div class="s on"><b>Invoices with a discount come out a little high</b><small>working · invoices</small></div>
+    <div class="s"><b>Greetings and assistance requested</b><small>idle · chat</small></div>
+    <div class="lab">Recent</div>
+    <div class="s rc"><b>What is the capital of Australia?</b></div>
+    <div class="s rc"><b>What's going on with Nvidia this week</b></div>
+    <div class="s rc"><b>Any news about Tidal and AI music</b></div>
+    <div class="s rc"><b>What did Australia decide about social media</b></div>
+    <div class="s rc"><b>Why are Russian warships off the coast</b></div>
+    <div class="bot">
+      <div class="r"><svg class="i"><use href="#users"/></svg>Rooms</div>
+      <div class="r"><svg class="i"><use href="#flag"/></svg>Races</div>
+      <div class="r"><svg class="i"><use href="#bars"/></svg>Evals</div>
+      <div class="r"><svg class="i"><use href="#gauge"/></svg>Usage</div>
+      <div class="r"><svg class="i"><use href="#gear"/></svg>Settings</div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="split">
+      <section class="talk">
+        <div class="th"><h1>Invoices with a discount come out a little high</h1><span class="sp"></span><span class="pill">Ask</span><span class="pill">claude-opus-5-5<svg class="i" style="width:11px"><use href="#down"/></svg></span><span class="ico"><svg class="i"><use href="#share"/></svg></span></div>
+        <div class="chat">
+          <div class="you">
+            <div class="att"><span class="chipf"><span class="th1"></span>invoice-0042.png <small>PNG</small></span><span class="chipf"><span class="pd">PDF</span>pricing-rules.pdf <small>2 pp</small></span></div>
+            <div class="bub">Invoices with a discount come out a little high. This customer paid €365.31, but the pricing rules say €363.00. Can you find out why and fix it?</div>
+          </div>
+          <div class="thought"><svg class="i" style="width:12px"><use href="#right"/></svg><b>Thought</b> 6 s · The rules take the discount off before tax. Start with what…</div>
+          <div class="refs">
+            <div class="ref"><svg class="i"><use href="#file"/></svg><b>Read</b><code>invoice.py</code><span class="st">48 lines</span><svg class="i" style="width:12px"><use href="#right"/></svg></div>
+            <div class="ref"><svg class="i rd"><use href="#term"/></svg><b>RunTests</b><code>the whole project</code><span class="st rd">1 failed</span><svg class="i" style="width:12px"><use href="#right"/></svg></div>
+            <div class="ref sel"><svg class="i ac"><use href="#pencil"/></svg><b>Edit</b><code>invoice.py</code><span class="st"><span class="g">+2</span> <span class="rd">−2</span></span><svg class="i ac" style="width:12px"><use href="#right"/></svg></div>
+            <div class="ref"><svg class="i g"><use href="#term"/></svg><b>RunTests</b><code>the whole project</code><span class="st g">4 passed</span><svg class="i" style="width:12px"><use href="#right"/></svg></div>
+          </div>
+          <div class="reply">
+            <p>Fixed: <code>total()</code> took the discount off <b>after</b> tax, so the customer paid tax on money they never spent. It now takes it off the subtotal first, as its docstring and section 3 of the pricing rules say.</p>
+            <ul><li><code>invoice.py</code>: subtract the discount, then apply <code>tax_rate</code> to what's left.</li><li>All 4 tests pass, including <code>test_discount_comes_off_before_tax</code>, which failed before.</li></ul>
+            <p>On the invoice in your screenshot (€311.00, an €11.00 discount, 21% tax) the total goes from €365.31 to €363.00.</p>
+          </div>
+          <div class="acts"><span>Copy</span><span>Retry</span><span>5 model calls · 4.1 s</span></div>
+        </div>
+        <div class="comp">
+          <div class="ph">Ask Zwans anything. Enter sends, Shift+Enter adds a line.</div>
+          <div class="cr">
+            <span class="sq"><svg class="i"><use href="#clip"/></svg></span>
+            <div class="seg"><span>Read-only</span><span class="on">Ask</span><span>Auto</span></div>
+            <span style="color:var(--faint);font-size:12.5px;margin-left:4px">Ready.</span>
+            <span class="send">Send<svg class="i" style="width:13px"><use href="#up"/></svg></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="work">
+        <div class="wt">
+          <div class="wtab on"><svg class="i"><use href="#pencil"/></svg>invoice.py <small><span class="g">+2</span> <span class="rd">−2</span></small></div>
+          <div class="wtab"><svg class="i"><use href="#term"/></svg>Tests <small class="g">4/4</small></div>
+          <div class="wtab"><svg class="i"><use href="#img"/></svg>invoice-0042.png</div>
+          <div class="wtab"><svg class="i"><use href="#file"/></svg>pricing-rules.pdf</div>
+          <div class="wtab"><svg class="i"><use href="#globe"/></svg>localhost:3000</div>
+          <div class="end"><svg class="i" style="color:var(--muted)"><use href="#plus"/></svg></div>
+        </div>
+        <div class="crumb"><span>Step 3 of 4</span><b>Edit invoice.py</b><span>· you allowed · 12:41:11 · model call #3</span>
+          <div class="nav"><span><svg class="i" style="width:12px"><use href="#left"/></svg>RunTests</span><span>RunTests<svg class="i" style="width:12px"><use href="#right"/></svg></span><span>Put back</span></div></div>
+        <div class="code">
+          <div class="cl"><span class="n">1</span><span class="m"></span><span class="str">"""Invoice totals: lines, discounts and tax."""</span></div>
+          <div class="cl"><span class="n">2</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">3</span><span class="m"></span><span><span class="kw">from</span> dataclasses <span class="kw">import</span> dataclass</span></div>
+          <div class="cl"><span class="n">4</span><span class="m"></span><span><span class="kw">from</span> decimal <span class="kw">import</span> ROUND_HALF_UP, <span class="ty">Decimal</span></span></div>
+          <div class="cl"><span class="n">5</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">6</span><span class="m"></span><span>CENT = <span class="ty">Decimal</span>(<span class="str">"0.01"</span>)</span></div>
+          <div class="cl"><span class="n">7</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">8</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">9</span><span class="m"></span><span>@<span class="fn">dataclass</span>(frozen=<span class="kw">True</span>)</span></div>
+          <div class="cl"><span class="n">10</span><span class="m"></span><span><span class="kw">class</span> <span class="ty">Line</span>:</span></div>
+          <div class="cl"><span class="n">11</span><span class="m"></span><span>    description: <span class="ty">str</span></span></div>
+          <div class="cl"><span class="n">12</span><span class="m"></span><span>    quantity: <span class="ty">int</span></span></div>
+          <div class="cl"><span class="n">13</span><span class="m"></span><span>    unit_price: <span class="ty">Decimal</span></span></div>
+          <div class="cl"><span class="n">14</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">15</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">16</span><span class="m"></span><span><span class="kw">def</span> <span class="fn">subtotal</span>(lines: <span class="ty">list</span>[<span class="ty">Line</span>]) -&gt; <span class="ty">Decimal</span>:</span></div>
+          <div class="cl"><span class="n">17</span><span class="m"></span><span>    <span class="kw">return</span> <span class="fn">sum</span>((line.quantity * line.unit_price <span class="kw">for</span> line <span class="kw">in</span> lines), <span class="ty">Decimal</span>(<span class="nu">0</span>))</span></div>
+          <div class="cl"><span class="n">18</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">19</span><span class="m"></span><span></span></div>
+          <div class="cl"><span class="n">20</span><span class="m"></span><span><span class="kw">def</span> <span class="fn">total</span>(lines: <span class="ty">list</span>[<span class="ty">Line</span>], discount: <span class="ty">Decimal</span>, tax_rate: <span class="ty">Decimal</span>) -&gt; <span class="ty">Decimal</span>:</span></div>
+          <div class="cl"><span class="n">21</span><span class="m"></span><span>    <span class="str">"""The amount due: the subtotal less the discount, plus tax on what's left."""</span></span></div>
+          <div class="cl d"><span class="n">22</span><span class="m">−</span><span>    taxed = <span class="fn">subtotal</span>(lines) * (<span class="nu">1</span> + tax_rate)</span></div>
+          <div class="cl d"><span class="n">23</span><span class="m">−</span><span>    <span class="kw">return</span> (taxed - discount).<span class="fn">quantize</span>(CENT, rounding=ROUND_HALF_UP)</span></div>
+          <div class="cl a"><span class="n">22</span><span class="m">+</span><span>    discounted = <span class="fn">subtotal</span>(lines) - discount</span></div>
+          <div class="cl a"><span class="n">23</span><span class="m">+</span><span>    <span class="kw">return</span> (discounted * (<span class="nu">1</span> + tax_rate)).<span class="fn">quantize</span>(CENT, rounding=ROUND_HALF_UP)</span></div>
+          <div class="cl fold"><span class="n">⋯</span><span class="m"></span><span>Lines 24–48 unchanged</span></div>
+        </div>
+        <div class="tests">
+          <div class="tsh"><svg class="i"><use href="#term"/></svg><b>RunTests</b><span style="color:var(--muted)">the whole project · before and after the edit</span><span class="sp"></span><span>0.17 s each</span></div>
+          <div class="tgrid">
+            <div class="hd">test_invoice.py</div><div class="hd">Step 2 · before</div><div class="hd">Step 4 · after</div>
+            <div><code>test_subtotal_sums_lines</code></div><div><span class="ok">✓</span></div><div><span class="ok">✓</span></div>
+            <div><code>test_no_discount</code></div><div><span class="ok">✓</span></div><div><span class="ok">✓</span></div>
+            <div><code>test_rounds_half_up</code></div><div><span class="ok">✓</span></div><div><span class="ok">✓</span></div>
+            <div class="hl"><code>test_discount_comes_off_before_tax</code><span style="color:var(--faint);font-size:12px;margin-left:6px">365.31 != 363.00</span></div><div class="hl"><span class="no">✕</span></div><div class="hl"><span class="ok">✓</span></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="hood">
+      <div>
+        <div class="lbl"><span>What's in context · 9% of the way to a compaction at 200,000</span><b>17,420 tokens</b></div>
+        <div class="cbar"><span style="width:2%;background:#ececf1"></span><span style="width:16%;background:var(--accent)"></span><span style="width:5%;background:#f0a07a"></span><span style="width:3%;background:var(--green)"></span><span class="rest"></span></div>
+      </div>
+      <div>
+        <div class="lbl"><span>Model calls in turn 1 · by time</span><b>5 · 4.1 s</b></div>
+        <div class="calls"><i class="c" style="height:100%" title="Read"></i><i class="c" style="height:33%"></i><i class="c" style="height:100%"></i><i class="c" style="height:33%"></i><i class="c" style="height:87%"></i></div>
+        <div class="callnames"><span>Read</span><span>RunTests</span><span>Edit</span><span>RunTests</span><span>Answer</span></div>
+      </div>
+      <div><div class="lbl"><span>Cost so far</span></div><div class="big">$0.095</div></div>
+      <div><div class="lbl"><span>Cache hit rate</span></div><div class="big">81%</div></div>
+      <div class="open"><span class="ob"><svg class="i"><use href="#expand"/></svg>Inspect</span></div>
+    </footer>
+  </div>
+</div>
+</body>
+</html>
