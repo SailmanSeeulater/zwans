@@ -332,6 +332,44 @@ other `ZWANS_*` variables. Add `--executor jail` on Linux to run commands in zwa
 The dated entries behind the sections above, newest first, as written at the time. Later
 entries sometimes correct earlier ones.
 
+### 2026-11-30: language servers on vs off: no difference, because the models went round them
+
+**Setup.** The long tier with `evals/configs/lsp-on.toml` (pyright 1.1.390 installed) and
+without: Haiku 5.5 low three attempts per task each way, run side by side, and Sonnet 5.5
+low one attempt per task with servers on, against its twelve attempts without from the
+day before. $8.89 in all. Reports: `evals/reports/20261130-long-{haiku55-low-lsp-on,haiku55-low-lsp-off,sonnet55-low-lsp-on}`.
+
+The first probe found a bug before any of this could mean anything: told the client
+supported workspace folders, pyright started and then never analysed a file, so no edit
+had ever heard about a type error from it. Fixed in `lsp/client.py`, with a test that runs
+the real pyright when it's installed.
+
+| Task | Haiku on | Haiku off | Sonnet on | Sonnet off (11-29/30) |
+|---|---|---|---|---|
+| ledger-exact-money | 2/3 | 0/3 | 1/1 | 2/2 |
+| clinic-zoned-bookings | 0/3 | 2/3 | 1/1 | 2/2 |
+| wiki-trash-restore | 1/3 | 1/3 | 1/1 | 2/2 |
+| helpdesk-agent-roles | 1/3 | 0/3 | 1/1 | 2/2 |
+| crm-merge-contacts | 3/3 | 2/3 | 0/1 | 0/2 |
+| catalog-product-variants | 0/3 | 3/3 | 1/1 | 2/2 |
+| **Passed** | 7/18 | 8/18 | 5/6 | 10/12 |
+| **$ per attempt** | 0.11 | 0.10 | 0.85 | 0.87 |
+| **Model calls** | 44.5 | 42.0 | 23.2 | 24.6 |
+
+**No difference either way.** Haiku's per-task results swing from 0/3 to 3/3 between two
+identical-but-for-servers runs (catalog, ledger), so 7 against 8 is noise; half its
+attempts on both sides stopped at the 50-step limit. Sonnet's on and off rates are the same
+83%, and its one miss was crm's "in A's place" sentence again.
+
+**Why: the feedback never reached the work.** A server's errors come back after an Edit,
+Write or MultiEdit, and only then. Sonnet made its changes with Bash: 5 to 17 commands per
+attempt wrote files (Python scripts replacing text across many files, `cat >`, `sed -i`).
+In five of its six attempts it never called an edit tool, so pyright was never even started. Haiku used the edit tools 53
+times in 18 attempts; 17 of those edits came back with errors, and one attempt used the
+`Lsp` tool (4 calls). So the feature as built can't help a model that edits through the
+shell, which on this tier is how the stronger model works. The next step is to check the
+files a Bash command changed as well, then measure again.
+
 ### 2026-11-29: two more Sonnet attempts per long task, 10/12
 
 **Setup.** Two more attempts per long task on `claude-sonnet-5-5` low, with the fixed tests,
