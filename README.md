@@ -1430,6 +1430,14 @@ one says so. A session that was open when the server stopped is resumed when you
   first prompt. The bin deletes it after you press Delete: its conversation, transcript and
   kept tool output go, and the files it changed stay. The *Find a session* box searches every
   saved session by its title, folder or model, and so does the ⌘K palette.
+- **Diagrams:** a ` ```mermaid ` block in a reply is drawn as its diagram (flowcharts,
+  sequence, class, state and ER diagrams, timelines, Gantt and pie charts), with *Source* to
+  see the text, and in the dark themes' colors when one is on. A diagram still being written
+  shows as text until it settles; one that doesn't parse stays text, with why. The model's
+  text can be steered by what it read, so a diagram is drawn at Mermaid's strict level and
+  shown as a picture: nothing in it can run a script, follow a link or load anything, and
+  directives inside it (`%%{init}%%`, front matter `config:`) are taken out. Mermaid loads
+  the first time a diagram is shown.
 - **While it works:** a line under the conversation says what it's doing: *Reading*
   `src/app.py`, *Running the tests*, *Writing*, *Thinking* or *Waiting for you*, with the
   time so far and the tokens written this turn. The browser tab's title and the session's dot
