@@ -206,6 +206,14 @@ class PlanModeChanged(_Event):
     approved: bool = False
 
 
+class AgentChanged(_Event):
+    """The session's agent changed (primary.py): `name` is the agent type now on, or None
+    for none."""
+
+    type: Literal["agent_changed"] = "agent_changed"
+    name: str | None = None
+
+
 class Error(_Event):
     type: Literal["error"] = "error"
     message: str
@@ -231,6 +239,7 @@ type Event = (
     | LoopEnded
     | Rewound
     | PlanModeChanged
+    | AgentChanged
     | Error
 )
 

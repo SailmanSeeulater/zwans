@@ -23,6 +23,13 @@ works in a copy of the workspace, its changes applied when it finishes (isolatio
 several can edit at once ("worktree", as Claude Code calls it, means the same). The rest of
 the file is its instructions, given to it on top of the session's prompt.
 
+An agent type can also be the session's own agent, chosen with /agent or --agent, as
+OpenCode's primary agents are (see primary.py). `mode: subagent` keeps it to the Task tool,
+`mode: primary` keeps it out of the Task tool, and left out it can be either. `permissions:
+read-only` (or `ask`) makes the policy stricter while it's the session's agent; it never
+makes it looser, so an agent file that came with a project can't let anything run that the
+policy wouldn't.
+
 The model sees each type's name and description in the Task tool's description and starts
 one with Task(agent="reviewer", ...), so a cheap, read-only reviewer is the same every time
 rather than whatever the model thought to ask for that day.
@@ -31,8 +38,18 @@ rather than whatever the model thought to ask for that day.
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from zwans.ext.skills import split_front_matter
+
+type Permission = Literal["read-only", "ask", "auto"]
+PERMISSIONS: dict[str, Permission] = {
+    "read-only": "read-only",
+    "readonly": "read-only",
+    "ask": "ask",
+    "auto": "auto",
+}
+
 
 # The agent types that come with Zwans, such as explore.
 BUILTIN = Path(__file__).resolve().parent.parent / "agents"
@@ -55,6 +72,18 @@ class AgentType:
     tools: tuple[str, ...] | None = None  # None: all the session's
     max_steps: int | None = None  # None: subagent_max_steps
     isolated: bool = False  # works in a copy of the workspace (isolation.py)
+    # Where it can be used: as the session's agent ("primary"), by Task ("subagent"), or both
+    mode: Literal["primary", "subagent", "all"] = "all"
+    # The mode the policy works in at most while it's the session's agent, or None
+    permissions: Permission | None = None
+
+    @property
+    def subagent(self) -> bool:
+        return self.mode != "primary"
+
+    @property
+    def primary(self) -> bool:
+        return self.mode != "subagent"
 
 
 def find_agents(folders: list[Path]) -> list[AgentType]:
@@ -96,6 +125,7 @@ def load_agent(file: Path) -> AgentType | None:
     model = MODEL_ALIASES.get(model.lower(), model)
     tools = [t.strip() for t in re.split(r"[,\s]+", fields.get("tools", "")) if t.strip()]
     steps = fields.get("max_steps", "").strip()
+    mode = fields.get("mode", "").strip().lower()
     return AgentType(
         name=name,
         description=description,
@@ -105,4 +135,6 @@ def load_agent(file: Path) -> AgentType | None:
         tools=tuple(tools) if tools else None,
         max_steps=int(steps) if steps.isdigit() and int(steps) > 0 else None,
         isolated=fields.get("isolation", "").strip().lower() in ("copy", "worktree"),
+        mode="primary" if mode == "primary" else "subagent" if mode == "subagent" else "all",
+        permissions=PERMISSIONS.get(fields.get("permissions", "").strip().lower()),
     )

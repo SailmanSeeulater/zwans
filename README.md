@@ -85,7 +85,7 @@ Commands the agent runs never see these variables.
 zwans                                        # chat in the current folder
 zwans run "make the tests pass" -w path/to/project
 zwans sessions                               # list saved sessions
-zwans agents                                 # the agent types subagents can start as
+zwans agents                                 # the agent types, for subagents and /agent
 zwans --resume 20261008-1412                 # continue one (the start of its id is enough)
 zwans --resume 20261008-1412 --rewind 3      # continue from the end of turn 3
 zwans replay 20261008-1412                   # save it as an HTML page that plays it back
@@ -608,6 +608,42 @@ To have the model split up a task, say how in the prompt:
 zwans run --mode read-only "Audit src/zwans/tools: start one reviewer agent per file, in parallel, then check what they report and list the real bugs."
 ```
 
+#### Working as an agent
+
+An agent type can also be the session's own agent, as OpenCode's primary agents are:
+`/agent reviewer` in the chat, `--agent reviewer` on the command line, or `/agent reviewer`
+in the web UI's message box. `/agent` alone lists the types there are, and `/agent off` goes
+back to none. While one is on:
+
+- its instructions go with each message you send, so the conversation works as that agent.
+  They travel in your message, like plan mode's note, rather than in the system prompt, so
+  the earlier turns stay cached, and you don't see them in the conversation;
+- a call to a tool its `tools` don't list is refused, and the model is told why. The tools
+  stay offered, which keeps the cache too;
+- its `model`, if it names one, is the session's model until you switch it off;
+- `permissions: read-only` (or `ask`) makes the policy stricter while it's on. An agent never
+  makes the policy looser, so a project's agent file can't let anything run that your policy
+  wouldn't; `permissions: auto` does nothing under an `ask` policy.
+
+Two lines in an agent file's header say where it can be used: `mode: primary` keeps it out
+of the Task tool, and `mode: subagent` keeps it out of `/agent` (as `coder` is, since it
+works in a copy of the workspace). Left out, it can be either. A docs writer that may only
+read code and write Markdown, on a cheaper model, looks like this:
+
+```markdown
+---
+description: Writes and updates the docs to match the code.
+mode: primary
+model: claude-sonnet-5-5
+tools: Read, Glob, Grep, Outline, Write, Edit
+---
+You keep README.md and docs/ in step with the code. Read the code before you describe it,
+and never change a source file.
+```
+
+The session's header in the web UI shows the agent's name. Which agent is on isn't saved
+with the session, so a resumed session starts without one.
+
 #### Isolated subagents
 
 Subagents started in one response run at the same time, and normally in the same folder, so
@@ -762,6 +798,28 @@ A `loop` check in a project's file is a command that came with the folder, so Zw
 before running it, in the terminal or the web UI, and remembers the answer for that file
 as it is: a change to the file asks again. Your own files in `~/.zwans/commands` aren't
 asked about. A file can't take the name of one of Zwans's own commands.
+
+A command can put a shell command's output in its text, as OpenCode's do: !`...` is
+replaced with what the command printed, run in the workspace when you use it, before
+anything is sent. Inside one, `$ARGUMENTS` and `$1`... are quoted for the shell, so what
+you type after the name is always an argument, never another command. A failing command
+adds a line saying so, and one still running after 60 seconds is stopped.
+
+```markdown
+---
+description: Review what's changed
+---
+Review this change for bugs, then say what you'd test:
+
+!`git diff --stat`
+
+!`git diff -- $ARGUMENTS`
+```
+
+A project's command that runs something, whether a `loop` check or a !`...` command, is
+asked about first, as above, and the question lists what it runs. These commands run because
+you used the command, not because the model asked, so the permissions don't judge them.
+An `@path` in a command's text brings in that file in the terminal, as it does in a message.
 
 Every [skill](#skills) is a command too: `/debug pytest fails on the export` sends the
 `debug` skill's instructions with the task, for a model that wouldn't load the skill by

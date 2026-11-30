@@ -26,7 +26,7 @@ from zwans.executor.docker import SANDBOX_OS, DockerExecutor
 from zwans.executor.jail import JAIL_OS, JailExecutor
 from zwans.executor.local import LocalExecutor, find_bash
 from zwans.executor.seatbelt import SEATBELT_OS, SeatbeltError, SeatbeltExecutor
-from zwans.ext.agents import agent_folders, find_agents
+from zwans.ext.agents import AgentType, agent_folders, find_agents
 from zwans.ext.hooks import Hooks
 from zwans.ext.skills import find_skills, skill_folders
 from zwans.followthrough import follow_through_for
@@ -130,6 +130,7 @@ class OpenedSession:
     repaired: bool = False  # its last turn was cut off mid-tool
     had_turns: bool = False  # it had turns before, even if a rewind has dropped them all
     budget: Budget | None = None  # its spending cap, which /budget changes
+    agents: list[AgentType] = field(default_factory=list)  # its agent types (ext/agents.py)
 
     @property
     def id(self) -> str:
@@ -320,6 +321,9 @@ def open_session(
     )
     tools: list[Tool[Any]] = []
     changes: ShowChangesTool | None = None
+    agents: list[AgentType] = []
+    if not chat:
+        agents = find_agents(agent_folders(root, config.home, config.builtin_agents))
     servers: LanguageServers | None = None
     if config.lsp and not chat and executor.interactive:  # a server must keep running
         servers = LanguageServers(root, server_specs(config.lsp_servers))
@@ -376,14 +380,14 @@ def open_session(
         if skills:
             tools.append(SkillTool(skills))
         if config.subagents:
-            agents = find_agents(agent_folders(root, config.home, config.builtin_agents))
             no_copies = (
                 f"commands run in the {config.executor} executor, which sees only the workspace"
                 if config.executor in ("docker", "jail")
                 else None
             )
             isolation = Isolation(root, config.home, info.id, problem=no_copies)
-            tools.append(TaskTool(config.subagent_max_steps, agents, isolation))
+            subagents = [agent for agent in agents if agent.subagent]
+            tools.append(TaskTool(config.subagent_max_steps, subagents, isolation))
     # Charts are drawn in the web UI, for a session or a chat; the terminal gets their summary.
     tools.append(ChartTool())
     if config.web:
@@ -462,7 +466,30 @@ def open_session(
         resumed=resume is not None,
         repaired=repaired,
         had_turns=had_turns,
+        agents=agents,
     )
+
+
+def choose_agent(opened: OpenedSession, name: str | None) -> AgentType | None:
+    """Make the agent type called `name` the session's agent (primary.py), or none for None
+    or "off". Returns the agent now on. Raises ConfigError for a name that isn't one, a type
+    that's only for the Task tool, or a model that can't be used."""
+    session = opened.session
+    if not name or name == "off":
+        session.set_agent(None)
+    else:
+        found = next((agent for agent in opened.agents if agent.name == name), None)
+        if found is None:
+            names = ", ".join(agent.name for agent in opened.agents if agent.primary) or "none"
+            raise ConfigError(f"There's no agent type called {name}. The ones there are: {names}.")
+        if not found.primary:
+            raise ConfigError(f"{name} is only for subagents: its file says mode: subagent.")
+        try:
+            session.set_agent(found)
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from exc
+    opened.model = str(getattr(session.provider, "model", "") or opened.model)
+    return session.agent
 
 
 class _ModelSaver:

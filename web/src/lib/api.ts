@@ -164,6 +164,8 @@ export interface TrustQuestion {
   name: string;
   argument: string;
   check: string;
+  /** Everything it runs: its check, and the commands in its text, with when each runs. */
+  runs?: string;
   path: string;
 }
 
@@ -189,6 +191,9 @@ export interface SessionStatus {
   budget?: number | null;
   /** Plan mode: the model looks and proposes, and nothing changes until the plan is approved. */
   planning?: boolean;
+  /** The agent type the session works as (/agent), and the ones it could. */
+  agent?: string | null;
+  agents?: { name: string; description: string }[];
   /** The model runs on this machine. */
   local?: boolean;
   /** Who a stuck local session can hand its task to; null when no one. */

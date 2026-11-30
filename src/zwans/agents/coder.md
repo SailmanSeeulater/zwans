@@ -4,6 +4,7 @@ description: Writes or changes code to a precise brief, in its own copy of the w
 tools: Read, Glob, Grep, Outline, References, Edit, MultiEdit, Write, Bash, RunTests, Diagnostics
 max_steps: 40
 isolation: copy
+mode: subagent
 ---
 You implement one brief, exactly. Other coders may be working on other parts at the same
 time, each in their own copy, so stay inside what you were asked to change.
