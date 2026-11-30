@@ -43,7 +43,8 @@ CAPABILITIES: dict[str, Any] = {
     },
     "workspace": {
         "configuration": True,
-        "workspaceFolders": True,
+        # Not "workspaceFolders": pyright, told the client has them, starts but never looks
+        # at a file (1.1.390). The folder still goes in the initialize request's params.
         "symbol": {},
         # A rename's edits come with each file's version, so stale ones can be refused. A
         # file may be renamed with them (rust-analyzer renames a module's file), but not

@@ -142,6 +142,22 @@ def test_a_server_that_cant_start_is_remembered(tmp_path: Path, ctx: ToolContext
     assert servers.to_approve(["app.py"]) == []
 
 
+@pytest.mark.skipif(not shutil.which("pyright-langserver"), reason="pyright isn't installed")
+def test_a_real_pyright_reports_a_type_error(tmp_path: Path, ctx: ToolContext) -> None:
+    # The fake server answers whatever the client says it can do; pyright 1.1.390 went
+    # silent when the client said it had workspace folders.
+    (tmp_path / "app.py").write_text("x: int = 'no'\n", encoding="utf-8")
+    pyright = next(spec for spec in BUILT_IN if spec.name == "pyright")
+    servers = LanguageServers(tmp_path, [pyright])
+    servers.approve(pyright)
+    assert isinstance(ctx.executor, LocalExecutor)
+
+    note = run(checked(servers, ctx.executor, "app.py", None))
+
+    assert note.startswith("pyright now reports 1 error in app.py:\n  1:10 Type")
+    assert "[reportAssignmentType]" in note
+
+
 def test_the_first_installed_server_for_a_file_is_used(tmp_path: Path) -> None:
     missing = ServerSpec("missing", "Python", (".py",), ("no-such-language-server",))
     present = ServerSpec("present", "Python", (".py", ".pyi"), (Path(sys.executable).name,))
