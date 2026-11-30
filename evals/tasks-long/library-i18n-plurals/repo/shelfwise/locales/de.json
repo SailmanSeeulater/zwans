@@ -1,0 +1,342 @@
+{
+  "format.date": "%d.%m.%Y",
+  "language.name": "Deutsch",
+  "cli.error": "Fehler: {message}",
+  "error.not_a_date": "Kein Datum: '{text}' (Format JJJJ-MM-TT).",
+  "error.nothing_to_undo": "Es gibt nichts rückgängig zu machen.",
+  "error.no_policy_setting": "Keine Regel namens '{name}'.",
+  "error.not_whole_number": "'{value}' ist keine ganze Zahl.",
+  "error.policy_minimum": "{name} darf nicht kleiner als {minimum} sein.",
+  "error.not_json": "{path} ist kein gültiges JSON ({reason}, Zeile {line}).",
+  "error.cant_read": "{path} kann nicht gelesen werden: {reason}.",
+  "error.cant_write": "{path} kann nicht geschrieben werden: {reason}.",
+  "error.not_data_file": "{path} ist keine shelfwise-Datendatei.",
+  "error.no_file": "Diese Bibliothek hat keine Datei zum Speichern.",
+  "error.no_table": "Keine Tabelle '{name}'.",
+  "error.unknown_version": "Unbekannte Version der Datendatei: {version}.",
+  "error.newer_version": "Diese Datendatei stammt von einem neueren shelfwise (Version {version}).",
+  "error.nothing_to_back_up": "Unter {path} gibt es noch keine Datendatei zum Sichern.",
+  "error.backup_unreadable": "{file} kann nicht wiederhergestellt werden: {reason}",
+  "error.no_backup": "Keine Sicherung unter {path}.",
+  "error.not_saved": "Diese Bibliothek ist in keiner Datei gespeichert.",
+  "error.bad_branch_code": "'{code}' ist kein Zweigstellenkürzel (2-12 Buchstaben, Ziffern oder Bindestriche).",
+  "error.branch_code_taken": "Es gibt schon eine Zweigstelle mit dem Kürzel {code}.",
+  "error.branch_needs_name": "Eine Zweigstelle braucht einen Namen.",
+  "error.no_branch": "Keine Zweigstelle '{ref}'.",
+  "error.branch_closed": "{branch} ist geschlossen.",
+  "error.branch_already_open": "{branch} ist bereits geöffnet.",
+  "error.branch_already_closed": "{branch} ist bereits geschlossen.",
+  "error.empty_title": "Ein Titel darf nicht leer sein.",
+  "error.no_title_field": "Titel haben kein Feld '{field}'.",
+  "error.no_title": "Kein Titel '{id}'.",
+  "error.bad_isbn": "'{isbn}' ist keine gültige ISBN.",
+  "error.isbn_taken": "Die ISBN {isbn} gehört schon zu {id}.",
+  "error.bad_year": "'{year}' ist kein Jahr.",
+  "error.barcode_taken": "Der Barcode {barcode} ist schon vergeben.",
+  "error.no_copy": "Kein Exemplar mit dem Barcode {barcode}.",
+  "error.copy_already_lost": "{barcode} ist bereits als verloren markiert.",
+  "error.copy_already_withdrawn": "{barcode} ist bereits ausgesondert.",
+  "error.copy_on_loan_withdraw": "{barcode} ist ausgeliehen; bitte zuerst zurückbuchen.",
+  "error.bad_email": "'{email}' ist keine E-Mail-Adresse.",
+  "error.member_needs_name": "Ein Mitglied braucht einen Namen.",
+  "error.bad_card": "'{card}' ist keine Ausweisnummer (6 bis 14 Ziffern).",
+  "error.card_taken": "Der Ausweis {card} gehört schon jemandem.",
+  "error.no_member": "Kein Mitglied '{ref}'.",
+  "error.no_member_field": "Mitglieder haben kein Feld '{field}'.",
+  "error.member_left": "{name} ist kein Mitglied mehr.",
+  "error.card_blocked": "Der Ausweis {card} ist bis {until} gesperrt.",
+  "error.still_has_loans": {
+    "one": "{name} hat noch 1 Medium ausgeliehen.",
+    "other": "{name} hat noch {count} Medien ausgeliehen."
+  },
+  "error.not_blocked": "Der Ausweis von {name} ist nicht gesperrt.",
+  "error.bad_language": "'{code}' ist keine Sprache, die shelfwise spricht (en, de, pl, fr).",
+  "error.no_hold": "Keine Vormerkung '{id}'.",
+  "error.too_many_holds": {
+    "one": "{name} hat schon 1 Vormerkung, mehr sind nicht erlaubt.",
+    "other": "{name} hat schon {count} Vormerkungen, mehr sind nicht erlaubt."
+  },
+  "error.already_holding": "{name} hat {title} schon vorgemerkt.",
+  "error.nothing_to_lend": "Von {title} gibt es kein ausleihbares Exemplar.",
+  "error.hold_shelf_other": "{barcode} liegt im Abholregal für ein anderes Mitglied.",
+  "error.hold_not_active": "Die Vormerkung {id} ist nicht mehr aktiv.",
+  "error.copy_on_loan": "{barcode} ist bereits ausgeliehen.",
+  "error.copy_in_transit": "{barcode} ist unterwegs.",
+  "error.copy_lost": "{barcode} ist als verloren markiert.",
+  "error.copy_withdrawn": "{barcode} wurde ausgesondert.",
+  "error.too_many_loans": {
+    "one": "{name} hat schon 1 Medium ausgeliehen, mehr sind nicht erlaubt.",
+    "other": "{name} hat schon {count} Medien ausgeliehen, mehr sind nicht erlaubt."
+  },
+  "error.not_on_loan": "{barcode} ist nicht ausgeliehen.",
+  "error.no_renewals_left": "{barcode} kann nicht mehr verlängert werden.",
+  "error.renew_waiting": {
+    "one": "{barcode} kann nicht verlängert werden: 1 Mitglied wartet darauf.",
+    "other": "{barcode} kann nicht verlängert werden: {count} Mitglieder warten darauf."
+  },
+  "error.not_in_transit": "{barcode} ist nicht unterwegs.",
+  "error.wrong_branch": "{barcode} ist unterwegs nach {branch}, nicht hierher.",
+  "error.no_notice": "Keine Benachrichtigung '{id}'.",
+  "error.missing_column": "Die Datei hat keine Spalte '{column}'.",
+  "error.bad_copies": "'{text}' ist keine Anzahl von Exemplaren.",
+  "error.row_no_title": "Die Zeile hat keinen Titel.",
+  "error.copies_need_branch": "Exemplare brauchen eine Zweigstelle.",
+  "error.library_needs_name": "Die Bibliothek braucht einen Namen.",
+  "error.which_member": "Welches Mitglied? Bitte eine Kennung oder Ausweisnummer angeben.",
+  "error.period_backwards": "Der Zeitraum endet, bevor er beginnt.",
+  "branch.added": "Zweigstelle {code} angelegt: {name}.",
+  "branch.none": "Noch keine Zweigstellen.",
+  "branch.closed_flag": "(geschlossen)",
+  "branch.closed": "{name} geschlossen.",
+  "branch.reopened": "{name} wieder geöffnet.",
+  "transfers.none": "Nichts ist unterwegs.",
+  "transfers.line": "{barcode}  {source} -> {target}  seit {date}",
+  "receive.done": "{barcode} in {branch} angekommen.",
+  "library.renamed": "Die Bibliothek heißt jetzt {name}.",
+  "library.language_set": "Die Sprache der Bibliothek ist jetzt {language}.",
+  "library.language_line": "Standardsprache: {language}",
+  "policy.set": "{name} ist jetzt {value}.",
+  "route.hold_shelf": "{barcode} ins Abholregal für {member} legen (Vormerkung {hold}).",
+  "route.to_hold": "{barcode} für die Vormerkung {hold} nach {branch} schicken.",
+  "route.home": "{barcode} zurück nach {branch} schicken.",
+  "route.shelf": "{barcode} zurück ins Regal stellen.",
+  "title.added": "{id} angelegt: {title}.",
+  "title.by": "von {author}",
+  "title.published": "erschienen {year}",
+  "title.isbn": "ISBN {isbn}",
+  "title.subjects": "Schlagwörter: {subjects}",
+  "title.availability": {
+    "one": "{available} von 1 Exemplar im Regal",
+    "other": "{available} von {count} Exemplaren im Regal"
+  },
+  "title.waiting": {
+    "one": "1 Mitglied wartet",
+    "other": "{count} Mitglieder warten"
+  },
+  "title.none": "Der Katalog ist leer.",
+  "title.updated": "{id} geändert.",
+  "copy.added": "Exemplar {barcode} von {title} in {branch} angelegt.",
+  "copy.status": "Status: {status}",
+  "copy.at": "Standort: {branch}",
+  "copy.home": "Heimat: {branch}",
+  "copy.on_loan": "ausgeliehen an {member}, fällig am {due}",
+  "copy.lost": "{barcode} als verloren markiert.",
+  "copy.withdrawn": "{barcode} ausgesondert.",
+  "search.none": "Nichts passt zu '{text}'.",
+  "status.copy.available": "im Regal",
+  "status.copy.on_loan": "ausgeliehen",
+  "status.copy.in_transit": "unterwegs",
+  "status.copy.on_hold_shelf": "im Abholregal",
+  "status.copy.lost": "verloren",
+  "status.copy.withdrawn": "ausgesondert",
+  "status.hold.waiting": "wartet",
+  "status.hold.in_transit": "unterwegs",
+  "status.hold.ready": "abholbereit",
+  "status.hold.collected": "abgeholt",
+  "status.hold.cancelled": "storniert",
+  "status.hold.expired": "abgelaufen",
+  "member.added": "{id} {name} angelegt (Ausweis {card}).",
+  "member.card": "Ausweis {card}",
+  "member.email": "E-Mail {email}",
+  "member.branch": "Heimatzweigstelle {branch}",
+  "member.joined": "Mitglied seit {date}",
+  "member.blocked": "gesperrt bis {date}",
+  "member.left": "ist kein Mitglied mehr",
+  "member.language": "Sprache {language}",
+  "member.loans": {
+    "one": "1 Medium ausgeliehen",
+    "other": "{count} Medien ausgeliehen"
+  },
+  "member.holds": {
+    "one": "1 Vormerkung",
+    "other": "{count} Vormerkungen"
+  },
+  "member.none": "Noch keine Mitglieder.",
+  "member.blocked_flag": "(gesperrt)",
+  "member.left_flag": "(ausgetreten)",
+  "member.updated": "{id} geändert.",
+  "member.recorded_leaving": "Austritt von {name} eingetragen.",
+  "member.unblocked": "Ausweis von {name} entsperrt.",
+  "loans.none": "{name} hat nichts ausgeliehen.",
+  "loans.returned": "zurückgegeben am {date}",
+  "loans.due": "fällig am {date}",
+  "loans.late": {
+    "one": "(1 Tag überfällig)",
+    "other": "({count} Tage überfällig)"
+  },
+  "holds.none": "{name} hat keine Vormerkungen.",
+  "holds.line": "{status}, Abholung in {branch}",
+  "holds.until": "bis {date}",
+  "notices.none": "Keine Benachrichtigungen.",
+  "checkout.done": "{barcode} ({title}) an {member} ausgeliehen, fällig am {due}.",
+  "renew.done": "{barcode} verlängert, jetzt fällig am {due}.",
+  "renew.left": {
+    "one": "Noch 1 Verlängerung möglich.",
+    "other": "Noch {count} Verlängerungen möglich."
+  },
+  "checkin.done": "{barcode} ({title}) zurückgebucht.",
+  "checkin.late": {
+    "one": "Es war 1 Tag überfällig.",
+    "other": "Es war {count} Tage überfällig."
+  },
+  "checkin.blocked": "Der Ausweis von {member} ist bis {until} gesperrt.",
+  "hold.placed": "Vormerkung {id} auf {title} für {member} angelegt.",
+  "hold.ready_now": "Ein Exemplar liegt im Abholregal in {branch}.",
+  "hold.on_its_way": "Ein Exemplar ist unterwegs nach {branch}.",
+  "hold.ahead": {
+    "one": "1 Mitglied ist in der Warteschlange vorher dran.",
+    "other": "{count} Mitglieder sind in der Warteschlange vorher dran."
+  },
+  "hold.cancelled": "Vormerkung {id} storniert.",
+  "hold.queue_none": "Niemand wartet auf {title}.",
+  "hold.queue_line": "{position}. {member}  (vorgemerkt am {date})",
+  "daily.due_soon": {
+    "one": "1 Erinnerung geschrieben.",
+    "other": "{count} Erinnerungen geschrieben."
+  },
+  "daily.overdue": {
+    "one": "1 Mahnung geschrieben.",
+    "other": "{count} Mahnungen geschrieben."
+  },
+  "daily.expired": {
+    "one": "1 Vormerkung abgelaufen.",
+    "other": "{count} Vormerkungen abgelaufen."
+  },
+  "deliver.done": {
+    "one": "1 Benachrichtigung nach {folder} zugestellt.",
+    "other": "{count} Benachrichtigungen nach {folder} zugestellt."
+  },
+  "report.circulation.title": "Ausleihen vom {start} bis {end}",
+  "report.circulation.empty": "Noch keine Zweigstellen.",
+  "report.col.branch": "Zweigstelle",
+  "report.col.checkouts": "Ausleihen",
+  "report.col.returns": "Rückgaben",
+  "report.col.holds": "Vormerkungen",
+  "report.total": "Summe",
+  "report.overdue.title": "Überfällig am {date}",
+  "report.overdue.empty": "Nichts ist überfällig.",
+  "report.col.member": "Mitglied",
+  "report.col.card": "Ausweis",
+  "report.col.barcode": "Barcode",
+  "report.col.title": "Titel",
+  "report.col.due": "Fällig",
+  "report.col.late": "Überfällig",
+  "report.overdue.days": {
+    "one": "1 Tag",
+    "other": "{count} Tage"
+  },
+  "report.overdue.loans": {
+    "one": "1 Ausleihe ist überfällig.",
+    "other": "{count} Ausleihen sind überfällig."
+  },
+  "report.overdue.members": {
+    "one": "1 Mitglied hat überfällige Medien.",
+    "other": "{count} Mitglieder haben überfällige Medien."
+  },
+  "report.popular.title": "Am häufigsten ausgeliehen vom {start} bis {end}",
+  "report.popular.empty": "In dieser Zeit wurde nichts ausgeliehen.",
+  "report.col.rank": "#",
+  "report.col.author": "Autor",
+  "report.holds.title": "Vormerkungen",
+  "report.holds.empty": "Niemand wartet auf etwas.",
+  "report.col.waiting": "Wartend",
+  "report.col.copies": "Exemplare",
+  "import.added": {
+    "one": "1 Zeile hinzugefügt.",
+    "other": "{count} Zeilen hinzugefügt."
+  },
+  "import.updated": {
+    "one": "1 Zeile aktualisiert.",
+    "other": "{count} Zeilen aktualisiert."
+  },
+  "import.skipped": {
+    "one": "1 Zeile übersprungen:",
+    "other": "{count} Zeilen übersprungen:"
+  },
+  "import.skipped_line": "Zeile {line}: {reason}",
+  "export.wrote": {
+    "one": "1 Zeile nach {file} geschrieben.",
+    "other": "{count} Zeilen nach {file} geschrieben."
+  },
+  "backup.saved": "Sicherung unter {file} gespeichert.",
+  "backup.none": "Noch keine Sicherungen.",
+  "restore.done": "{file} wiederhergestellt.",
+  "count.members": {
+    "one": "1 Mitglied",
+    "other": "{count} Mitglieder"
+  },
+  "count.titles": {
+    "one": "1 Titel",
+    "other": "{count} Titel"
+  },
+  "count.copies": {
+    "one": "1 Exemplar",
+    "other": "{count} Exemplare"
+  },
+  "count.on_loan": {
+    "one": "1 Medium ausgeliehen",
+    "other": "{count} Medien ausgeliehen"
+  },
+  "count.holds_waiting": {
+    "one": "1 Vormerkung wartet",
+    "other": "{count} Vormerkungen warten"
+  },
+  "undo.done": "Rückgängig gemacht: {operation}.",
+  "history.none": "Es gibt nichts rückgängig zu machen.",
+  "history.line": {
+    "one": "{date}  {operation}  (1 Zeile)",
+    "other": "{date}  {operation}  ({count} Zeilen)"
+  },
+  "op.add_branch": "Zweigstelle anlegen",
+  "op.close_branch": "Zweigstelle schließen",
+  "op.open_branch": "Zweigstelle wieder öffnen",
+  "op.add_title": "Titel anlegen",
+  "op.edit_title": "Titel ändern",
+  "op.add_copy": "Exemplar anlegen",
+  "op.copy_lost": "Exemplar als verloren markieren",
+  "op.withdraw_copy": "Exemplar aussondern",
+  "op.add_member": "Mitglied anlegen",
+  "op.edit_member": "Mitglied ändern",
+  "op.member_leaves": "Austritt",
+  "op.unblock": "Ausweis entsperren",
+  "op.checkout": "Ausleihe",
+  "op.renew": "Verlängerung",
+  "op.checkin": "Rückgabe",
+  "op.place_hold": "Vormerkung",
+  "op.cancel_hold": "Vormerkung stornieren",
+  "op.receive": "Transport annehmen",
+  "op.daily": "Tageslauf",
+  "op.deliver": "Benachrichtigungen zustellen",
+  "op.import_titles": "Titel importieren",
+  "op.import_members": "Mitglieder importieren",
+  "op.set_policy": "Regeln ändern",
+  "op.rename_library": "Bibliothek umbenennen",
+  "op.set_language": "Sprache ändern",
+  "notice.greeting": "Hallo {name},",
+  "notice.signoff": "Ihre Bibliothek, {library}",
+  "notice.item_due": "- {title} ({barcode}), fällig am {due}",
+  "notice.welcome.subject": "Willkommen in der {library}",
+  "notice.welcome.body": {
+    "one": "Ihre Ausweisnummer ist {card}. Sie können 1 Medium gleichzeitig ausleihen.",
+    "other": "Ihre Ausweisnummer ist {card}. Sie können bis zu {count} Medien gleichzeitig ausleihen."
+  },
+  "notice.due_soon.subject": {
+    "one": "1 Medium bald fällig",
+    "other": "{count} Medien bald fällig"
+  },
+  "notice.due_soon.body": "Diese Medien sind bald fällig:",
+  "notice.overdue.subject": "Überfällig: {title}",
+  "notice.overdue.body": {
+    "one": "{title} ({barcode}) war am {due} fällig und ist jetzt 1 Tag überfällig.",
+    "other": "{title} ({barcode}) war am {due} fällig und ist jetzt {count} Tage überfällig."
+  },
+  "notice.hold_ready.subject": "Abholbereit: {title}",
+  "notice.hold_ready.body": "{title} liegt bis {until} in {branch} für Sie bereit.",
+  "notice.hold_expired.subject": "Vormerkung abgelaufen: {title}",
+  "notice.hold_expired.body": "Sie haben {title} nicht bis {until} abgeholt, daher ist Ihre Vormerkung abgelaufen.",
+  "notice.blocked.subject": "Ihr Ausweis ist gesperrt",
+  "notice.blocked.body": {
+    "one": "Sie haben {title} 1 Tag zu spät zurückgegeben, daher ist Ihr Ausweis bis {until} gesperrt.",
+    "other": "Sie haben {title} {count} Tage zu spät zurückgegeben, daher ist Ihr Ausweis bis {until} gesperrt."
+  }
+}

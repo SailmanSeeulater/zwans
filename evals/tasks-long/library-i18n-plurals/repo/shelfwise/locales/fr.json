@@ -1,0 +1,340 @@
+{
+  "format.date": "%d/%m/%Y",
+  "language.name": "français",
+  "cli.error": "erreur : {message}",
+  "error.not_a_date": "Ce n'est pas une date : '{text}' (utilisez AAAA-MM-JJ).",
+  "error.nothing_to_undo": "Rien à annuler.",
+  "error.no_policy_setting": "Aucun réglage '{name}'.",
+  "error.not_whole_number": "'{value}' n'est pas un nombre entier.",
+  "error.policy_minimum": "{name} ne peut pas être inférieur à {minimum}.",
+  "error.not_json": "{path} n'est pas du JSON valide ({reason}, ligne {line}).",
+  "error.cant_read": "Impossible de lire {path} : {reason}.",
+  "error.cant_write": "Impossible d'écrire {path} : {reason}.",
+  "error.not_data_file": "{path} n'est pas un fichier de données shelfwise.",
+  "error.no_file": "Cette bibliothèque n'a pas de fichier où enregistrer.",
+  "error.no_table": "Aucune table '{name}'.",
+  "error.unknown_version": "Version de fichier de données inconnue : {version}.",
+  "error.newer_version": "Ce fichier de données vient d'un shelfwise plus récent (version {version}).",
+  "error.nothing_to_back_up": "Il n'y a pas encore de fichier de données à sauvegarder dans {path}.",
+  "error.backup_unreadable": "{file} ne peut pas être restauré : {reason}",
+  "error.no_backup": "Aucune sauvegarde dans {path}.",
+  "error.not_saved": "Cette bibliothèque n'est pas enregistrée dans un fichier.",
+  "error.bad_branch_code": "'{code}' n'est pas un code d'annexe (2 à 12 lettres, chiffres ou tirets).",
+  "error.branch_code_taken": "Il existe déjà une annexe avec le code {code}.",
+  "error.branch_needs_name": "Une annexe doit avoir un nom.",
+  "error.no_branch": "Aucune annexe '{ref}'.",
+  "error.branch_closed": "{branch} est fermée.",
+  "error.branch_already_open": "{branch} est déjà ouverte.",
+  "error.branch_already_closed": "{branch} est déjà fermée.",
+  "error.empty_title": "Un titre ne peut pas être vide.",
+  "error.no_title_field": "Les titres n'ont pas de champ '{field}'.",
+  "error.no_title": "Aucun titre '{id}'.",
+  "error.bad_isbn": "'{isbn}' n'est pas un ISBN valide.",
+  "error.isbn_taken": "L'ISBN {isbn} est déjà utilisé par {id}.",
+  "error.bad_year": "'{year}' n'est pas une année.",
+  "error.barcode_taken": "Le code-barres {barcode} est déjà utilisé.",
+  "error.no_copy": "Aucun exemplaire avec le code-barres {barcode}.",
+  "error.copy_already_lost": "{barcode} est déjà marqué perdu.",
+  "error.copy_already_withdrawn": "{barcode} est déjà retiré.",
+  "error.copy_on_loan_withdraw": "{barcode} est en prêt ; enregistrez d'abord le retour.",
+  "error.bad_email": "'{email}' n'est pas une adresse e-mail.",
+  "error.member_needs_name": "Un membre doit avoir un nom.",
+  "error.bad_card": "'{card}' n'est pas un numéro de carte (6 à 14 chiffres).",
+  "error.card_taken": "La carte {card} appartient déjà à quelqu'un.",
+  "error.no_member": "Aucun membre '{ref}'.",
+  "error.no_member_field": "Les membres n'ont pas de champ '{field}'.",
+  "error.member_left": "{name} a quitté la bibliothèque.",
+  "error.card_blocked": "La carte {card} est bloquée jusqu'au {until}.",
+  "error.still_has_loans": {
+    "one": "{name} a encore {count} prêt en cours.",
+    "other": "{name} a encore {count} prêts en cours."
+  },
+  "error.not_blocked": "La carte de {name} n'est pas bloquée.",
+  "error.bad_language": "'{code}' n'est pas une langue que shelfwise parle (en, de, pl, fr).",
+  "error.no_hold": "Aucune réservation '{id}'.",
+  "error.too_many_holds": {
+    "one": "{name} a déjà {count} réservation, le maximum autorisé.",
+    "other": "{name} a déjà {count} réservations, le maximum autorisé."
+  },
+  "error.already_holding": "{name} a déjà réservé {title}.",
+  "error.nothing_to_lend": "{title} n'a aucun exemplaire empruntable.",
+  "error.hold_shelf_other": "{barcode} est sur l'étagère des réservations pour un autre membre.",
+  "error.hold_not_active": "La réservation {id} n'est plus active.",
+  "error.copy_on_loan": "{barcode} est déjà en prêt.",
+  "error.copy_in_transit": "{barcode} est en transit.",
+  "error.copy_lost": "{barcode} est marqué perdu.",
+  "error.copy_withdrawn": "{barcode} a été retiré.",
+  "error.too_many_loans": {
+    "one": "{name} a déjà {count} prêt, le maximum autorisé.",
+    "other": "{name} a déjà {count} prêts, le maximum autorisé."
+  },
+  "error.not_on_loan": "{barcode} n'est pas en prêt.",
+  "error.no_renewals_left": "{barcode} n'a plus de prolongation possible.",
+  "error.renew_waiting": {
+    "one": "{barcode} ne peut pas être prolongé : {count} membre l'attend.",
+    "other": "{barcode} ne peut pas être prolongé : {count} membres l'attendent."
+  },
+  "error.not_in_transit": "{barcode} n'est pas en transit.",
+  "error.wrong_branch": "{barcode} est en route vers {branch}, pas ici.",
+  "error.no_notice": "Aucun avis '{id}'.",
+  "error.missing_column": "Le fichier n'a pas de colonne '{column}'.",
+  "error.bad_copies": "'{text}' n'est pas un nombre d'exemplaires.",
+  "error.row_no_title": "La ligne n'a pas de titre.",
+  "error.copies_need_branch": "Les exemplaires ont besoin d'une annexe.",
+  "error.library_needs_name": "La bibliothèque doit avoir un nom.",
+  "error.which_member": "Quel membre ? Donnez un identifiant ou un numéro de carte.",
+  "error.period_backwards": "La période se termine avant de commencer.",
+  "branch.added": "Annexe {code} ajoutée : {name}.",
+  "branch.none": "Pas encore d'annexes.",
+  "branch.closed_flag": "(fermée)",
+  "branch.closed": "{name} fermée.",
+  "branch.reopened": "{name} rouverte.",
+  "transfers.none": "Rien n'est en transit.",
+  "transfers.line": "{barcode}  {source} -> {target}  depuis le {date}",
+  "receive.done": "{barcode} reçu à {branch}.",
+  "library.renamed": "La bibliothèque s'appelle maintenant {name}.",
+  "library.language_set": "La langue de la bibliothèque est maintenant {language}.",
+  "library.language_line": "Langue par défaut : {language}",
+  "policy.set": "{name} vaut maintenant {value}.",
+  "route.hold_shelf": "Mettre {barcode} sur l'étagère des réservations pour {member} (réservation {hold}).",
+  "route.to_hold": "Envoyer {barcode} à {branch} pour la réservation {hold}.",
+  "route.home": "Renvoyer {barcode} chez lui, à {branch}.",
+  "route.shelf": "Remettre {barcode} en rayon.",
+  "title.added": "{id} ajouté : {title}.",
+  "title.by": "de {author}",
+  "title.published": "publié en {year}",
+  "title.isbn": "ISBN {isbn}",
+  "title.subjects": "sujets : {subjects}",
+  "title.availability": {
+    "one": "{available} sur {count} exemplaire en rayon",
+    "other": "{available} sur {count} exemplaires en rayon"
+  },
+  "title.waiting": {
+    "one": "{count} membre attend",
+    "other": "{count} membres attendent"
+  },
+  "title.none": "Le catalogue est vide.",
+  "title.updated": "{id} modifié.",
+  "copy.added": "Exemplaire {barcode} de {title} ajouté à {branch}.",
+  "copy.status": "état : {status}",
+  "copy.at": "lieu : {branch}",
+  "copy.home": "annexe d'origine : {branch}",
+  "copy.on_loan": "prêté à {member}, à rendre le {due}",
+  "copy.lost": "{barcode} marqué perdu.",
+  "copy.withdrawn": "{barcode} retiré.",
+  "search.none": "Rien ne correspond à '{text}'.",
+  "status.copy.available": "en rayon",
+  "status.copy.on_loan": "en prêt",
+  "status.copy.in_transit": "en transit",
+  "status.copy.on_hold_shelf": "sur l'étagère des réservations",
+  "status.copy.lost": "perdu",
+  "status.copy.withdrawn": "retiré",
+  "status.hold.waiting": "en attente",
+  "status.hold.in_transit": "en route",
+  "status.hold.ready": "prête à retirer",
+  "status.hold.collected": "retirée",
+  "status.hold.cancelled": "annulée",
+  "status.hold.expired": "expirée",
+  "member.added": "{id} {name} ajouté (carte {card}).",
+  "member.card": "carte {card}",
+  "member.email": "e-mail {email}",
+  "member.branch": "annexe de rattachement {branch}",
+  "member.joined": "inscrit le {date}",
+  "member.blocked": "bloqué jusqu'au {date}",
+  "member.left": "a quitté la bibliothèque",
+  "member.language": "langue {language}",
+  "member.loans": {
+    "one": "{count} document emprunté",
+    "other": "{count} documents empruntés"
+  },
+  "member.holds": {
+    "one": "{count} réservation",
+    "other": "{count} réservations"
+  },
+  "member.none": "Pas encore de membres.",
+  "member.blocked_flag": "(bloqué)",
+  "member.left_flag": "(parti)",
+  "member.updated": "{id} modifié.",
+  "member.recorded_leaving": "Départ de {name} enregistré.",
+  "member.unblocked": "Carte de {name} débloquée.",
+  "loans.none": "{name} n'a rien en prêt.",
+  "loans.returned": "rendu le {date}",
+  "loans.due": "à rendre le {date}",
+  "loans.late": {
+    "one": "({count} jour de retard)",
+    "other": "({count} jours de retard)"
+  },
+  "holds.none": "{name} n'a aucune réservation.",
+  "holds.line": "{status}, retrait à {branch}",
+  "holds.until": "jusqu'au {date}",
+  "notices.none": "Aucun avis.",
+  "checkout.done": "{barcode} ({title}) prêté à {member}, à rendre le {due}.",
+  "renew.done": "{barcode} prolongé, à rendre le {due}.",
+  "renew.left": {
+    "one": "{count} prolongation restante.",
+    "other": "{count} prolongations restantes."
+  },
+  "checkin.done": "Retour de {barcode} ({title}) enregistré.",
+  "checkin.late": {
+    "one": "Il avait {count} jour de retard.",
+    "other": "Il avait {count} jours de retard."
+  },
+  "checkin.blocked": "La carte de {member} est bloquée jusqu'au {until}.",
+  "hold.placed": "Réservation {id} de {title} pour {member} enregistrée.",
+  "hold.ready_now": "Un exemplaire attend sur l'étagère des réservations à {branch}.",
+  "hold.on_its_way": "Un exemplaire est en route vers {branch}.",
+  "hold.ahead": {
+    "one": "{count} membre avant vous dans la file.",
+    "other": "{count} membres avant vous dans la file."
+  },
+  "hold.cancelled": "Réservation {id} annulée.",
+  "hold.queue_none": "Personne n'attend {title}.",
+  "hold.queue_line": "{position}. {member}  (réservé le {date})",
+  "daily.due_soon": {
+    "one": "{count} rappel écrit.",
+    "other": "{count} rappels écrits."
+  },
+  "daily.overdue": {
+    "one": "{count} avis de retard écrit.",
+    "other": "{count} avis de retard écrits."
+  },
+  "daily.expired": {
+    "one": "{count} réservation expirée.",
+    "other": "{count} réservations expirées."
+  },
+  "deliver.done": {
+    "one": "{count} avis déposé dans {folder}.",
+    "other": "{count} avis déposés dans {folder}."
+  },
+  "report.circulation.title": "Circulation du {start} au {end}",
+  "report.circulation.empty": "Pas encore d'annexes.",
+  "report.col.branch": "Annexe",
+  "report.col.checkouts": "Prêts",
+  "report.col.returns": "Retours",
+  "report.col.holds": "Réservations",
+  "report.total": "Total",
+  "report.overdue.title": "En retard au {date}",
+  "report.overdue.empty": "Rien n'est en retard.",
+  "report.col.member": "Membre",
+  "report.col.card": "Carte",
+  "report.col.barcode": "Code-barres",
+  "report.col.title": "Titre",
+  "report.col.due": "Échéance",
+  "report.col.late": "Retard",
+  "report.overdue.days": {
+    "one": "{count} jour",
+    "other": "{count} jours"
+  },
+  "report.overdue.loans": {
+    "one": "{count} prêt est en retard.",
+    "other": "{count} prêts sont en retard."
+  },
+  "report.overdue.members": {
+    "one": "{count} membre a des documents en retard.",
+    "other": "{count} membres ont des documents en retard."
+  },
+  "report.popular.title": "Les plus empruntés du {start} au {end}",
+  "report.popular.empty": "Rien n'a été emprunté pendant cette période.",
+  "report.col.rank": "#",
+  "report.col.author": "Auteur",
+  "report.col.waiting": "En attente",
+  "report.col.copies": "Exemplaires",
+  "import.added": {
+    "one": "{count} ligne ajoutée.",
+    "other": "{count} lignes ajoutées."
+  },
+  "import.updated": {
+    "one": "{count} ligne mise à jour.",
+    "other": "{count} lignes mises à jour."
+  },
+  "import.skipped": {
+    "one": "{count} ligne ignorée :",
+    "other": "{count} lignes ignorées :"
+  },
+  "import.skipped_line": "ligne {line} : {reason}",
+  "export.wrote": {
+    "one": "{count} ligne écrite dans {file}.",
+    "other": "{count} lignes écrites dans {file}."
+  },
+  "backup.saved": "Sauvegarde enregistrée dans {file}.",
+  "backup.none": "Pas encore de sauvegardes.",
+  "restore.done": "{file} restauré.",
+  "count.members": {
+    "one": "{count} membre",
+    "other": "{count} membres"
+  },
+  "count.titles": {
+    "one": "{count} titre",
+    "other": "{count} titres"
+  },
+  "count.copies": {
+    "one": "{count} exemplaire",
+    "other": "{count} exemplaires"
+  },
+  "count.on_loan": {
+    "one": "{count} document en prêt",
+    "other": "{count} documents en prêt"
+  },
+  "count.holds_waiting": {
+    "one": "{count} réservation en attente",
+    "other": "{count} réservations en attente"
+  },
+  "undo.done": "Annulé : {operation}.",
+  "history.none": "Rien à annuler.",
+  "history.line": {
+    "one": "{date}  {operation}  ({count} ligne)",
+    "other": "{date}  {operation}  ({count} lignes)"
+  },
+  "op.add_branch": "ajout d'annexe",
+  "op.close_branch": "fermeture d'annexe",
+  "op.open_branch": "réouverture d'annexe",
+  "op.add_title": "ajout de titre",
+  "op.edit_title": "modification de titre",
+  "op.add_copy": "ajout d'exemplaire",
+  "op.copy_lost": "exemplaire perdu",
+  "op.withdraw_copy": "retrait d'exemplaire",
+  "op.add_member": "ajout de membre",
+  "op.edit_member": "modification de membre",
+  "op.member_leaves": "départ de membre",
+  "op.unblock": "déblocage de carte",
+  "op.checkout": "prêt",
+  "op.renew": "prolongation",
+  "op.checkin": "retour",
+  "op.place_hold": "réservation",
+  "op.cancel_hold": "annulation de réservation",
+  "op.receive": "réception de transfert",
+  "op.daily": "traitement quotidien",
+  "op.deliver": "envoi des avis",
+  "op.import_titles": "import de titres",
+  "op.import_members": "import de membres",
+  "op.set_policy": "changement de règles",
+  "op.rename_library": "renommage de la bibliothèque",
+  "op.set_language": "changement de langue",
+  "notice.greeting": "Bonjour {name},",
+  "notice.signoff": "Votre bibliothèque, {library}",
+  "notice.item_due": "- {title} ({barcode}), à rendre le {due}",
+  "notice.welcome.subject": "Bienvenue à {library}",
+  "notice.welcome.body": {
+    "one": "Votre numéro de carte est {card}. Vous pouvez emprunter {count} document à la fois.",
+    "other": "Votre numéro de carte est {card}. Vous pouvez emprunter jusqu'à {count} documents à la fois."
+  },
+  "notice.due_soon.subject": {
+    "one": "{count} document à rendre bientôt",
+    "other": "{count} documents à rendre bientôt"
+  },
+  "notice.due_soon.body": "Ces documents sont à rendre bientôt :",
+  "notice.overdue.subject": "En retard : {title}",
+  "notice.overdue.body": {
+    "one": "{title} ({barcode}) était à rendre le {due} et a maintenant {count} jour de retard.",
+    "other": "{title} ({barcode}) était à rendre le {due} et a maintenant {count} jours de retard."
+  },
+  "notice.hold_ready.subject": "Prêt à retirer : {title}",
+  "notice.hold_ready.body": "{title} vous attend à {branch} jusqu'au {until}.",
+  "notice.hold_expired.subject": "Réservation expirée : {title}",
+  "notice.hold_expired.body": "Vous n'avez pas retiré {title} avant le {until}, votre réservation a donc expiré.",
+  "notice.blocked.subject": "Votre carte est bloquée",
+  "notice.blocked.body": {
+    "one": "Vous avez rendu {title} avec {count} jour de retard, votre carte est donc bloquée jusqu'au {until}.",
+    "other": "Vous avez rendu {title} avec {count} jours de retard, votre carte est donc bloquée jusqu'au {until}."
+  }
+}

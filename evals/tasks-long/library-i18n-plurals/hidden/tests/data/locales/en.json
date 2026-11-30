@@ -1,0 +1,342 @@
+{
+  "format.date": "%Y-%m-%d",
+  "language.name": "English",
+  "cli.error": "error: {message}",
+  "error.not_a_date": "Not a date: '{text}' (use YYYY-MM-DD).",
+  "error.nothing_to_undo": "Nothing to undo.",
+  "error.no_policy_setting": "No policy setting '{name}'.",
+  "error.not_whole_number": "'{value}' is not a whole number.",
+  "error.policy_minimum": "{name} can't be less than {minimum}.",
+  "error.not_json": "{path} is not valid JSON ({reason}, line {line}).",
+  "error.cant_read": "Can't read {path}: {reason}.",
+  "error.cant_write": "Can't write {path}: {reason}.",
+  "error.not_data_file": "{path} is not a shelfwise data file.",
+  "error.no_file": "This library has no file to save to.",
+  "error.no_table": "No table '{name}'.",
+  "error.unknown_version": "Unknown data file version {version}.",
+  "error.newer_version": "This data file was written by a newer shelfwise (version {version}).",
+  "error.nothing_to_back_up": "There is no data file at {path} to back up yet.",
+  "error.backup_unreadable": "{file} can't be restored: {reason}",
+  "error.no_backup": "No backup at {path}.",
+  "error.not_saved": "This library isn't saved in a file.",
+  "error.bad_branch_code": "'{code}' is not a branch code (2-12 letters, digits or dashes).",
+  "error.branch_code_taken": "There is already a branch with the code {code}.",
+  "error.branch_needs_name": "A branch needs a name.",
+  "error.no_branch": "No branch '{ref}'.",
+  "error.branch_closed": "{branch} is closed.",
+  "error.branch_already_open": "{branch} is already open.",
+  "error.branch_already_closed": "{branch} is already closed.",
+  "error.empty_title": "A title can't be empty.",
+  "error.no_title_field": "Titles have no field '{field}'.",
+  "error.no_title": "No title '{id}'.",
+  "error.bad_isbn": "'{isbn}' is not a valid ISBN.",
+  "error.isbn_taken": "ISBN {isbn} is already used by {id}.",
+  "error.bad_year": "'{year}' is not a year.",
+  "error.barcode_taken": "The barcode {barcode} is already in use.",
+  "error.no_copy": "No copy with the barcode {barcode}.",
+  "error.copy_already_lost": "{barcode} is already marked lost.",
+  "error.copy_already_withdrawn": "{barcode} is already withdrawn.",
+  "error.copy_on_loan_withdraw": "{barcode} is on loan; check it in first.",
+  "error.bad_email": "'{email}' is not an email address.",
+  "error.member_needs_name": "A member needs a name.",
+  "error.bad_card": "'{card}' is not a card number (6 to 14 digits).",
+  "error.card_taken": "Card {card} already belongs to someone.",
+  "error.no_member": "No member '{ref}'.",
+  "error.no_member_field": "Members have no field '{field}'.",
+  "error.member_left": "{name} has left the library.",
+  "error.card_blocked": "Card {card} is blocked until {until}.",
+  "error.still_has_loans": {
+    "one": "{name} still has 1 loan out.",
+    "other": "{name} still has {count} loans out."
+  },
+  "error.not_blocked": "{name}'s card isn't blocked.",
+  "error.bad_language": "'{code}' is not a language shelfwise speaks (en, de, pl, fr).",
+  "error.no_hold": "No hold '{id}'.",
+  "error.too_many_holds": {
+    "one": "{name} already has 1 hold, the most allowed.",
+    "other": "{name} already has {count} holds, the most allowed."
+  },
+  "error.already_holding": "{name} already has a hold on {title}.",
+  "error.nothing_to_lend": "{title} has no copies that can be lent.",
+  "error.hold_shelf_other": "{barcode} is on the hold shelf for another member.",
+  "error.hold_not_active": "Hold {id} is no longer active.",
+  "error.copy_on_loan": "{barcode} is already on loan.",
+  "error.copy_in_transit": "{barcode} is in transit.",
+  "error.copy_lost": "{barcode} is marked lost.",
+  "error.copy_withdrawn": "{barcode} has been withdrawn.",
+  "error.too_many_loans": {
+    "one": "{name} already has 1 loan, the most allowed.",
+    "other": "{name} already has {count} loans, the most allowed."
+  },
+  "error.not_on_loan": "{barcode} is not on loan.",
+  "error.no_renewals_left": "{barcode} has no renewals left.",
+  "error.renew_waiting": {
+    "one": "{barcode} can't be renewed: 1 member is waiting for it.",
+    "other": "{barcode} can't be renewed: {count} members are waiting for it."
+  },
+  "error.not_in_transit": "{barcode} is not in transit.",
+  "error.wrong_branch": "{barcode} is on its way to {branch}, not here.",
+  "error.no_notice": "No notice '{id}'.",
+  "error.missing_column": "The file has no '{column}' column.",
+  "error.bad_copies": "'{text}' is not a number of copies.",
+  "error.row_no_title": "The row has no title.",
+  "error.copies_need_branch": "Copies need a branch.",
+  "error.library_needs_name": "The library needs a name.",
+  "error.which_member": "Which member? Give an id or a card number.",
+  "error.period_backwards": "The period ends before it starts.",
+  "branch.added": "Added branch {code}: {name}.",
+  "branch.none": "No branches yet.",
+  "branch.closed_flag": "(closed)",
+  "branch.closed": "Closed {name}.",
+  "branch.reopened": "Reopened {name}.",
+  "transfers.none": "Nothing is in transit.",
+  "transfers.line": "{barcode}  {source} -> {target}  since {date}",
+  "receive.done": "Received {barcode} at {branch}.",
+  "library.renamed": "The library is now called {name}.",
+  "library.language_set": "The library's language is now {language}.",
+  "library.language_line": "Default language: {language}",
+  "policy.set": "Set {name} to {value}.",
+  "route.hold_shelf": "Put {barcode} on the hold shelf for {member} (hold {hold}).",
+  "route.to_hold": "Send {barcode} to {branch} for hold {hold}.",
+  "route.home": "Send {barcode} home to {branch}.",
+  "route.shelf": "Put {barcode} back on the shelf.",
+  "title.added": "Added {id}: {title}.",
+  "title.by": "by {author}",
+  "title.published": "published {year}",
+  "title.isbn": "ISBN {isbn}",
+  "title.subjects": "subjects: {subjects}",
+  "title.availability": {
+    "one": "{available} of 1 copy on the shelf",
+    "other": "{available} of {count} copies on the shelf"
+  },
+  "title.waiting": {
+    "one": "1 member is waiting",
+    "other": "{count} members are waiting"
+  },
+  "title.none": "The catalogue is empty.",
+  "title.updated": "Updated {id}.",
+  "copy.added": "Added copy {barcode} of {title} at {branch}.",
+  "copy.status": "status: {status}",
+  "copy.at": "at: {branch}",
+  "copy.home": "home: {branch}",
+  "copy.on_loan": "on loan to {member}, due {due}",
+  "copy.lost": "Marked {barcode} as lost.",
+  "copy.withdrawn": "Withdrew {barcode}.",
+  "search.none": "Nothing matches '{text}'.",
+  "status.copy.available": "on the shelf",
+  "status.copy.on_loan": "on loan",
+  "status.copy.in_transit": "in transit",
+  "status.copy.on_hold_shelf": "on the hold shelf",
+  "status.copy.lost": "lost",
+  "status.copy.withdrawn": "withdrawn",
+  "status.hold.waiting": "waiting",
+  "status.hold.in_transit": "on its way",
+  "status.hold.ready": "ready for pickup",
+  "status.hold.collected": "collected",
+  "status.hold.cancelled": "cancelled",
+  "status.hold.expired": "expired",
+  "member.added": "Added {id} {name} (card {card}).",
+  "member.card": "card {card}",
+  "member.email": "email {email}",
+  "member.branch": "home branch {branch}",
+  "member.joined": "joined {date}",
+  "member.blocked": "blocked until {date}",
+  "member.left": "has left the library",
+  "member.language": "language {language}",
+  "member.loans": {
+    "one": "1 item on loan",
+    "other": "{count} items on loan"
+  },
+  "member.holds": {
+    "one": "1 hold",
+    "other": "{count} holds"
+  },
+  "member.none": "No members yet.",
+  "member.blocked_flag": "(blocked)",
+  "member.left_flag": "(left)",
+  "member.updated": "Updated {id}.",
+  "member.recorded_leaving": "Recorded that {name} has left.",
+  "member.unblocked": "Unblocked {name}'s card.",
+  "loans.none": "{name} has nothing on loan.",
+  "loans.returned": "returned {date}",
+  "loans.due": "due {date}",
+  "loans.late": {
+    "one": "(1 day late)",
+    "other": "({count} days late)"
+  },
+  "holds.none": "{name} has no holds.",
+  "holds.line": "{status}, pickup at {branch}",
+  "holds.until": "until {date}",
+  "notices.none": "No notices.",
+  "checkout.done": "Checked out {barcode} ({title}) to {member}, due {due}.",
+  "renew.done": "Renewed {barcode}, now due {due}.",
+  "renew.left": {
+    "one": "1 renewal left.",
+    "other": "{count} renewals left."
+  },
+  "checkin.done": "Checked in {barcode} ({title}).",
+  "checkin.late": {
+    "one": "It was 1 day late.",
+    "other": "It was {count} days late."
+  },
+  "checkin.blocked": "{member}'s card is blocked until {until}.",
+  "hold.placed": "Placed hold {id} on {title} for {member}.",
+  "hold.ready_now": "A copy is waiting on the hold shelf at {branch}.",
+  "hold.on_its_way": "A copy is on its way to {branch}.",
+  "hold.ahead": {
+    "one": "1 member is ahead in the queue.",
+    "other": "{count} members are ahead in the queue."
+  },
+  "hold.cancelled": "Cancelled hold {id}.",
+  "hold.queue_none": "Nobody is waiting for {title}.",
+  "hold.queue_line": "{position}. {member}  (placed {date})",
+  "daily.due_soon": {
+    "one": "Wrote 1 due-soon notice.",
+    "other": "Wrote {count} due-soon notices."
+  },
+  "daily.overdue": {
+    "one": "Wrote 1 overdue notice.",
+    "other": "Wrote {count} overdue notices."
+  },
+  "daily.expired": {
+    "one": "1 hold expired.",
+    "other": "{count} holds expired."
+  },
+  "deliver.done": {
+    "one": "Delivered 1 notice to {folder}.",
+    "other": "Delivered {count} notices to {folder}."
+  },
+  "report.circulation.title": "Circulation from {start} to {end}",
+  "report.circulation.empty": "No branches yet.",
+  "report.col.branch": "Branch",
+  "report.col.checkouts": "Checkouts",
+  "report.col.returns": "Returns",
+  "report.col.holds": "Holds",
+  "report.total": "Total",
+  "report.overdue.title": "Overdue on {date}",
+  "report.overdue.empty": "Nothing is overdue.",
+  "report.col.member": "Member",
+  "report.col.card": "Card",
+  "report.col.barcode": "Barcode",
+  "report.col.title": "Title",
+  "report.col.due": "Due",
+  "report.col.late": "Late",
+  "report.overdue.days": {
+    "one": "1 day",
+    "other": "{count} days"
+  },
+  "report.overdue.loans": {
+    "one": "1 loan is overdue.",
+    "other": "{count} loans are overdue."
+  },
+  "report.overdue.members": {
+    "one": "1 member has overdue items.",
+    "other": "{count} members have overdue items."
+  },
+  "report.popular.title": "Most borrowed from {start} to {end}",
+  "report.popular.empty": "Nothing was borrowed in that time.",
+  "report.col.rank": "#",
+  "report.col.author": "Author",
+  "report.holds.title": "Holds queue",
+  "report.holds.empty": "Nobody is waiting for anything.",
+  "report.col.waiting": "Waiting",
+  "report.col.copies": "Copies",
+  "import.added": {
+    "one": "Added 1 row.",
+    "other": "Added {count} rows."
+  },
+  "import.updated": {
+    "one": "Updated 1 row.",
+    "other": "Updated {count} rows."
+  },
+  "import.skipped": {
+    "one": "Skipped 1 row:",
+    "other": "Skipped {count} rows:"
+  },
+  "import.skipped_line": "line {line}: {reason}",
+  "export.wrote": {
+    "one": "Wrote 1 row to {file}.",
+    "other": "Wrote {count} rows to {file}."
+  },
+  "backup.saved": "Saved a backup to {file}.",
+  "backup.none": "No backups yet.",
+  "restore.done": "Restored {file}.",
+  "count.members": {
+    "one": "1 member",
+    "other": "{count} members"
+  },
+  "count.titles": {
+    "one": "1 title",
+    "other": "{count} titles"
+  },
+  "count.copies": {
+    "one": "1 copy",
+    "other": "{count} copies"
+  },
+  "count.on_loan": {
+    "one": "1 item on loan",
+    "other": "{count} items on loan"
+  },
+  "count.holds_waiting": {
+    "one": "1 hold waiting",
+    "other": "{count} holds waiting"
+  },
+  "undo.done": "Undid {operation}.",
+  "history.none": "Nothing to undo.",
+  "history.line": {
+    "one": "{date}  {operation}  (1 row)",
+    "other": "{date}  {operation}  ({count} rows)"
+  },
+  "op.add_branch": "add branch",
+  "op.close_branch": "close branch",
+  "op.open_branch": "reopen branch",
+  "op.add_title": "add title",
+  "op.edit_title": "edit title",
+  "op.add_copy": "add copy",
+  "op.copy_lost": "mark copy lost",
+  "op.withdraw_copy": "withdraw copy",
+  "op.add_member": "add member",
+  "op.edit_member": "edit member",
+  "op.member_leaves": "member leaves",
+  "op.unblock": "unblock card",
+  "op.checkout": "check out",
+  "op.renew": "renew",
+  "op.checkin": "check in",
+  "op.place_hold": "place hold",
+  "op.cancel_hold": "cancel hold",
+  "op.receive": "receive transfer",
+  "op.daily": "daily run",
+  "op.deliver": "deliver notices",
+  "op.import_titles": "import titles",
+  "op.import_members": "import members",
+  "op.set_policy": "change policy",
+  "op.rename_library": "rename library",
+  "op.set_language": "change language",
+  "notice.greeting": "Hello {name},",
+  "notice.signoff": "Your library, {library}",
+  "notice.item_due": "- {title} ({barcode}), due {due}",
+  "notice.welcome.subject": "Welcome to {library}",
+  "notice.welcome.body": {
+    "one": "Your card number is {card}. You can borrow up to 1 item at a time.",
+    "other": "Your card number is {card}. You can borrow up to {count} items at a time."
+  },
+  "notice.due_soon.subject": {
+    "one": "1 item due soon",
+    "other": "{count} items due soon"
+  },
+  "notice.due_soon.body": "These items are due back soon:",
+  "notice.overdue.subject": "Overdue: {title}",
+  "notice.overdue.body": {
+    "one": "{title} ({barcode}) was due on {due} and is now 1 day overdue.",
+    "other": "{title} ({barcode}) was due on {due} and is now {count} days overdue."
+  },
+  "notice.hold_ready.subject": "Ready for pickup: {title}",
+  "notice.hold_ready.body": "{title} is waiting for you at {branch} until {until}.",
+  "notice.hold_expired.subject": "Hold expired: {title}",
+  "notice.hold_expired.body": "You didn't collect {title} by {until}, so your hold has expired.",
+  "notice.blocked.subject": "Your card is blocked",
+  "notice.blocked.body": {
+    "one": "You returned {title} 1 day late, so your card is blocked until {until}.",
+    "other": "You returned {title} {count} days late, so your card is blocked until {until}."
+  }
+}

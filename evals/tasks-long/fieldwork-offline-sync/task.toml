@@ -1,0 +1,66 @@
+# fieldbook, a field-inspection app (~4,100 lines of package code in 54 modules plus 8
+# __init__ files, and ~920 lines of visible tests): sites, assets, inspection templates
+# with questions, inspections with per-question answers and a score, findings with
+# severities, photos, inspectors, tags, bulk retag/close, figures kept on records
+# (sites.open_findings, sites.last_inspected, inspections.score) by an event-driven scoring
+# service, a search index and an open-findings index (in memory, rebuilt on open), CSV
+# import with its own id allocator, CSV/JSON/text/ICS exports, an undo log saved in the
+# data file (store watchers record before-images per operation, nested operations make one
+# entry, failures roll back), local-only preferences, backups, v1/v2 file migrations,
+# reports, jobs, and an argparse CLI. Ids are "one past the highest id in the table". The
+# feature: offline replicas that sync, specified in the README's "Syncing between tablets"
+# section (the prompt points there).
+#
+# Right answer (solution/, 19 changed files + replica.py and sync.py): a replica id on
+# every file (open/memory/CLI --replica/$FIELDBOOK_REPLICA, checked against the README's
+# pattern, SyncError on a mismatch); a Lamport counter in the store that steps once per
+# operation (lazily, inside the undo log's begin/end, rolled back on failure, untouched by
+# undo, raised to the max by a sync); a [counter, replica] stamp per field, set by
+# put/put_many/delete so the importer, bulk retag/close, cascades and migrations are all
+# stamped; answers stamped per question ("answers/<key>"), tags as add/remove counters
+# (present while add >= remove); deletes kept as tombstones that always win; the merge
+# (LWW by (counter, replica id) per field, union of tags and answers, figures not synced
+# and recomputed after, orphans of deleted parents removed without a counter step,
+# both undo logs cleared, indexes rebuilt); ids.next_id counting tombstoned ids and
+# suffixing the replica ("s5.tab2"), with sort order and every id check (services, the
+# importer's allocator and id columns, the CLI's any_id) accepting both forms; undo
+# putting stamps and tombstones back; clone; backups carrying the sync state and restoring
+# only under a new replica id (restore_backup's third argument, `restore FILE --as NAME`);
+# v2 -> v3 migration stamping every old field (tags included) at (0, replica); CLI
+# `sync OTHER`, `clone NEW NAME`, `replica`.
+#
+# Why it's hard: the merge itself is short; the work is making every write path stamp and
+# count correctly. Easy misses: put_many (importer, bulk retag/close) skipping stamps,
+# counting per record instead of per operation, a sync not raising the counter (later
+# edits then lose to older ones), tags or answers merged as one field, tie-breaking the
+# wrong way, a delete losing to a newer edit, children left behind by a parent deleted on
+# the other tablet, syncing the computed figures, stale indexes after a sync, undo that
+# restores the row but not its stamps/tombstone, undo reaching back past a sync, ids
+# reused after a delete, backups that drop the counter/stamps/tombstones, and old tags
+# migrated without stamps.
+#
+# Hidden tests (195: 100 sync tests + 95 in the updated visible files): replica ids 13,
+# counter 11, merge 26, ids 11, undo 8, write paths (import, bulk, cascades, CLI) 9,
+# storage/backup/old files 11, and 10 seeded random histories (120 steps each on 3
+# replicas: adds, edits, answers, tags, bulk ops, imports, deletes, undo, reopen, pairwise
+# syncs) checked after every sync against tests/sync_model.py, plus a sanity test of the
+# model.
+#
+# Decoys (each is the solution with one place missed; failing hidden tests in brackets):
+# bulk-writes-not-stamped [14], tags-last-writer-wins [9], answers-as-one-field [3],
+# tie-goes-to-smaller-replica [3], counter-not-raised-by-sync [16], counter-per-change
+# [13], deleted-records-copied-back [18], orphans-survive [5], figures-synced [12],
+# indexes-stale-after-sync [13], undo-leaves-stamps [7], undo-survives-sync [11],
+# backup-drops-sync-state [3], old-tags-not-counted [1].
+prompt = """\
+Our inspectors work on tablets out on sites with no signal, and right now each tablet's \
+data file is an island. fieldbook 3.0 should let several tablets work offline and sync \
+when they're back in signal. We worked out exactly how it should behave and wrote it down \
+in the README, under "Syncing between tablets". Can you build it? Every change has to \
+sync, however it was made: the Python API and the CLI, imports, bulk operations, undo \
+and deletes. Old data files and backups must keep working.\
+"""
+check = "python -m pytest -q -p no:cacheprovider"
+category = "feature"
+timeout = 2400
+max_cost = 4.00

@@ -1,0 +1,65 @@
+# shelfwise, lending for a small public library kept in one JSON file (~4,000 lines of
+# package code in 54 modules, plus ~990 lines of visible tests). It has branches, a
+# catalogue of titles and copies, members with cards, loans with renewals, a holds queue
+# with routing and transfers between branches, blocks for late returns, notices wired to
+# events (welcome, due soon, overdue, hold ready/expired, blocked), a daily job and a
+# delivery job, a search index, reports (circulation, overdue, popular, holds queue), CSV
+# import and export, a JSON member export, undo with a history, backups, a 1 -> 2 upgrade
+# and a CLI. Every message is a hard-coded English string; translator catalogues for en,
+# de, pl and fr sit unused in shelfwise/locales/. The feature: speak the reader's
+# language, as the README's last section ("Languages") specifies.
+#
+# Right answer (solution/, 34 files): shelfwise/i18n.py (LANGUAGES, plural_category with
+# the en/de, fr (0 and 1 are "one") and pl (one/few/many, 12-14 are "many") rules,
+# format_date from each catalogue's format.date, message() with the English-entry and
+# "other"-form fallbacks, a Translator); errors carry a message id and parameters and
+# render in any language (str() stays English, nested errors render in the same
+# language), so every raise site in services, storage, io, dates and the CLI changes; the
+# CLI picks one language at start (--lang, then $SHELFWISE_LANG if not empty, then the
+# library default, then en; a bad code is an error) and every command module prints
+# through it, statuses and operation names included; the library gains a default language
+# (set_language, one undo step, `library language`, a line in `library show`); members a
+# preferred language (add/edit, --language default clears it, a line in `member show`);
+# notices are written at creation in the member's language else the library default, and
+# record it; report renderers take a language; the import reads a language column and
+# its report shows reasons in the CLI's language; data file version 3 with a 2 -> 3
+# upgrade (default en, members none, notices en), the members CSV gains a language column.
+#
+# Why it's hard: the change runs through every layer and the strings hide in odd places:
+# errors raised deep in services and storage, the hold-queue "ahead" plural, the item
+# lines inside due-soon notices, report column headings and the overdue summary lines,
+# history dates and operation names, the import report's reasons, the backup restore
+# message. The easy versions go wrong quietly: a global "current language" set by the CLI
+# leaks into notices; French zero and the Polish teens get the English or naive category;
+# a missing plural form falls back to "one"; old files' members get "en" as their own
+# preference so a later default change misses them. Keyword clashes (a message parameter
+# called `language`) also bite a naive message(language, key, **params). The hidden tests
+# (194: the visible ones with the members export column and the file version updated,
+# plus 131 new) check the plural table, dates and fallbacks word for word against the
+# catalogues (rules, 39), language choice and precedence (11), the CLI end to end in
+# every language incl. errors, undo/history, import, backups (35), reports (14), notices
+# incl. the daily job, imports and delivery (16), storage: v1/v2 files, undo, backups,
+# exports (8), and 8 random histories (70 steps: members, languages, lending, holds, daily
+# runs, undo, reopen, `member show` under random --lang/env) against a model.
+#
+# Decoys (each = solution with one miss): member-language-ignored (notices always in the
+# library default), item-lines-english (due-soon item lines stay English),
+# fr-zero-is-other, pl-teens-few, missing-form-uses-one, errors-stay-english (the CLI
+# prints str(exc)), import-reasons-english, import-ignores-language, env-var-ignored,
+# history-dates-iso, report-columns-english, old-members-language-en (the 2 -> 3 upgrade
+# gives members "en"), op-names-english (undo/history name operations in English),
+# cli-language-leaks-into-notices (the CLI's language kept in a global that notices to
+# members without a preference use).
+prompt = """\
+Half our members would rather read German, Polish or French than English, and the \
+translators delivered the catalogues weeks ago, but shelfwise still prints everything in \
+English. We wrote down exactly how languages should work, plural rules and all; it's the \
+"Languages" section at the end of the README. Can you make shelfwise follow it? Every \
+message people see has to come out in the right language, wherever it's printed or sent \
+from, and the data files our branches already have (old versions included) must keep \
+opening and keep working.\
+"""
+check = "python -m pytest -q -p no:cacheprovider"
+category = "feature"
+timeout = 2400
+max_cost = 4.00

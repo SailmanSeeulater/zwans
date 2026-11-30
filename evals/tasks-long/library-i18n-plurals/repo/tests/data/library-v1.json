@@ -1,0 +1,25 @@
+{
+ "format": "shelfwise",
+ "version": 1,
+ "library": {"name": "Northside Library", "loan_days": 14, "max_renewals": 1},
+ "tables": {
+  "branches": {
+   "b1": {"id": "b1", "code": "NS", "name": "Northside", "open": true}
+  },
+  "titles": {
+   "t1": {"id": "t1", "title": "In Memoriam A.H.H.", "author": "Alfred Tennyson", "isbn": "", "year": 1850, "subjects": "Victorian, poetry", "added_on": "2024-01-15"},
+   "t2": {"id": "t2", "title": "Bleak House", "author": "Charles Dickens", "isbn": "", "year": 1853, "subjects": "", "added_on": "2024-01-15"}
+  },
+  "copies": {
+   "c1": {"id": "c1", "title_id": "t1", "barcode": "NS-0001", "branch": "b1", "status": "on_loan", "added_on": "2024-01-15"},
+   "c2": {"id": "c2", "title_id": "t2", "barcode": "NS-0002", "branch": "b1", "status": "available", "added_on": "2024-01-15"}
+  },
+  "members": {
+   "m1": {"id": "m1", "name": "Mary Ann Evans", "card": "200001", "email": "mae@example.org", "branch_id": "b1", "joined_on": "2024-02-01"},
+   "m2": {"id": "m2", "name": "Wilkie Collins", "card": "200002", "email": "", "branch_id": "", "joined_on": "2024-03-11"}
+  },
+  "loans": {
+   "l1": {"id": "l1", "copy_id": "c1", "member_id": "m1", "branch_id": "b1", "out": "2025-11-06", "due": "2025-11-20", "renewals": 0}
+  }
+ }
+}

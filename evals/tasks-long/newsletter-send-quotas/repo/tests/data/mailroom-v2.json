@@ -1,0 +1,1013 @@
+{
+ "format": "mailroom",
+ "version": 2,
+ "tables": {
+  "accounts": {
+   "a1": {
+    "id": "a1",
+    "name": "Acme Coffee",
+    "plan": "free",
+    "owner_email": "owner@acme.example",
+    "created_at": "2026-01-05T09:00:00Z"
+   },
+   "a2": {
+    "id": "a2",
+    "name": "Bistro Blue",
+    "plan": "starter",
+    "owner_email": "chef@bistro.example",
+    "created_at": "2026-03-01T08:00:00Z"
+   }
+  },
+  "keys": {
+   "k1": {
+    "id": "k1",
+    "account_id": "a1",
+    "token": "mr_110b585272e4e606ffc6fe6d608779cb",
+    "label": "website",
+    "created_at": "2026-01-05T09:00:00Z",
+    "revoked": false
+   },
+   "k2": {
+    "id": "k2",
+    "account_id": "a2",
+    "token": "mr_7d1168128682c5847d2f920b491eddaa",
+    "label": "pos",
+    "created_at": "2026-03-01T08:00:00Z",
+    "revoked": false
+   }
+  },
+  "lists": {
+   "l1": {
+    "id": "l1",
+    "account_id": "a1",
+    "name": "News",
+    "double_opt_in": false,
+    "from_name": "",
+    "from_email": "news@acme.example",
+    "created_at": "2026-01-05T09:00:00Z"
+   },
+   "l2": {
+    "id": "l2",
+    "account_id": "a1",
+    "name": "Club",
+    "double_opt_in": true,
+    "from_name": "",
+    "from_email": "",
+    "created_at": "2026-01-05T09:00:00Z"
+   },
+   "l3": {
+    "id": "l3",
+    "account_id": "a2",
+    "name": "Menu",
+    "double_opt_in": false,
+    "from_name": "",
+    "from_email": "",
+    "created_at": "2026-03-01T08:00:00Z"
+   }
+  },
+  "subscribers": {
+   "s1": {
+    "id": "s1",
+    "account_id": "a1",
+    "list_id": "l1",
+    "email": "ada@example.com",
+    "name": "Ada",
+    "fields": {},
+    "tags": [
+     "vip"
+    ],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-01-05T09:00:00Z",
+    "confirmed_at": "2026-01-05T09:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s2": {
+    "id": "s2",
+    "account_id": "a1",
+    "list_id": "l1",
+    "email": "bob@example.com",
+    "name": "Bob",
+    "fields": {},
+    "tags": [
+     "vip"
+    ],
+    "status": "unsubscribed",
+    "source": "api",
+    "created_at": "2026-01-05T09:00:00Z",
+    "confirmed_at": "2026-01-05T09:00:00Z",
+    "unsubscribed_at": "2026-02-02T10:00:00Z",
+    "soft_bounces": 0
+   },
+   "s3": {
+    "id": "s3",
+    "account_id": "a1",
+    "list_id": "l1",
+    "email": "cy@example.com",
+    "name": "Cy",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-01-05T09:00:00Z",
+    "confirmed_at": "2026-01-05T09:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s4": {
+    "id": "s4",
+    "account_id": "a1",
+    "list_id": "l1",
+    "email": "dee@example.com",
+    "name": "Dee",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-01-05T09:00:00Z",
+    "confirmed_at": "2026-01-05T09:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s5": {
+    "id": "s5",
+    "account_id": "a1",
+    "list_id": "l1",
+    "email": "eve@example.com",
+    "name": "Eve",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-01-05T09:00:00Z",
+    "confirmed_at": "2026-01-05T09:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s6": {
+    "id": "s6",
+    "account_id": "a1",
+    "list_id": "l2",
+    "email": "ada@example.com",
+    "name": "Ada",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-01-15T09:00:00Z",
+    "confirmed_at": "2026-01-15T09:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s7": {
+    "id": "s7",
+    "account_id": "a1",
+    "list_id": "l2",
+    "email": "fay@example.com",
+    "name": "Fay",
+    "fields": {},
+    "tags": [],
+    "status": "pending",
+    "source": "api",
+    "created_at": "2026-01-15T09:00:00Z",
+    "confirmed_at": null,
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s8": {
+    "id": "s8",
+    "account_id": "a1",
+    "list_id": "l1",
+    "email": "gus@example.com",
+    "name": "Gus",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-02-02T10:00:00Z",
+    "confirmed_at": "2026-02-02T10:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s9": {
+    "id": "s9",
+    "account_id": "a2",
+    "list_id": "l3",
+    "email": "ada@example.com",
+    "name": "Ada",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-03-01T08:00:00Z",
+    "confirmed_at": "2026-03-01T08:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   },
+   "s10": {
+    "id": "s10",
+    "account_id": "a2",
+    "list_id": "l3",
+    "email": "hal@example.com",
+    "name": "Hal",
+    "fields": {},
+    "tags": [],
+    "status": "active",
+    "source": "api",
+    "created_at": "2026-03-01T08:00:00Z",
+    "confirmed_at": "2026-03-01T08:00:00Z",
+    "unsubscribed_at": null,
+    "soft_bounces": 0
+   }
+  },
+  "segments": {},
+  "templates": {
+   "t1": {
+    "id": "t1",
+    "account_id": "a1",
+    "name": "welcome",
+    "subject": "Welcome, {{ name }}",
+    "body": "Glad you're here.",
+    "created_at": "2026-01-05T09:00:00Z"
+   }
+  },
+  "campaigns": {
+   "c1": {
+    "id": "c1",
+    "account_id": "a1",
+    "list_id": "l1",
+    "subject": "January beans",
+    "body": "Hello {{ name }}",
+    "segment_id": null,
+    "template_id": null,
+    "status": "sent",
+    "created_at": "2026-01-15T09:00:00Z",
+    "scheduled_at": null,
+    "sent_at": "2026-01-15T09:00:00Z",
+    "recipients": [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5"
+    ]
+   },
+   "c2": {
+    "id": "c2",
+    "account_id": "a1",
+    "list_id": "l1",
+    "subject": "February beans",
+    "body": "Hello {{ name }}",
+    "segment_id": null,
+    "template_id": null,
+    "status": "sent",
+    "created_at": "2026-02-02T10:00:00Z",
+    "scheduled_at": null,
+    "sent_at": "2026-02-02T10:00:00Z",
+    "recipients": [
+     "s1",
+     "s2",
+     "s3",
+     "s4",
+     "s5",
+     "s8"
+    ]
+   },
+   "c3": {
+    "id": "c3",
+    "account_id": "a1",
+    "list_id": "l1",
+    "subject": "March beans",
+    "body": "x",
+    "segment_id": null,
+    "template_id": null,
+    "status": "scheduled",
+    "created_at": "2026-03-01T08:00:00Z",
+    "scheduled_at": "2026-03-20T08:00:00Z",
+    "sent_at": null,
+    "recipients": []
+   },
+   "c4": {
+    "id": "c4",
+    "account_id": "a2",
+    "list_id": "l3",
+    "subject": "Specials",
+    "body": "Soup",
+    "segment_id": null,
+    "template_id": null,
+    "status": "sent",
+    "created_at": "2026-03-01T08:00:00Z",
+    "scheduled_at": null,
+    "sent_at": "2026-03-01T08:00:00Z",
+    "recipients": [
+     "s9",
+     "s10"
+    ]
+   }
+  },
+  "autoresponders": {
+   "r1": {
+    "id": "r1",
+    "account_id": "a1",
+    "list_id": "l1",
+    "template_id": "t1",
+    "delay_minutes": 60,
+    "active": true
+   }
+  },
+  "queue": {
+   "q1": {
+    "id": "q1",
+    "account_id": "a1",
+    "autoresponder_id": "r1",
+    "subscriber_id": "s8",
+    "due_at": "2026-02-02T11:00:00Z",
+    "status": "sent",
+    "message_id": "m15"
+   }
+  },
+  "outbox": {
+   "m1": {
+    "id": "m1",
+    "account_id": "a1",
+    "kind": "confirmation",
+    "to": "ada@example.com",
+    "subject": "Please confirm your subscription to Club",
+    "body": "Hello Ada,\n\nplease confirm that you want to receive Club by following this link:\nhttps://mail.example/c/322a73144b10094a5434\n\nIf you didn't ask for this, ignore this email.\n",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": null,
+    "subscriber_id": "s6",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m2": {
+    "id": "m2",
+    "account_id": "a1",
+    "kind": "confirmation",
+    "to": "fay@example.com",
+    "subject": "Please confirm your subscription to Club",
+    "body": "Hello Fay,\n\nplease confirm that you want to receive Club by following this link:\nhttps://mail.example/c/c0128c46da7b7a6b7156\n\nIf you didn't ask for this, ignore this email.\n",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": null,
+    "subscriber_id": "s7",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m3": {
+    "id": "m3",
+    "account_id": "a1",
+    "kind": "test",
+    "to": "owner@acme.example",
+    "subject": "[Test] January beans",
+    "body": "Hello ",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": "c1",
+    "subscriber_id": null,
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m4": {
+    "id": "m4",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "ada@example.com",
+    "subject": "January beans",
+    "body": "Hello Ada",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": "c1",
+    "subscriber_id": "s1",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m5": {
+    "id": "m5",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "bob@example.com",
+    "subject": "January beans",
+    "body": "Hello Bob",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": "c1",
+    "subscriber_id": "s2",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m6": {
+    "id": "m6",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "cy@example.com",
+    "subject": "January beans",
+    "body": "Hello Cy",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": "c1",
+    "subscriber_id": "s3",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m7": {
+    "id": "m7",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "dee@example.com",
+    "subject": "January beans",
+    "body": "Hello Dee",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": "c1",
+    "subscriber_id": "s4",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m8": {
+    "id": "m8",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "eve@example.com",
+    "subject": "January beans",
+    "body": "Hello Eve",
+    "queued_at": "2026-01-15T09:00:00Z",
+    "campaign_id": "c1",
+    "subscriber_id": "s5",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m9": {
+    "id": "m9",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "ada@example.com",
+    "subject": "February beans",
+    "body": "Hello Ada",
+    "queued_at": "2026-02-02T10:00:00Z",
+    "campaign_id": "c2",
+    "subscriber_id": "s1",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m10": {
+    "id": "m10",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "bob@example.com",
+    "subject": "February beans",
+    "body": "Hello Bob",
+    "queued_at": "2026-02-02T10:00:00Z",
+    "campaign_id": "c2",
+    "subscriber_id": "s2",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m11": {
+    "id": "m11",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "cy@example.com",
+    "subject": "February beans",
+    "body": "Hello Cy",
+    "queued_at": "2026-02-02T10:00:00Z",
+    "campaign_id": "c2",
+    "subscriber_id": "s3",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m12": {
+    "id": "m12",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "dee@example.com",
+    "subject": "February beans",
+    "body": "Hello Dee",
+    "queued_at": "2026-02-02T10:00:00Z",
+    "campaign_id": "c2",
+    "subscriber_id": "s4",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m13": {
+    "id": "m13",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "eve@example.com",
+    "subject": "February beans",
+    "body": "Hello Eve",
+    "queued_at": "2026-02-02T10:00:00Z",
+    "campaign_id": "c2",
+    "subscriber_id": "s5",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m14": {
+    "id": "m14",
+    "account_id": "a1",
+    "kind": "campaign",
+    "to": "gus@example.com",
+    "subject": "February beans",
+    "body": "Hello Gus",
+    "queued_at": "2026-02-02T10:00:00Z",
+    "campaign_id": "c2",
+    "subscriber_id": "s8",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m15": {
+    "id": "m15",
+    "account_id": "a1",
+    "kind": "autoresponder",
+    "to": "gus@example.com",
+    "subject": "Welcome, Gus",
+    "body": "Glad you're here.",
+    "queued_at": "2026-03-01T08:00:00Z",
+    "campaign_id": null,
+    "subscriber_id": "s8",
+    "status": "delivered",
+    "delivered_at": "2026-03-01T08:00:00Z"
+   },
+   "m16": {
+    "id": "m16",
+    "account_id": "a2",
+    "kind": "campaign",
+    "to": "ada@example.com",
+    "subject": "Specials",
+    "body": "Soup",
+    "queued_at": "2026-03-01T08:00:00Z",
+    "campaign_id": "c4",
+    "subscriber_id": "s9",
+    "status": "queued",
+    "delivered_at": null
+   },
+   "m17": {
+    "id": "m17",
+    "account_id": "a2",
+    "kind": "campaign",
+    "to": "hal@example.com",
+    "subject": "Specials",
+    "body": "Soup",
+    "queued_at": "2026-03-01T08:00:00Z",
+    "campaign_id": "c4",
+    "subscriber_id": "s10",
+    "status": "queued",
+    "delivered_at": null
+   }
+  },
+  "notices": {
+   "n1": {
+    "id": "n1",
+    "account_id": "a1",
+    "kind": "campaign.sent",
+    "at": "2026-01-15T09:00:00Z",
+    "data": {
+     "campaign": "c1",
+     "recipients": 5
+    }
+   },
+   "n2": {
+    "id": "n2",
+    "account_id": "a1",
+    "kind": "campaign.sent",
+    "at": "2026-02-02T10:00:00Z",
+    "data": {
+     "campaign": "c2",
+     "recipients": 6
+    }
+   },
+   "n3": {
+    "id": "n3",
+    "account_id": "a2",
+    "kind": "campaign.sent",
+    "at": "2026-03-01T08:00:00Z",
+    "data": {
+     "campaign": "c4",
+     "recipients": 2
+    }
+   }
+  }
+ },
+ "undo": [
+  {
+   "label": "add account",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "accounts",
+     "id": "a1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add key",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "keys",
+     "id": "k1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add list",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "lists",
+     "id": "l1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add list",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "lists",
+     "id": "l2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s3",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s4",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s5",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add template",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "templates",
+     "id": "t1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add autoresponder",
+   "at": "2026-01-05T09:00:00Z",
+   "changes": [
+    {
+     "table": "autoresponders",
+     "id": "r1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-15T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s6",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-01-15T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s7",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "confirm",
+   "at": "2026-01-15T09:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s6",
+     "before": {
+      "id": "s6",
+      "account_id": "a1",
+      "list_id": "l2",
+      "email": "ada@example.com",
+      "name": "Ada",
+      "fields": {},
+      "tags": [],
+      "status": "pending",
+      "source": "api",
+      "created_at": "2026-01-15T09:00:00Z",
+      "confirmed_at": null,
+      "unsubscribed_at": null,
+      "soft_bounces": 0
+     }
+    }
+   ]
+  },
+  {
+   "label": "add campaign",
+   "at": "2026-01-15T09:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "send campaign",
+   "at": "2026-01-15T09:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c1",
+     "before": {
+      "id": "c1",
+      "account_id": "a1",
+      "list_id": "l1",
+      "subject": "January beans",
+      "body": "Hello {{ name }}",
+      "segment_id": null,
+      "template_id": null,
+      "status": "draft",
+      "created_at": "2026-01-15T09:00:00Z",
+      "scheduled_at": null,
+      "sent_at": null,
+      "recipients": []
+     }
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-02-02T10:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s8",
+     "before": null
+    },
+    {
+     "table": "queue",
+     "id": "q1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add campaign",
+   "at": "2026-02-02T10:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "send campaign",
+   "at": "2026-02-02T10:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c2",
+     "before": {
+      "id": "c2",
+      "account_id": "a1",
+      "list_id": "l1",
+      "subject": "February beans",
+      "body": "Hello {{ name }}",
+      "segment_id": null,
+      "template_id": null,
+      "status": "draft",
+      "created_at": "2026-02-02T10:00:00Z",
+      "scheduled_at": null,
+      "sent_at": null,
+      "recipients": []
+     }
+    }
+   ]
+  },
+  {
+   "label": "unsubscribe",
+   "at": "2026-02-02T10:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s2",
+     "before": {
+      "id": "s2",
+      "account_id": "a1",
+      "list_id": "l1",
+      "email": "bob@example.com",
+      "name": "Bob",
+      "fields": {},
+      "tags": [
+       "vip"
+      ],
+      "status": "active",
+      "source": "api",
+      "created_at": "2026-01-05T09:00:00Z",
+      "confirmed_at": "2026-01-05T09:00:00Z",
+      "unsubscribed_at": null,
+      "soft_bounces": 0
+     }
+    }
+   ]
+  },
+  {
+   "label": "autoresponders",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "queue",
+     "id": "q1",
+     "before": {
+      "id": "q1",
+      "account_id": "a1",
+      "autoresponder_id": "r1",
+      "subscriber_id": "s8",
+      "due_at": "2026-02-02T11:00:00Z",
+      "status": "waiting",
+      "message_id": null
+     }
+    }
+   ]
+  },
+  {
+   "label": "add campaign",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c3",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "schedule campaign",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c3",
+     "before": {
+      "id": "c3",
+      "account_id": "a1",
+      "list_id": "l1",
+      "subject": "March beans",
+      "body": "x",
+      "segment_id": null,
+      "template_id": null,
+      "status": "draft",
+      "created_at": "2026-03-01T08:00:00Z",
+      "scheduled_at": null,
+      "sent_at": null,
+      "recipients": []
+     }
+    }
+   ]
+  },
+  {
+   "label": "add account",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "accounts",
+     "id": "a2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add key",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "keys",
+     "id": "k2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add list",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "lists",
+     "id": "l3",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s9",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add subscriber",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "subscribers",
+     "id": "s10",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "add campaign",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c4",
+     "before": null
+    }
+   ]
+  },
+  {
+   "label": "send campaign",
+   "at": "2026-03-01T08:00:00Z",
+   "changes": [
+    {
+     "table": "campaigns",
+     "id": "c4",
+     "before": {
+      "id": "c4",
+      "account_id": "a2",
+      "list_id": "l3",
+      "subject": "Specials",
+      "body": "Soup",
+      "segment_id": null,
+      "template_id": null,
+      "status": "draft",
+      "created_at": "2026-03-01T08:00:00Z",
+      "scheduled_at": null,
+      "sent_at": null,
+      "recipients": []
+     }
+    }
+   ]
+  }
+ ]
+}

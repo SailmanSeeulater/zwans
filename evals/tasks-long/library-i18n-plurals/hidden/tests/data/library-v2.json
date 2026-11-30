@@ -1,0 +1,295 @@
+{
+ "format": "shelfwise",
+ "version": 2,
+ "tables": {
+  "settings": {
+   "library": {
+    "id": "library",
+    "name": "Riverside Library",
+    "policy": {}
+   }
+  },
+  "branches": {
+   "b1": {
+    "id": "b1",
+    "code": "RIV",
+    "name": "Riverside",
+    "open": true
+   },
+   "b2": {
+    "id": "b2",
+    "code": "HILL",
+    "name": "Hilltop",
+    "open": true
+   }
+  },
+  "titles": {
+   "t1": {
+    "id": "t1",
+    "title": "The Moonstone",
+    "author": "Wilkie Collins",
+    "isbn": "",
+    "year": 1868,
+    "subjects": [],
+    "added_on": "2025-12-01"
+   },
+   "t2": {
+    "id": "t2",
+    "title": "North and South",
+    "author": "Elizabeth Gaskell",
+    "isbn": "",
+    "year": 1855,
+    "subjects": [],
+    "added_on": "2025-12-01"
+   }
+  },
+  "copies": {
+   "c1": {
+    "id": "c1",
+    "title_id": "t1",
+    "barcode": "RIV-0001",
+    "home_branch": "b1",
+    "branch": "b1",
+    "status": "on_hold_shelf",
+    "added_on": "2025-12-01"
+   },
+   "c2": {
+    "id": "c2",
+    "title_id": "t2",
+    "barcode": "HILL-0001",
+    "home_branch": "b2",
+    "branch": "b2",
+    "status": "on_loan",
+    "added_on": "2025-12-01"
+   }
+  },
+  "members": {
+   "m1": {
+    "id": "m1",
+    "name": "Elizabeth Gaskell",
+    "card": "300001",
+    "email": "eg@example.org",
+    "branch_id": "b1",
+    "status": "active",
+    "joined_on": "2025-12-01",
+    "blocked_until": null
+   },
+   "m2": {
+    "id": "m2",
+    "name": "Charles Dickens",
+    "card": "300002",
+    "email": "cd@example.org",
+    "branch_id": "b2",
+    "status": "active",
+    "joined_on": "2025-12-01",
+    "blocked_until": null
+   }
+  },
+  "loans": {
+   "l1": {
+    "id": "l1",
+    "copy_id": "c2",
+    "member_id": "m2",
+    "branch_id": "b2",
+    "out_on": "2025-12-03",
+    "due_on": "2025-12-24",
+    "renewals": 0,
+    "returned_on": null,
+    "returned_to": null,
+    "due_soon_sent": false,
+    "overdue_sent": false
+   }
+  },
+  "holds": {
+   "h1": {
+    "id": "h1",
+    "title_id": "t1",
+    "member_id": "m1",
+    "pickup_branch": "b1",
+    "placed_on": "2025-12-03",
+    "status": "ready",
+    "copy_id": "c1",
+    "ready_until": "2025-12-10"
+   }
+  },
+  "transfers": {},
+  "notices": {
+   "n1": {
+    "id": "n1",
+    "member_id": "m1",
+    "kind": "welcome",
+    "subject": "Welcome to Riverside Library",
+    "body": "Hello Elizabeth Gaskell,\n\nYour card number is 300001. You can borrow up to 8 items at a time.\n\nYour library, Riverside Library",
+    "created_on": "2025-12-01",
+    "sent_on": null
+   },
+   "n2": {
+    "id": "n2",
+    "member_id": "m2",
+    "kind": "welcome",
+    "subject": "Welcome to Riverside Library",
+    "body": "Hello Charles Dickens,\n\nYour card number is 300002. You can borrow up to 8 items at a time.\n\nYour library, Riverside Library",
+    "created_on": "2025-12-01",
+    "sent_on": null
+   },
+   "n3": {
+    "id": "n3",
+    "member_id": "m1",
+    "kind": "hold_ready",
+    "subject": "Ready for pickup: The Moonstone",
+    "body": "Hello Elizabeth Gaskell,\n\nThe Moonstone is waiting for you at Riverside until 2025-12-10.\n\nYour library, Riverside Library",
+    "created_on": "2025-12-03",
+    "sent_on": null
+   }
+  }
+ },
+ "history": [
+  {
+   "op": "rename_library",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "settings",
+     "id": "library",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_branch",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "branches",
+     "id": "b1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_branch",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "branches",
+     "id": "b2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_title",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "titles",
+     "id": "t1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_title",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "titles",
+     "id": "t2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_copy",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "copies",
+     "id": "c1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_copy",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "copies",
+     "id": "c2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_member",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "members",
+     "id": "m1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "add_member",
+   "on": "2025-12-01",
+   "changes": [
+    {
+     "table": "members",
+     "id": "m2",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "checkout",
+   "on": "2025-12-03",
+   "changes": [
+    {
+     "table": "copies",
+     "id": "c2",
+     "before": {
+      "id": "c2",
+      "title_id": "t2",
+      "barcode": "HILL-0001",
+      "home_branch": "b2",
+      "branch": "b2",
+      "status": "available",
+      "added_on": "2025-12-01"
+     }
+    },
+    {
+     "table": "loans",
+     "id": "l1",
+     "before": null
+    }
+   ]
+  },
+  {
+   "op": "place_hold",
+   "on": "2025-12-03",
+   "changes": [
+    {
+     "table": "holds",
+     "id": "h1",
+     "before": null
+    },
+    {
+     "table": "copies",
+     "id": "c1",
+     "before": {
+      "id": "c1",
+      "title_id": "t1",
+      "barcode": "RIV-0001",
+      "home_branch": "b1",
+      "branch": "b1",
+      "status": "available",
+      "added_on": "2025-12-01"
+     }
+    }
+   ]
+  }
+ ]
+}

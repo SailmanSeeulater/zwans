@@ -1,0 +1,51 @@
+{
+ "format": "mailroom",
+ "version": 1,
+ "account": {
+  "name": "Acme Coffee",
+  "plan": "free",
+  "owner_email": "owner@acme.example",
+  "created_at": "2025-11-02T10:00:00Z"
+ },
+ "keys": [
+  {"id": "k1", "token": "mr_legacy0000000000000000000000001", "label": "website", "created_at": "2025-11-02T10:05:00Z"}
+ ],
+ "lists": [
+  {
+   "id": "l1",
+   "name": "News",
+   "double_opt_in": false,
+   "from_name": "Acme",
+   "from_email": "news@acme.example",
+   "created_at": "2025-11-02T10:10:00Z",
+   "members": [
+    {"id": "s1", "email": "ada@example.com", "name": "Ada", "status": "subscribed", "joined": "2025-11-03T08:00:00Z", "tags": ["vip"]},
+    {"id": "s2", "email": "bob@example.com", "name": "Bob", "status": "unconfirmed", "joined": "2026-01-16T09:00:00Z"},
+    {"id": "s3", "email": "cy@example.com", "name": "", "status": "unsubscribed", "joined": "2025-12-01T12:00:00Z", "left": "2026-01-20T12:00:00Z"}
+   ]
+  },
+  {
+   "id": "l2",
+   "name": "Offers",
+   "double_opt_in": true,
+   "created_at": "2025-12-10T10:00:00Z",
+   "members": [
+    {"id": "s4", "email": "ada@example.com", "name": "Ada", "status": "subscribed", "joined": "2025-12-11T10:00:00Z", "fields": {"city": "London"}}
+   ]
+  }
+ ],
+ "templates": [
+  {"id": "t1", "name": "monthly", "subject": "Acme news for {{ name|default:\"you\" }}", "body": "Beans!", "created_at": "2025-11-02T10:20:00Z"}
+ ],
+ "campaigns": [
+  {"id": "c1", "list": "l1", "subject": "January beans", "body": "...", "status": "sent", "created_at": "2026-01-14T10:00:00Z", "sent_at": "2026-01-15T08:00:00Z", "recipients": ["s1"]},
+  {"id": "c2", "list": "l1", "subject": "February beans", "body": "...", "status": "sent", "created_at": "2026-02-02T10:00:00Z", "sent_at": "2026-02-03T08:00:00Z", "recipients": ["s1"]},
+  {"id": "c3", "list": "l2", "subject": "Spring offer", "body": "...", "status": "draft", "created_at": "2026-02-20T10:00:00Z"}
+ ],
+ "sent": [
+  {"id": "m1", "kind": "campaign", "to": "ada@example.com", "subject": "January beans", "campaign": "c1", "member": "s1", "at": "2026-01-15T08:00:00Z"},
+  {"id": "m2", "kind": "confirmation", "to": "bob@example.com", "subject": "Please confirm your subscription to News", "member": "s2", "at": "2026-01-16T09:00:00Z"},
+  {"id": "m3", "kind": "test", "to": "owner@acme.example", "subject": "[Test] February beans", "campaign": "c2", "at": "2026-02-01T16:00:00Z"},
+  {"id": "m4", "kind": "campaign", "to": "ada@example.com", "subject": "February beans", "campaign": "c2", "member": "s1", "at": "2026-02-03T08:00:00Z"}
+ ]
+}

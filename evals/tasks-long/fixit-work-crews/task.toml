@@ -1,0 +1,72 @@
+# fixit, maintenance work orders for a small property manager (~4,450 lines of package code
+# in 54 modules plus 8 __init__ files, and ~1,200 lines of visible tests): buildings, units,
+# residents, technicians with skills and weekly working hours, work orders with category,
+# priority, SLA deadline and status, visits booked into technicians' calendars with an
+# hours check and a double-booking check, parts used, notices from a deadline/escalation job
+# and a visit-reminder job, webhooks through an outbox, a search index and an assignment
+# index (in memory, rebuilt on open, kept current from the event bus), a query language,
+# CSV import (with a table of column aliases) and export, a JSON export, an iCalendar feed
+# per technician, workload/SLA/buildings/parts reports that read the raw tables, an undo
+# log saved in the data file, backups whose restore runs the consistency checks, a
+# versioned data file (v1 and v2) and an argparse CLI. Every order has exactly one
+# `assignee`, and every visit one `technician_id`. The feature: work crews (one or more
+# technicians per order, the first the lead), specified in the README's "Work crews"
+# section (the prompt points there).
+#
+# Right answer (solution/, 23 changed files + cli/crew_cmds.py): WorkOrder.assignees and
+# Visit.technician_ids lists with read-only `assignee` / `technician_id` properties;
+# set_crew/add_to_crew/remove_from_crew/set_lead (assign/unassign/create via the same path)
+# with validation of joining members, the no-change rule, status moves only between empty
+# and non-empty crews; the scheduler booking the whole crew (hours for every member, then
+# clashes for every member, each error listing all members who fail, in crew order),
+# booked visits following every crew change, joining members checked against the order's
+# booked visits, reschedule and visits(technician_id=) over all booked technicians;
+# deactivation removing one member (lead promotion, empty crew -> new + visits cancelled);
+# parts by any member; escalation, due-soon and reminder notices to every member in crew
+# order; the assignment index and list_orders matching any member; the search index over
+# every member's name (and its technician-rename handler); payloads keeping assignee /
+# technician_id and adding assignees / technician_ids, order.assigned with
+# previous_assignees, events "about" every member before and after; CSV export column,
+# importer aliases (assignees/crew, old single columns ignored when a crew column is
+# there), JSON export, iCal feed, workload (per member, new `leading`, visits in full),
+# SLA by_technician per member, buildings' unassigned, integrity checks over lists; the
+# CLI (repeatable --assignee, assign with several, `fixit crew add|remove|lead`, the
+# "Crew:" line); data file v3 with v1/v2 upgrades of the tables AND the undo history.
+#
+# Why it's hard: the old single field survives as an alias for the lead, so every place
+# that still reads `assignee` or `technician_id` keeps "working" for the lead and is only
+# wrong for the other members. Easy misses: the escalation job and the reminder job, the
+# iCal exporter reading raw visit rows, the scheduler's clash check, the workload and SLA
+# reports reading raw tables, the assignment index fed from event payloads, the search
+# index and its rename handler, the importer's alias table, the JSON export's own order
+# shape, the webhook payloads (keep `assignee`!), deactivation, visits that must follow
+# crew changes, joining members against booked visits, and the undo history in old files.
+#
+# Hidden tests (236, ~1 s): copies of the 103 visible tests (5 updated: the "Crew:" line,
+# the CSV header, file version 3 in two places, the check on a crew list), plus model and
+# crew calls 32, visits 17, deactivation and parts 9, notices 7, lookups and search 10,
+# reports 7, webhooks 13, import/export/iCal/checks 15, storage and upgrades 8, CLI 7, and
+# 8 seeded random histories (60 steps each: technicians, orders with crews, set/add/remove
+# /lead, visits, completions, deactivations, undo, save-and-reopen) checked after every
+# step against tests/crew_model.py (crews, statuses, visit technicians, errors and the
+# technicians they list, assignee: queries, iCal feeds, workload rows).
+#
+# Decoys (each is the solution with one place missed; failing hidden tests in brackets):
+# escalation-notifies-the-lead [5], reminders-to-the-lead [1], ical-lead-only [7],
+# clash-check-lead-only [10], workload-counts-the-lead [10], import-ignores-crew-column
+# [1], payload-drops-assignee [13], search-indexes-the-lead [3], filter-by-lead [11],
+# deactivation-empties-crews [5], old-undo-not-upgraded [3], visits-keep-old-crew [13],
+# joining-members-unchecked [5], parts-lead-only [1].
+prompt = """\
+Bigger jobs need more than one technician, but fixit only lets us put one person on a \
+work order. We want crews: several technicians on an order, one of them the lead. We \
+wrote down exactly how it should work in the README, under "Work crews". Please build \
+it. It has to hold everywhere a technician shows up: scheduling and double-booking, \
+deadline notices and reminders, search and filters, reports, webhooks, imports and \
+exports, the calendar feed and the CLI. Existing data files, backups and undo history \
+must keep working, and the existing tests should keep passing.\
+"""
+check = "python -m pytest -q -p no:cacheprovider"
+category = "feature"
+timeout = 2400
+max_cost = 4.00

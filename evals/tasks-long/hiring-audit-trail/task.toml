@@ -1,0 +1,79 @@
+# hirelane, a small applicant tracking system (~4,050 lines of package code in 51 modules plus
+# 8 __init__ files, and ~940 lines of visible tests): jobs, candidates (with phone, date of
+# birth, home address and salary expectation), applications through a stage pipeline with
+# a history, interviews (scheduling moves the application forward, interviewer diary
+# clashes), scorecards (with a merge that deletes the duplicate), offers (sending moves the
+# application, accepting hires and closes a filled job), notes, referrals (which set an empty
+# source), tags, a search index and a pipeline board (in memory, rebuilt on open, kept
+# current from an event bus), an outbox fed by the bus, a stale-application job (one undo
+# step) and an interview reminder job (writes straight to the store, not undoable), CSV
+# import that writes rows in bulk, CSV / JSON / text-packet exports, five reports, an undo
+# log built on store watchers, a GDPR forget that drops the undo history, backups whose
+# restore keeps only the tables (and an empty undo history), a versioned JSON data file
+# with a v1 upgrade, and an argparse CLI. Nothing records who did anything. The feature: an
+# audit trail with actors and redaction, specified in the README's "Audit trail" section
+# (the prompt points there).
+#
+# Right answer (solution/, 15 files changed, one new module hirelane/audit.py and one new
+# exporter): actors on Hirelane (constructor/open/memory, hl.actor, acting_as, blank
+# refused); an AuditTrail that watches the store during each operation and, at the end,
+# writes one entry per audited record whose row changed (no-ops and failures write
+# nothing), ordered by record type then id number, with seq/op numbering, one `at`, the
+# operation's action, the candidate the record belongs to (via the application for
+# interviews and offers, via the interview for scorecards, from the old row when deleted)
+# and a field diff with phone/birth_date/address/salary_expectation and offer salary as
+# ["[redacted]", "[redacted]"]; Hirelane.operation(label, action) on all 30 methods; undo
+# audited (outside the undo log); forget collecting every name/address the trail shows and
+# scrubbing them (and the candidate's note texts) in all entries after the forget's own
+# entries are written; the undo history recording the actor (`history` output); the
+# importer as `import:<name>`, auto-reject as `system:auto-reject`, the reminder job audited
+# as `system:reminders` though not undoable; data file v3 with a top-level `audit` list (v1
+# and v2 open empty); backup restore keeping the trail; hl.audit() filters, `hirelane audit`
+# (text and --json), `export audit` CSV, the candidate JSON export's "audit" key, the
+# packet's History section; `--as` and HIRELANE_ACTOR.
+#
+# Why it's hard: the store watcher makes most of it one mechanism, but the rules sit in
+# many places. Easy misses: undo doesn't run inside an operation, so it goes unrecorded;
+# the reminder job writes outside any operation; the importer and the stale job must
+# override the actor and put it back; side-effect records (accepting an offer touches job,
+# application and offer) need the type-then-number order, not the order they were touched;
+# a no-op put (update with equal values) must write nothing; redacting both values, not only the new one; the offer's salary; forgetting must
+# also scrub names and addresses the candidate had earlier (they're only in the trail) and
+# note texts, including in the forget's own entries and in other records' entries;
+# scorecards' candidate is two lookups away; backup.read_backup rebuilds the document from
+# known keys and drops the trail; HIRELANE_ACTOR; aliasing (entries handed out must not
+# change when the trail is later scrubbed).
+#
+# Hidden tests (193, ~0.8 s: 126 new + copies of the 67 visible, with the file version now 3):
+# actions and records per operation 39 (parametrized over every method, side effects,
+# candidate per record kind, type-then-number order), entry shape and diffs and no-ops 18,
+# actors / import / jobs / undo history 13, redaction 16, forgetting 7, undo 7, storage /
+# old files / backups 7, reading (filters, CLI lines and --json, actor sources, history
+# output, CSV export, candidate export, packet, search) 13, and 6 seeded random histories
+# (70 steps of candidates, renames, phone/salary/email changes, tags, applications, moves,
+# rejections, notes, undo, save-and-reopen as another actor, forgets, actor switches)
+# checked after every step against tests/audit_model.py: the exact entries each step
+# writes (type, id, change, candidate, action, actor), numbering, no sensitive value in
+# the trail, forgotten candidates' names gone, and replaying candidate diffs gives back
+# their name, emails, tags and status.
+#
+# Decoys (each is the solution with one place missed; failing hidden tests in brackets):
+# undo-not-audited [15], import-keeps-current-actor [1], reminders-not-audited [1],
+# auto-reject-keeps-current-actor [1], entries-in-touch-order [15],
+# offer-salary-not-redacted [5], redacts-only-the-new-value [22],
+# forget-scrubs-current-name-only [4], forget-leaves-note-text [2],
+# backup-drops-the-trail [2], writes-empty-entries [2], scorecards-without-candidate [2],
+# candidate-export-without-trail [2], cli-ignores-actor-env [1].
+prompt = """\
+Nobody can tell who changed what in hirelane, and our auditors and the works council both \
+want that fixed without copying candidates' sensitive details all over the place. We wrote \
+down how the audit trail should work in the README, under "Audit trail". Can you build it? \
+It has to cover every change however it's made: the Python API, the CLI, imports, the \
+scheduled jobs and undo, and it has to hold up through forgetting a candidate, exports and \
+backups. Old data files and backups must keep working, and the existing tests should keep \
+passing.\
+"""
+check = "python -m pytest -q -p no:cacheprovider"
+category = "feature"
+timeout = 2400
+max_cost = 4.00
