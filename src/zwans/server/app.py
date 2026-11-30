@@ -54,6 +54,7 @@ from zwans import __version__, races, replay, shipping, transcript, usage
 from zwans import demo as zwans_demo
 from zwans.config import ConfigError
 from zwans.executor.docker import DockerError
+from zwans.ext.agents import agent_folders, find_agents
 from zwans.images import ImageError, image_block
 from zwans.mcp.client import McpError
 from zwans.messages import ImageBlock
@@ -110,6 +111,8 @@ class NewRace(BaseModel):
     models: list[str]
     mode: Mode | None = None
     budget: float | None = None  # dollars, between both models
+    agents: list[str | None] = []  # the agent type each side works as; none when left out
+    check: str = ""  # a command run in each side's copy once its turn ends, to judge it
 
 
 class Ship(BaseModel):
@@ -250,10 +253,26 @@ def create_app(settings: ServerSettings) -> FastAPI:
                 body.models,
                 body.mode,
                 body.budget,
+                body.agents,
+                body.check,
             )
         except (FileNotFoundError, RaceError, ConfigError, PolicyError, DockerError) as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         return hub.race_status(race)
+
+    @api.get("/agents")
+    def list_agents(workspace: str = "") -> dict[str, Any]:
+        """The agent types a session in `workspace` could work as, for a race's sides."""
+        home = settings.config.home
+        folder = Path(workspace).expanduser().resolve() if workspace.strip() else home
+        found = find_agents(agent_folders(folder, home, settings.config.builtin_agents))
+        return {
+            "agents": [
+                {"name": agent.name, "description": agent.description, "model": agent.model}
+                for agent in found
+                if agent.primary
+            ]
+        }
 
     @api.get("/races")
     def list_races() -> dict[str, Any]:
@@ -276,6 +295,17 @@ def create_app(settings: ServerSettings) -> FastAPI:
         except (RaceError, SessionError) as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         return {"kept": [{"status": c.status, "path": c.path} for c in kept]}
+
+    @api.post("/races/{race_id}/check")
+    async def check_race(race_id: str) -> dict[str, Any]:
+        """Run the race's check again in both copies, as after a side was given more turns."""
+        try:
+            race = await hub.check_race(race_id)
+        except Busy as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except (RaceError, SessionError, DockerError) as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return hub.race_status(race)
 
     @api.post("/sessions/{session_id}/open")
     async def open_session(session_id: str, body: OpenSession | None = None) -> Message:

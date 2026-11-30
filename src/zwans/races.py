@@ -1,22 +1,33 @@
-"""Races: one task given to two models at once, each in its own copy of the project, so
-they can be watched side by side and the better result kept.
+"""Races: one task given to two sides at once, each in its own copy of the project, so
+they can be watched side by side and the better result kept. A side is a model, and can be
+an agent type too (ext/agents.py, primary.py), so a race can also compare two agent types
+on the same model.
 
 A race's copies live under the home folder's `races/<id>/`, one folder per model, made
 with the project's files and its git history. Dependency folders such as node_modules and
 .venv are linked rather than copied: they're large, and the models' work doesn't usually
 touch them. Keeping a model's result copies the files its session changed back into the
 project, and deletes the ones it deleted.
+
+A race can have a check: a command, such as the project's tests, run in each side's copy
+once that side's turn ends, with the same executor its session used. Its exit code says
+whether that side passed, judged the same way for both.
 """
 
 import json
 import secrets
 import shutil
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zwans.checkpoints import Change
+from zwans.executor.base import Executor
+
+if TYPE_CHECKING:
+    from zwans.runtime import OpenedSession
 
 RACES = "races"
 LANES = "ab"  # a race's copies, by letter
@@ -25,6 +36,9 @@ SKIPPED = {"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".next"
 # Folders the copies link to instead of copying: dependencies, big and rebuilt by tools.
 LINKED = {"node_modules", ".venv", "venv", "target", ".gradle"}
 MOST_FILES = 20_000  # a project bigger than this is refused, not copied twice
+CHECK_TIMEOUT = 300  # seconds a race's check may run, as an eval task's may
+CHECK_OUTPUT_CHARS = 2_000  # the end of the check's output, kept with the race
+NO_AGENT = {"", "off", "none"}  # what a side with no agent type is given as
 
 
 class RaceError(Exception):
@@ -32,10 +46,25 @@ class RaceError(Exception):
 
 
 @dataclass
+class Checked:
+    """What a race's check said about one side."""
+
+    exit_code: int | None  # None when its timeout stopped it
+    output: str  # the end of what it printed
+    at: str  # when it ran
+
+    @property
+    def passed(self) -> bool:
+        return self.exit_code == 0
+
+
+@dataclass
 class Lane:
     model: str
     folder: str  # the copy it works in
     session_id: str = ""
+    agent: str = ""  # the agent type it works as, or "" for none
+    checked: Checked | None = None  # what the race's check said, once it ran
 
 
 @dataclass
@@ -47,6 +76,7 @@ class Race:
     lanes: list[Lane] = field(default_factory=list)
     kept: str = ""  # the session whose result was copied back, once one was
     budget: float | None = None  # the most both sessions may cost between them
+    check: str = ""  # the command that judges each side, or "" for none
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
@@ -99,8 +129,60 @@ def load(home: Path, race_id: str) -> Race:
     if "/" in race_id or not path.is_file():
         raise RaceError(f"There's no race {race_id}.")
     data = json.loads(path.read_text())
-    lanes = [Lane(**lane) for lane in data.pop("lanes", [])]
+    lanes = []
+    for lane in data.pop("lanes", []):
+        checked = lane.pop("checked", None)
+        lanes.append(Lane(**lane, checked=Checked(**checked) if checked else None))
     return Race(**data, lanes=lanes)
+
+
+def sides[T](given: Sequence[T], default: T) -> list[T]:
+    """Each side's model or agent type from what was given: nothing gives both `default`,
+    one gives both that one, two give one each. Raises RaceError for more."""
+    if len(given) > len(LANES):
+        raise RaceError(f"A race has {len(LANES)} sides, so give at most {len(LANES)}.")
+    if not given:
+        return [default] * len(LANES)
+    if len(given) == 1:
+        return [given[0]] * len(LANES)
+    return list(given)
+
+
+def agent_name(given: str | None) -> str:
+    """A side's agent type as saved: "" for none, however that was said."""
+    return "" if given is None or given.strip().lower() in NO_AGENT else given.strip()
+
+
+def label(lane: Lane) -> str:
+    """A side as people read it: its model, and its agent type when it has one."""
+    return f"{lane.model} as {lane.agent}" if lane.agent else lane.model
+
+
+async def run_check(executor: Executor, command: str) -> Checked:
+    """Run a race's check in one side's copy, with the executor its session used."""
+    result = await executor.run_shell(command, timeout=CHECK_TIMEOUT)
+    return Checked(
+        exit_code=None if result.timed_out else result.exit_code,
+        output=result.output[-CHECK_OUTPUT_CHARS:],
+        at=datetime.now(UTC).isoformat(timespec="seconds"),
+    )
+
+
+def share_budget(budget: float, opened: "Sequence[OpenedSession]") -> None:
+    """Cap what a race's sessions spend between them, on top of each one's own cap: once
+    their costs add up to `budget`, neither makes another model call."""
+
+    def cap(own: Callable[[], str | None] | None) -> Callable[[], str | None]:
+        def limit() -> str | None:
+            spent = sum(side.meter.session_dollars for side in opened)
+            if spent >= budget:
+                return f"${spent:.2f} of the race's ${budget:.2f} budget spent"
+            return own() if own is not None else None
+
+        return limit
+
+    for side in opened:
+        side.session.limit = cap(side.session.limit)
 
 
 def project_of(home: Path, folder: str) -> str:

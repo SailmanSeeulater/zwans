@@ -481,10 +481,18 @@ export type RoomMessage =
   | { type: "room_stopped"; reason: "turns" | "budget" | "stopped" | "error"; detail: string }
   | { type: "server_error"; message: string };
 
+export interface RaceCheck {
+  exit_code: number | null; // null when its timeout stopped it
+  output: string; // the end of what it printed
+  at: string;
+}
+
 export interface RaceLane {
   model: string;
   folder: string; // the copy it works in
   session_id: string;
+  agent: string; // the agent type it works as, or "" for none
+  checked: RaceCheck | null; // what the race's check said, once it ran
   live: boolean;
   running: boolean;
   waiting: boolean;
@@ -500,7 +508,15 @@ export interface RaceStatus {
   lanes: RaceLane[];
   kept: string; // the session whose result was copied back, once one was
   budget: number | null; // dollars, between both models
+  check: string; // the command that judges each side, or "" for none
   dollars: number; // what both have spent
+}
+
+/** An agent type a session, or a race's side, can work as. */
+export interface AgentChoice {
+  name: string;
+  description: string;
+  model: string | null; // the model it brings, or null for the session's
 }
 
 export interface SavedRoom {

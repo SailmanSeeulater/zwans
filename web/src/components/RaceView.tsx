@@ -1,12 +1,13 @@
 "use client";
 
-import { Check, ExternalLink, Flag, FolderOpen, Trophy } from "lucide-react";
+import { Check, ExternalLink, Flag, FolderOpen, RotateCw, Trophy, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   sessionSocket,
+  type AgentChoice,
   type DemoInfo,
   type Mode,
   type RaceLane,
@@ -18,7 +19,7 @@ import { buildTurns, type RawEvent } from "@/lib/events";
 import { dollars, plural } from "@/lib/format";
 import { modelName } from "@/lib/handoff";
 import { useIsMac } from "@/lib/platform";
-import { LETTERS, laneState, readBudget, shares, STATE_LABELS } from "@/lib/race";
+import { checkState, LETTERS, laneState, readBudget, shares, sideLabel, STATE_LABELS } from "@/lib/race";
 import { usePrefs } from "@/lib/usePrefs";
 import { Conversation, type Answer } from "./Conversation";
 import { ModelPicker } from "./ModelPicker";
@@ -65,7 +66,12 @@ function RaceSetup() {
   const [chosenMode, setMode] = useState<Mode | null>(null);
   const mode: Mode = chosenMode ?? prefs.newMode;
   const [picked, setPicked] = useState<[string | null, string | null]>([null, null]);
+  const [agents, setAgents] = useState<[string, string]>(["", ""]); // "" for no agent type
+  const [check, setCheck] = useState("");
   const [budget, setBudget] = useState("5");
+  const { data: choices } = useApi<{ agents: AgentChoice[] }>(
+    `/api/agents?workspace=${encodeURIComponent(workspace.trim())}`,
+  );
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -94,7 +100,15 @@ function RaceSetup() {
     try {
       const race = await api<RaceStatus>("/api/races", {
         method: "POST",
-        body: JSON.stringify({ workspace, prompt: task, models, mode, budget: cap }),
+        body: JSON.stringify({
+          workspace,
+          prompt: task,
+          models,
+          agents: agents.map((name) => name || null),
+          check: check.trim(),
+          mode,
+          budget: cap,
+        }),
       });
       router.push(`/race/?id=${encodeURIComponent(race.id)}`);
     } catch (error) {
@@ -107,11 +121,11 @@ function RaceSetup() {
     <main className="page">
       <form className="panel glass home-start race-start" onSubmit={start}>
         <h1>
-          <Flag size={20} aria-hidden="true" /> Race two models
+          <Flag size={20} aria-hidden="true" /> Race two models or agents
         </h1>
         <p className="muted">
           Both get the same task, each in its own copy of the folder, so neither touches your files. Watch them side by
-          side, then keep the result you like.
+          side, then keep the result you like. Give a side an agent type to compare agents on one model.
         </p>
         <textarea
           className="textarea home-task"
@@ -161,6 +175,24 @@ function RaceSetup() {
                 onChoose={(name) => setPicked((p) => (i === 0 ? [name, p[1]] : [p[0], name]))}
                 onError={setProblem}
               />
+              <select
+                className="select race-agent"
+                value={agents[i]}
+                aria-label={`Agent type for side ${LETTERS[i]}`}
+                title={choices?.agents.find((a) => a.name === agents[i])?.description ?? "Works as no agent type"}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setAgents((a) => (i === 0 ? [name, a[1]] : [a[0], name]));
+                }}
+              >
+                <option value="">No agent</option>
+                {(choices?.agents ?? []).map((agent) => (
+                  <option key={agent.name} value={agent.name}>
+                    {agent.name}
+                    {agent.model ? ` (${modelName(agent.model)})` : ""}
+                  </option>
+                ))}
+              </select>
             </div>
           ))}
           <label className="race-budget" title="Both models' spending, added up. Leave it blank for no cap.">
@@ -181,8 +213,19 @@ function RaceSetup() {
             {busy ? "Copying…" : "Start the race"}
           </button>
         </div>
+        <label className="race-check">
+          <span className="muted small">Check</span>
+          <input
+            className="input mono"
+            placeholder="optional: a command that judges both, as pytest -q"
+            aria-label="Check: a command run in each copy once its side finishes"
+            value={check}
+            onChange={(e) => setCheck(e.target.value)}
+          />
+        </label>
         <p className="muted small">
           {MODES.find((m) => m.id === mode)?.about}.{" "}
+          {check.trim() ? "The check runs in each copy once its side finishes; exit code 0 passes. " : ""}
           {cap ? `Both stop once they've spent ${dollars(cap)} between them.` : "No cap on what they spend."}{" "}
           {mac ? "⌘↵" : "Ctrl+Enter"} starts.
         </p>
@@ -200,7 +243,9 @@ function RaceSetup() {
         {listed?.races.map((race) => (
           <Link key={race.id} href={`/race/?id=${encodeURIComponent(race.id)}`} className="race-row">
             <span className="race-row-prompt">{race.prompt.split("\n")[0]}</span>
-            <span className="muted small mono">{race.lanes.map((lane) => lane.model).join(" vs ")}</span>
+            <span className="muted small mono">
+              {race.lanes.map((lane) => sideLabel(lane.model, lane.agent)).join(" vs ")}
+            </span>
             <span className="muted small">{dollars(race.dollars)}</span>
             {race.kept && (
               <span className="race-kept-tag">
@@ -221,6 +266,7 @@ function RaceWatch({ id }: { id: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [keeping, setKeeping] = useState<string | null>(null);
   const [kept, setKept] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   // What each side's own socket says it has spent, ahead of the next refresh.
   const [live, setLive] = useState<Record<string, number>>({});
 
@@ -260,6 +306,18 @@ function RaceWatch({ id }: { id: string }) {
     }
   };
 
+  const checkAgain = async () => {
+    setChecking(true);
+    setProblem(null);
+    try {
+      setRace(await api<RaceStatus>(`/api/races/${encodeURIComponent(id)}/check`, { method: "POST" }));
+    } catch (error) {
+      setProblem(messageOf(error));
+    } finally {
+      setChecking(false);
+    }
+  };
+
   if (!race) {
     return <main className="page">{problem ? <div className="notice notice-bad">{problem}</div> : null}</main>;
   }
@@ -277,6 +335,19 @@ function RaceWatch({ id }: { id: string }) {
           </Link>
           <h1 title={race.prompt}>{race.prompt.split("\n")[0]}</h1>
           <span className="muted small mono">{race.workspace}</span>
+          {race.check && (
+            <span className="race-check-line small">
+              <span className="muted">Judged by</span> <code>{race.check}</code>
+              <button
+                className="button button-quiet"
+                onClick={() => void checkAgain()}
+                disabled={checking || race.lanes.some((lane) => lane.running)}
+                title="Run the check again in both copies, as after you gave a side more turns"
+              >
+                <RotateCw size={12} aria-hidden="true" /> {checking ? "Checking…" : "Check again"}
+              </button>
+            </span>
+          )}
         </div>
         <div className="race-money" data-over={over || undefined}>
           <div className="race-money-text">
@@ -311,6 +382,7 @@ function RaceWatch({ id }: { id: string }) {
             key={lane.session_id}
             lane={lane}
             index={i}
+            check={race.check}
             kept={race.kept}
             keeping={keeping}
             onKeep={() => void keep(lane, LETTERS[i] ?? "")}
@@ -325,13 +397,21 @@ function RaceWatch({ id }: { id: string }) {
 interface LaneProps {
   lane: RaceLane;
   index: number;
+  check: string;
   kept: string;
   keeping: string | null;
   onKeep: () => void;
   onSpent: (sessionId: string, spent: number) => void;
 }
 
-function LaneView({ lane, index, kept, keeping, onKeep, onSpent }: LaneProps) {
+const CHECK_LABELS = {
+  pending: "Check runs when it finishes",
+  passed: "Check passed",
+  failed: "Check failed",
+  "timed-out": "Check timed out",
+} as const;
+
+function LaneView({ lane, index, check, kept, keeping, onKeep, onSpent }: LaneProps) {
   const id = lane.session_id;
   const [events, setEvents] = useState<RawEvent[]>([]);
   const [status, setStatus] = useState<SessionStatus | null>(null);
@@ -387,6 +467,7 @@ function LaneView({ lane, index, kept, keeping, onKeep, onSpent }: LaneProps) {
   const waiting = status ? status.waiting_for.length > 0 : lane.waiting;
   const state = laneState(running, waiting, events);
   const isKept = kept === id;
+  const judged = checkState(check, lane.checked);
 
   useLayoutEffect(() => {
     const box = scroller.current;
@@ -404,6 +485,11 @@ function LaneView({ lane, index, kept, keeping, onKeep, onSpent }: LaneProps) {
         <span className="race-lane-model" title={status?.model ?? lane.model}>
           {modelName(status?.model ?? lane.model)}
         </span>
+        {lane.agent && (
+          <span className="race-agent-tag small" title="The agent type this side works as">
+            as {lane.agent}
+          </span>
+        )}
         <span className="race-state" data-state={state}>
           {state === "working" ? <Spark size={12} /> : <i aria-hidden="true" />}
           {STATE_LABELS[state]}
@@ -426,6 +512,21 @@ function LaneView({ lane, index, kept, keeping, onKeep, onSpent }: LaneProps) {
         <Conversation turns={turns} onAnswer={answer} streaming={running} animate={animate} />
       </div>
       <footer className="race-lane-foot">
+        {judged !== "none" && (
+          <span
+            className="race-check-tag small"
+            data-state={judged}
+            title={lane.checked?.output ? lane.checked.output.slice(-600) : undefined}
+          >
+            {judged === "passed" ? (
+              <Check size={12} aria-hidden="true" />
+            ) : judged === "pending" ? null : (
+              <X size={12} aria-hidden="true" />
+            )}
+            {CHECK_LABELS[judged]}
+            {judged === "failed" && lane.checked ? ` (exit ${lane.checked.exit_code})` : ""}
+          </span>
+        )}
         {isKept ? (
           <span className="race-kept-tag">
             <Check size={13} aria-hidden="true" /> Kept: its changes are in your folder

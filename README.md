@@ -93,6 +93,7 @@ zwans --resume 20261008-1412                 # continue one (the start of its id
 zwans --resume 20261008-1412 --rewind 3      # continue from the end of turn 3
 zwans replay 20261008-1412                   # save it as an HTML page that plays it back
 zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b  # agents talk
+zwans race "fix the bug" -m claude-opus-5-5 -m claude-sonnet-5-5 --check "pytest -q"  # race
 python examples/run_demo.py --scripted       # demo with a scripted model: free, offline
 python examples/run_demo.py                  # the same demo with the real model
 ```
@@ -774,6 +775,34 @@ applies too. The race page shows each side's conversation live, a bar of what ea
 and answers each side's permission questions in place. A race costs what the two sessions
 cost: there's no extra model call for running one. The shared cap is held by the running
 server, so after `zwans serve` restarts, only each side's own `budget` applies.
+
+A side can also be an agent type (see [Working as an agent](#working-as-an-agent)), so a
+race compares two agents as well as two models: pick one next to each side's model, or
+leave it at No agent. Each side then works as that agent, as `--agent` would make it: its
+instructions, its tools, its permissions and, when its file names one, its model. Racing
+your own agent file against no agent, on the same model, shows what the file itself
+changes. Only types that can be the session's agent are offered (`mode: subagent` ones,
+such as the built-in `coder`, can't).
+
+A check judges both sides the same way. Give a command, such as `pytest -q`, and it runs in
+each side's copy once that side's turn ends, with the same executor (a Docker side's check
+runs in its container). Exit code 0 passes; the lane shows passed or failed, with the end of
+the output on hover. Check again runs it in both copies after you've given a side more turns.
+
+`zwans race` runs one from the terminal:
+
+```bash
+zwans race "Make the failing test pass" --agent careful --agent off --check "pytest -q" --mode auto --budget 2
+zwans race "Fix the bug" -m claude-opus-5-5 -m claude-sonnet-5-5
+```
+
+`--model` and `--agent` each go once for both sides or twice for one each; `--agent off`
+leaves a side without one. Both sides run at once, each call printed on a line marked A or
+B, and the end shows how each turn ended, its turns, cost, files changed and what the check
+said. The exit code is 0 when a side passed the check (or, with no check, both finished). A
+terminal race can't ask anything, so permission questions are refused: use `--mode auto` to
+let edits and local commands run. The race is saved like the web UI's, so Races lists it and
+Keep this result works there.
 
 ### Your own commands
 
