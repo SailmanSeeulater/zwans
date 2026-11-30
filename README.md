@@ -21,6 +21,9 @@ stuck local session to Claude, steering a turn while it runs, shipping a session
 pull request, and replays to share. In the web UI: chats with no project, a Changes tab, live
 previews of a dev server, a Usage page, Settings, notifications, and a mode toggle.
 
+How Zwans compares with OpenCode, feature by feature, and what it took from it (language
+servers, primary agents, shell lines in commands, `/init`): [docs/opencode.md](docs/opencode.md).
+
 ## Screenshots
 
 A session fixing a bug: thinking, tool calls, the edit's diff, and what each model call
