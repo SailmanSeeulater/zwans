@@ -7,6 +7,8 @@ from typing import Any
 
 from zwans.events import Event
 
+COPIED = "copied"  # on a usage record written again, which the usage ledger skips
+
 
 class TranscriptWriter:
     def __init__(self, path: Path) -> None:
@@ -19,6 +21,15 @@ class TranscriptWriter:
         record = {"time": time, **event.model_dump(mode="json")}
         self._file.write(json.dumps(record, ensure_ascii=False) + "\n")
         self._file.flush()  # keep the file complete even if the process is killed
+
+    def append(self, records: list[dict[str, Any]]) -> None:
+        """Write records as they were read from a transcript, as redo and a fork do. A model
+        call's usage is marked as copied: it was paid for once, where it first happened."""
+        for record in records:
+            if record.get("type") == "usage_updated":
+                record = {**record, COPIED: True}
+            self._file.write(json.dumps(record, ensure_ascii=False) + "\n")
+        self._file.flush()
 
     def close(self) -> None:
         self._file.close()
@@ -42,6 +53,16 @@ def read(path: Path) -> list[dict[str, Any]]:
         else:
             events.append(record)
     return events
+
+
+def after_turn(events: list[dict[str, Any]], turn: int) -> list[dict[str, Any]]:
+    """The events of the turns after `turn`."""
+    return events[_first_turn_after(events, turn) :]
+
+
+def up_to_turn(events: list[dict[str, Any]], turn: int) -> list[dict[str, Any]]:
+    """The events of `turn` and the turns before it."""
+    return events[: _first_turn_after(events, turn)]
 
 
 def _first_turn_after(events: list[dict[str, Any]], turn: int) -> int:

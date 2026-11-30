@@ -16,6 +16,15 @@ A file can start with a header between `---` lines:
 With `loop`, the command runs as /loop does: Zwans runs the check after each turn and sends
 what fails until it passes.
 
+Three more keys say how its turn runs (command_runs.py):
+
+    agent: reviewer           its turn runs as that agent type, as after /agent reviewer
+    model: claude-haiku-5-5   its turn runs on that model
+    subagent: true            a subagent does it, through the Task tool, and its report
+                              goes to the model with your next message
+
+The session goes back to its own agent and model when the turn ends.
+
 A line of the text can include a command's output, as OpenCode's commands do: !`git diff
 --stat` is replaced with what `git diff --stat` printed, run in the workspace when the
 command is used, before anything is sent. $ARGUMENTS and $1..$9 inside one are put in
@@ -49,14 +58,15 @@ from zwans.policy.rules import is_trusted, trust
 FOLDER = "commands"
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 MOST_BYTES = 64_000  # a prompt, not a document
-KEYS = {"description", "args", "argument-hint", "loop", "rounds"}
+KEYS = {"description", "args", "argument-hint", "loop", "rounds", "agent", "model", "subagent"}
+YES, NO = {"true", "yes"}, {"false", "no", ""}
 SHELL = re.compile(r"!`([^`\n]+)`")  # a command whose output goes in the text
 SHELL_TIMEOUT = 60  # seconds one may take
 MOST_SHELL_CHARS = 20_000  # of one's output
 # Zwans's own commands, in the terminal or the web UI: a file can't take their names.
 RESERVED = frozenset(
-    {"help", "clear", "undo", "rewind", "compact", "model", "cost", "budget", "loop"}
-    | {"resume", "exit", "quit", "replay", "plan", "go", "agent"}
+    {"help", "clear", "undo", "redo", "rewind", "fork", "compact", "model", "cost", "budget"}
+    | {"loop", "resume", "exit", "quit", "replay", "plan", "go", "agent"}
 )
 
 type Scope = Literal["project", "user", "zwans"]
@@ -94,6 +104,9 @@ class CustomCommand:
     args: str = ""  # how to use it, as "[path]"
     check: str = ""  # with one, it loops until the check passes
     rounds: int = DEFAULT_ROUNDS
+    agent: str = ""  # the agent type its turn runs as
+    model: str = ""  # the model its turn runs on
+    subagent: bool = False  # a subagent does it, and reports back
 
     @property
     def shell(self) -> tuple[str, ...]:
@@ -125,6 +138,9 @@ class CustomCommand:
             "scope": self.scope,
             "check": self.check,
             "shell": list(self.shell),
+            "agent": self.agent,
+            "model": self.model,
+            "subagent": self.subagent,
         }
 
 
@@ -163,6 +179,11 @@ def parse(path: Path, scope: Scope) -> CustomCommand:
         if not fields["rounds"].isdigit() or not 1 <= int(fields["rounds"]) <= MOST_ROUNDS:
             raise ValueError(f"{path.name}: rounds is a number from 1 to {MOST_ROUNDS}")
         rounds = int(fields["rounds"])
+    subagent = fields.get("subagent", "false").lower()
+    if subagent not in YES | NO:
+        raise ValueError(f"{path.name}: subagent is true or false")
+    if subagent in YES and "loop" in fields:
+        raise ValueError(f"{path.name}: a command loops or runs as a subagent, not both")
     description = fields.get("description") or _first_line(body)
     return CustomCommand(
         name=name,
@@ -173,6 +194,9 @@ def parse(path: Path, scope: Scope) -> CustomCommand:
         args=fields.get("args") or fields.get("argument-hint", ""),
         check=fields.get("loop", ""),
         rounds=rounds,
+        agent=fields.get("agent", ""),
+        model=fields.get("model", ""),
+        subagent=subagent in YES,
     )
 
 

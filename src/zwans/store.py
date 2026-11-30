@@ -1,6 +1,7 @@
 """Saves sessions in SQLite, so they can be listed, resumed, and rewound."""
 
 import json
+import secrets
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -9,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from zwans.events import ContextCompacted, Event, TurnEnded, TurnStarted, UsageUpdated
-from zwans.loop import answer_pending_calls
+from zwans.loop import answer_pending_calls, user_text
 from zwans.messages import Message
 from zwans.pricing import CostMeter
 from zwans.session import Session
@@ -33,6 +34,12 @@ CREATE TABLE IF NOT EXISTS messages (
     body TEXT NOT NULL,
     PRIMARY KEY (session_id, position)
 );
+CREATE TABLE IF NOT EXISTS undone (
+    session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    PRIMARY KEY (session_id, position)
+);
 """
 # A session's row with its turns made at least the latest turn among its saved messages, as a
 # session killed mid-turn by an older version was saved without counting that turn.
@@ -51,6 +58,46 @@ TITLE_CHARS = 80
 
 class SessionError(Exception):
     pass
+
+
+@dataclass
+class Undone:
+    """What an undo took back, kept so /redo can bring it back (redo.py)."""
+
+    turn: int  # the first turn it took back; the ones after it went too
+    before: str  # the checkpoint the files went back to
+    after: str  # a snapshot of the files as they were just before the undo
+    messages: list[Message] = field(default_factory=list)  # of `turn` and later
+    events: list[dict[str, Any]] = field(default_factory=list)  # from the transcript
+
+    def prompt(self) -> str:
+        """The prompt that started `turn`."""
+        for message in self.messages:
+            if message.role == "user" and message.turn == self.turn:
+                return user_text(message)
+        return ""
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                "turn": self.turn,
+                "before": self.before,
+                "after": self.after,
+                "messages": [m.model_dump(mode="json") for m in self.messages],
+                "events": self.events,
+            }
+        )
+
+    @classmethod
+    def from_json(cls, text: str) -> "Undone":
+        data = json.loads(text)
+        return cls(
+            turn=int(data["turn"]),
+            before=str(data["before"]),
+            after=str(data["after"]),
+            messages=[Message.model_validate(m) for m in data["messages"]],
+            events=list(data["events"]),
+        )
 
 
 @dataclass
@@ -201,6 +248,52 @@ class SessionStore:
                 (turn, _now(), session_id),
             )
 
+    def push_undone(self, session_id: str, undone: Undone) -> None:
+        """Keep what an undo took back, on top of what earlier undos took."""
+        with self._db:
+            self._db.execute(
+                "INSERT INTO undone (session_id, position, body) VALUES (?, "
+                "(SELECT COALESCE(MAX(position), 0) + 1 FROM undone WHERE session_id = ?), ?)",
+                (session_id, session_id, undone.to_json()),
+            )
+
+    def last_undone(self, session_id: str) -> Undone | None:
+        """What the latest undo took back, which /redo would bring back; None if nothing."""
+        row = self._db.execute(
+            "SELECT body FROM undone WHERE session_id = ? ORDER BY position DESC LIMIT 1",
+            (session_id,),
+        ).fetchone()
+        return Undone.from_json(row["body"]) if row else None
+
+    def clear_undone(self, session_id: str) -> None:
+        """Forget what undos took back: a new turn means there's nothing left to redo."""
+        with self._db:
+            self._db.execute("DELETE FROM undone WHERE session_id = ?", (session_id,))
+
+    def redo(self, session_id: str) -> Undone:
+        """Put the latest undo's messages back at the end of the conversation, and forget it.
+        Raises SessionError when there's nothing to redo."""
+        undone = self.last_undone(session_id)
+        if undone is None:
+            raise SessionError("Nothing to redo.")
+        (end,) = self._db.execute(
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM messages WHERE session_id = ?",
+            (session_id,),
+        ).fetchone()
+        last = max((m.turn or 0 for m in undone.messages), default=undone.turn)
+        with self._db:
+            self._insert(session_id, end, undone.messages)
+            self._db.execute(
+                "UPDATE sessions SET turns = MAX(turns, ?), updated_at = ? WHERE id = ?",
+                (last, _now(), session_id),
+            )
+            self._db.execute(
+                "DELETE FROM undone WHERE session_id = ? AND position = "
+                "(SELECT MAX(position) FROM undone WHERE session_id = ?)",
+                (session_id, session_id),
+            )
+        return undone
+
     def _insert(self, session_id: str, start: int, messages: Sequence[Message]) -> None:
         self._db.executemany(
             "INSERT INTO messages (session_id, position, turn, body) VALUES (?, ?, ?, ?)",
@@ -247,6 +340,8 @@ class SessionRecorder:
         self._saved = saved  # how many of session.messages are already in the database
 
     def on_event(self, event: Event) -> None:
+        if isinstance(event, TurnStarted):
+            self.store.clear_undone(self.session_id)  # a new turn: nothing left to redo
         if isinstance(event, TurnStarted) and not self.title:
             self.title = title_of(event.prompt)
             self._titled = True
@@ -281,6 +376,11 @@ class SessionRecorder:
         for message in messages:
             if message.turn is None:
                 message.turn = self.session.turn
+
+
+def new_id() -> str:
+    """A new session's id: when it started, and a few random characters."""
+    return f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
 
 
 def title_of(prompt: str) -> str:

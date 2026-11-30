@@ -7,11 +7,9 @@ where the model's provider offers that). Everything else is the same, so chats a
 listed, resumed and metered like any session, and where a session works says which it is."""
 
 import contextlib
-import secrets
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +41,14 @@ from zwans.providers.catalog import canonical, is_known
 from zwans.providers.fake import FakeProvider
 from zwans.providers.router import ModelRouter, helper
 from zwans.session import Session
-from zwans.store import SessionError, SessionInfo, SessionRecorder, SessionStore, load_session
+from zwans.store import (
+    SessionError,
+    SessionInfo,
+    SessionRecorder,
+    SessionStore,
+    load_session,
+    new_id,
+)
 from zwans.suggestions import Suggester
 from zwans.tools.archives import ArchiveTool
 from zwans.tools.ask_user import AskUserTool
@@ -247,7 +252,7 @@ def open_session(
             skill_folders(Path(info.workspace), config.home, config.builtin_skills)
         )
     else:
-        session_id = f"{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        session_id = new_id()
         root = (config.home / CHATS / session_id if chat else workspace).resolve()
         skills = find_skills(skill_folders(root, config.home, config.builtin_skills))
         # For a chat, only the user's own: it has no project for the others to be about.

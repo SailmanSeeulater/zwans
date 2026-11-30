@@ -3,7 +3,8 @@
 A session's transcript records each model call's usage with the time it ended, so the
 transcripts in Zwans's home are the ledger; nothing else is kept. When a session is deleted
 its transcript goes, so its calls are copied to `usage-archive.jsonl` first and what was
-spent stays counted. Subagents' calls are in their session's transcript. Eval runs and rooms
+spent stays counted. Subagents' calls are in their session's transcript. A fork, an import or
+a redo writes calls again, marked as copies, which aren't counted twice. Eval runs and rooms
 keep their own records and aren't counted here.
 
 Dollars are worked out from today's prices (pricing.cost), as the rest of Zwans shows them.
@@ -20,6 +21,7 @@ from typing import Any, Literal
 
 from zwans.events import UsageUpdated
 from zwans.pricing import cost
+from zwans.transcript import COPIED
 
 TRANSCRIPTS = "transcripts"
 ARCHIVE = "usage-archive.jsonl"
@@ -103,8 +105,8 @@ def _calls_in(lines: Iterable[str], session: str) -> Iterator[Call]:
             continue
         try:
             record = json.loads(line)
-            if record.get("type") != "usage_updated":
-                continue
+            if record.get("type") != "usage_updated" or record.get(COPIED):
+                continue  # a copy, by a fork or a redo, of a call counted where it happened
             yield Call(
                 time=datetime.fromisoformat(record["time"]),
                 session=str(record.get("session") or session),

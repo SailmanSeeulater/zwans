@@ -3,9 +3,16 @@ from pathlib import Path
 
 import pytest
 from helpers import needs_bash
+from test_cli_input import opened_session
+from test_primary_agents import agent_file
 
+from zwans.cli.commands import Commands, Send
+from zwans.command_runs import command_turn
+from zwans.config import ConfigError
 from zwans.custom_commands import expand, expand_running, load, parse
+from zwans.events import Event, SubagentEvent, ToolCallRequested, ToolResult
 from zwans.executor.local import LocalExecutor
+from zwans.messages import TextBlock
 
 
 def write(folder: Path, name: str, text: str) -> Path:
@@ -41,7 +48,9 @@ def test_without_a_header_the_first_line_describes_it(tmp_path: Path) -> None:
     [
         ("Bad Name.md", "hi", "lowercase letters"),
         ("empty.md", "---\ndescription: x\n---\n\n", "no prompt"),
-        ("odd.md", "---\nmodel: opus\n---\nhi", "the header takes"),
+        ("odd.md", "---\ncolour: red\n---\nhi", "the header takes"),
+        ("sub.md", "---\nsubagent: maybe\n---\nhi", "subagent is true or false"),
+        ("both.md", "---\nsubagent: yes\nloop: pytest\n---\nhi", "loops or runs as a subagent"),
         ("many.md", "---\nrounds: 99\n---\nhi", "rounds is a number"),
     ],
 )
@@ -173,3 +182,103 @@ def test_init_comes_with_zwans_and_a_file_can_replace_it(tmp_path: Path) -> None
 
     write(workspace / ".zwans" / "commands", "init.md", "Our own setup notes.")
     assert load(workspace, home, builtin_skills=False)[0]["init"].scope == "project"
+
+
+def test_a_header_can_name_an_agent_a_model_and_a_subagent(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "review.md",
+        "---\nagent: reviewer\nmodel: claude-haiku-5-5\nsubagent: true\n---\nReview $ARGUMENTS.",
+    )
+
+    command = parse(path, "project")
+
+    assert (command.agent, command.model, command.subagent) == (
+        "reviewer",
+        "claude-haiku-5-5",
+        True,
+    )
+    shown = command.as_json()
+    assert (shown["agent"], shown["model"], shown["subagent"]) == (
+        "reviewer",
+        "claude-haiku-5-5",
+        True,
+    )
+    assert parse(write(tmp_path, "plain.md", "Hi."), "user").subagent is False
+
+
+def test_a_commands_turn_runs_as_its_agent_and_model_and_then_goes_back(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "project"
+    agent_file(workspace / ".zwans" / "agents", "docs", "description: Docs.\nmode: primary")
+    write(
+        workspace / ".zwans" / "commands",
+        "write-docs.md",
+        "---\nagent: docs\nmodel: claude-haiku-5-5\n---\nDocument $ARGUMENTS.",
+    )
+    write(workspace / ".zwans" / "commands", "lost.md", "---\nagent: nobody\n---\nHi.")
+    opened = opened_session(tmp_path, workspace, ["Documented."])
+    provider = opened.session.provider
+    provider.set_model("claude-sonnet-5-5")  # type: ignore[attr-defined]
+    commands = Commands(opened)
+    seen: list[tuple[str | None, str]] = []
+
+    async def go() -> None:
+        sent = await commands.run("/write-docs app.py")
+        assert isinstance(sent, Send) and sent.command is not None
+        assert sent.text == "Document app.py."
+        with command_turn(opened, sent.command):
+            agent = opened.session.agent
+            seen.append((agent.name if agent else None, opened.model))
+            await opened.session.send(sent.text)
+        lost = await commands.run("/lost")
+        assert isinstance(lost, Send) and lost.command is not None
+        with (
+            pytest.raises(ConfigError, match="no agent type called nobody"),
+            command_turn(opened, lost.command),
+        ):
+            pass
+
+    asyncio.run(go())
+
+    assert seen == [("docs", "claude-haiku-5-5")]
+    assert opened.session.agent is None
+    assert opened.model == "claude-sonnet-5-5"
+    assert getattr(provider, "model", None) == "claude-sonnet-5-5"
+    asyncio.run(opened.close())
+
+
+def test_a_subagent_command_reports_back_with_the_next_prompt(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    workspace = tmp_path / "project"
+    write(
+        workspace / ".zwans" / "commands",
+        "scan.md",
+        "---\nsubagent: true\n---\nFind the TODOs in $ARGUMENTS.",
+    )
+    opened = opened_session(tmp_path, workspace, ["Three TODOs, in a.py.", "Noted."])
+    events: list[Event] = []
+    opened.session.listeners.append(events.append)
+
+    async def go() -> object:
+        outcome = await Commands(opened).run("/scan src")
+        await opened.session.send("Fix them")
+        return outcome
+
+    assert asyncio.run(go()) is None
+    call = next(e for e in events if isinstance(e, ToolCallRequested))
+    result = next(e for e in events if isinstance(e, ToolResult))
+    assert (call.name, call.by, call.args["description"]) == ("Task", "zwans", "/scan")
+    assert call.args["prompt"] == "Find the TODOs in src."
+    assert result.content == "Three TODOs, in a.py." and not result.is_error
+    assert any(isinstance(e, SubagentEvent) for e in events)
+    asked = opened.session.messages[0]
+    said = [b.text for b in asked.content if isinstance(b, TextBlock)]
+    assert said[0] == "Fix them"
+    assert said[1].startswith("[The user's /scan command had a subagent work on a task")
+    assert said[1].endswith("Its report:]\n\nThree TODOs, in a.py.")
+    assert opened.session.reports == []
+    assert "Its report goes to the model with your next message." in capsys.readouterr().out
+    asyncio.run(opened.close())

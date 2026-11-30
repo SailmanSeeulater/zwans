@@ -23,14 +23,17 @@ from zwans.cli.approval import (
 )
 from zwans.cli.attach import Attached, AttachError, open_remote
 from zwans.cli.commands import COMMANDS, Commands, Quit, Reopen, Send, is_command
+from zwans.cli.copies import session_app
 from zwans.cli.evals import eval_app
 from zwans.cli.input import MENTIONED, Command, Composer, echoing, expand_mentions
 from zwans.cli.render import Renderer
 from zwans.cli.room import room
 from zwans.cli.serve import read_server_file, serve
 from zwans.cli.terminal_text import printable
+from zwans.command_runs import command_turn
 from zwans.config import ConfigError, load_settings
 from zwans.context.compaction import SUMMARY_HEADER
+from zwans.custom_commands import CustomCommand
 from zwans.events import TextDelta, ToolCallRequested, ToolResult, TurnEnded
 from zwans.executor.docker import DockerError
 from zwans.executor.shutdown import SessionRunner
@@ -45,6 +48,7 @@ from zwans.store import SessionError, SessionStore
 
 app = typer.Typer(add_completion=False)
 app.add_typer(eval_app, name="eval")
+app.add_typer(session_app, name="session")
 app.command()(serve)
 app.command()(room)
 
@@ -449,10 +453,11 @@ def _run_session(
     files_kept: bool = False,
 ) -> int | Reopen:
     rewind = switch.rewind if switch is not None else None
-    rewound = rewind is not None
-    if rewind is not None:  # the same session as before, so the banner would only repeat
+    # The same session as before, so the banner would only repeat.
+    rewound = rewind is not None or (switch is not None and switch.redone)
+    if rewind is not None:
         typer.secho(f"Went back to before turn {rewind + 1}.", dim=True)
-    else:
+    elif not rewound:
         _banner(opened, scripted, files_kept)
         if opened.resumed and task is None:
             _replay(opened)
@@ -588,6 +593,7 @@ def _chat(
                 "Type a task, or /help. Ctrl+C stops a running turn; Ctrl+D quits.", dim=True
             )
     while True:
+        command: CustomCommand | None = None  # the command of your own being sent, if any
         try:
             if composer is not None:
                 typer.echo()
@@ -615,6 +621,7 @@ def _chat(
             if not isinstance(outcome, Send):
                 continue
             line = outcome.text  # a command of your own: its text goes to the model
+            command = outcome.command
         mentions = expand_mentions(line, workspace)
         for problem in mentions.problems:
             typer.secho(problem, fg="yellow")
@@ -626,10 +633,14 @@ def _chat(
         checkpoint_problem = opened.checkpoints.problem if opened.checkpoints else None
         turns = opened.session.turn
         try:
-            with _typing_ahead(composer, runner):
+            with _typing_ahead(composer, runner), _command_turn(opened, command):
                 runner.run(opened.session.send(mentions.text, mentions.images))
         except KeyboardInterrupt:
             typer.secho("Interrupted. The conversation is kept, so carry on.", fg="yellow")
+        except ConfigError as exc:  # the command's agent or model can't be used
+            typer.secho(printable(str(exc)), fg="yellow")
+            continue
+        command = None
         failed = opened.session.turn == turns
         if failed and composer is not None:
             draft = line  # it failed before the model answered, so it wasn't kept
@@ -649,6 +660,12 @@ def _chat(
                 "Plan mode: /go carries this out, a message changes the plan, /plan off leaves.",
                 dim=True,
             )
+
+
+def _command_turn(
+    opened: OpenedSession, command: CustomCommand | None
+) -> AbstractContextManager[None]:
+    return command_turn(opened, command) if command else nullcontext()
 
 
 def _typing_ahead(

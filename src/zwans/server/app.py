@@ -45,14 +45,15 @@ from urllib.parse import urlsplit
 import anyio
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, WebSocket, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
-from zwans import __version__, races, replay, shipping, transcript, usage
+from zwans import __version__, copies, races, replay, shipping, transcript, usage
 from zwans import demo as zwans_demo
 from zwans.config import ConfigError
+from zwans.copies import CopyError, NoWorkspace
 from zwans.executor.docker import DockerError
 from zwans.images import ImageError, image_block
 from zwans.mcp.client import McpError
@@ -60,6 +61,7 @@ from zwans.messages import ImageBlock
 from zwans.policy.rules import Mode, PolicyError
 from zwans.providers.catalog import canonical, list_all, register_prices, resolve
 from zwans.races import RaceError
+from zwans.redo import RedoError
 from zwans.room import AgentSpec, RoomError
 from zwans.runtime import is_chat
 from zwans.server import evals
@@ -135,6 +137,16 @@ class MarkSession(BaseModel):
 
 class RewindTo(BaseModel):
     turn: int  # the turn to undo, with every turn after it
+
+
+class ForkAt(BaseModel):
+    turn: int | None = None  # the last turn to keep; the session's last when left out
+    files: bool = True  # put the files back as they were after it, when it's an earlier one
+
+
+class ImportSession(BaseModel):
+    data: dict[str, Any]  # what GET /sessions/{id}/export gave
+    workspace: str | None = None  # where it works here; the folder it worked in by default
 
 
 class AppCall(BaseModel):
@@ -407,6 +419,64 @@ def create_app(settings: ServerSettings) -> FastAPI:
             "undone": [{"status": c.status, "path": c.path} for c in rewound.undone],
             "draft": rewound.draft,
         }
+
+    @api.post("/sessions/{session_id}/redo")
+    async def redo_turn(session_id: str) -> dict[str, Any]:
+        """Bring back what the last undo took: its files and turns. Clients then reconnect."""
+        _live(hub, session_id)
+        try:
+            reopened, redone = await hub.redo(session_id)
+        except Busy as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except RedoError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        except (SessionError, ConfigError, PolicyError, DockerError) as exc:
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, str(exc)) from exc
+        return {
+            "status": reopened.status(),
+            "turn": redone.undone.turn,
+            "redone": [{"status": c.status, "path": c.path} for c in redone.changes],
+        }
+
+    @api.post("/sessions/{session_id}/fork", status_code=status.HTTP_201_CREATED)
+    async def fork_session(session_id: str, body: ForkAt) -> dict[str, Any]:
+        """A new session with this one's conversation up to a turn, opened. Open or not."""
+        try:
+            live, forked = await hub.fork(session_id, body.turn, body.files)
+        except Busy as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except (CopyError, SessionError, ConfigError, PolicyError, DockerError) as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return {
+            "status": live.status(),
+            "turn": forked.turn,
+            "put_back": forked.put_back,
+            "changes": [{"status": c.status, "path": c.path} for c in forked.changes],
+        }
+
+    @api.get("/sessions/{session_id}/export")
+    def export_session(session_id: str) -> JSONResponse:
+        """The session as a portable JSON file, to import elsewhere: open or not."""
+        try:
+            record = copies.export(settings.config, session_id)
+        except SessionError as exc:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+        name = copies.filename(record["session"]["id"])
+        return JSONResponse(
+            record, headers={"Content-Disposition": f'attachment; filename="{name}"'}
+        )
+
+    @api.post("/sessions/import", status_code=status.HTTP_201_CREATED)
+    def import_session(body: ImportSession) -> dict[str, Any]:
+        """A new session from an export. A 409 says its folder isn't here: choose one."""
+        workspace = Path(body.workspace).expanduser() if body.workspace else None
+        try:
+            info = copies.import_session(settings.config, body.data, workspace)
+        except NoWorkspace as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except CopyError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return {"id": info.id, "title": info.label, "turns": info.turns}
 
     @api.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
     async def close_session(session_id: str) -> None:

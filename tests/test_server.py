@@ -440,6 +440,112 @@ def test_undoing_a_turn_puts_the_files_back_and_drops_it(server: Server) -> None
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_redo_brings_back_an_undone_turn(server: Server) -> None:
+    script = [write("a.txt", "1"), say("Wrote a."), write("b.txt", "2"), say("Wrote b.")]
+    session_id = server.new_session(FakeProvider(script))
+    _run(server, session_id, "Write a", "Write b")
+    base = f"/api/sessions/{session_id}"
+    nothing = server.client.post(f"{base}/redo", headers=AUTH)
+    server.scripts.append(FakeProvider([]))
+    undone = server.client.post(f"{base}/rewind", json={"turn": 2}, headers=AUTH).json()
+
+    server.scripts.append(FakeProvider([]))
+    redone = server.client.post(f"{base}/redo", headers=AUTH)
+    with connect(server, session_id) as ws:
+        status, backlog = handshake(ws)
+
+    assert nothing.status_code == 400 and nothing.json()["detail"] == "Nothing to redo."
+    assert undone["status"]["redo"] == {"turn": 2, "prompt": "Write b"}
+    assert redone.status_code == 200, redone.text
+    body = redone.json()
+    assert body["turn"] == 2 and body["redone"] == [{"status": "added", "path": "b.txt"}]
+    assert body["status"]["turns"] == 2 and body["status"]["redo"] is None
+    assert (server.workspace / "b.txt").read_text() == "2"
+    assert [e["prompt"] for e in backlog if e["type"] == "turn_started"] == ["Write a", "Write b"]
+    assert status["redo"] is None
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_forking_a_session_at_a_turn_opens_the_fork(server: Server) -> None:
+    script = [write("a.txt", "1"), say("Wrote a."), write("b.txt", "2"), say("Wrote b.")]
+    session_id = server.new_session(FakeProvider(script))
+    _run(server, session_id, "Write a", "Write b")
+
+    server.scripts.append(FakeProvider([]))
+    forked = server.client.post(f"/api/sessions/{session_id}/fork", json={"turn": 1}, headers=AUTH)
+    missing = server.client.post(f"/api/sessions/{session_id}/fork", json={"turn": 9}, headers=AUTH)
+
+    assert forked.status_code == 201, forked.text
+    body = forked.json()
+    fork_id = body["status"]["id"]
+    assert fork_id != session_id and body["put_back"] is True and body["turn"] == 1
+    assert body["status"]["title"] == "Fork of Write a at turn 1"
+    assert body["status"]["redo"] == {"turn": 2, "prompt": "Write b"}
+    assert body["changes"] == [{"status": "deleted", "path": "b.txt"}]
+    assert not (server.workspace / "b.txt").exists()
+    with connect(server, fork_id) as ws:
+        _, backlog = handshake(ws)
+    assert [e["prompt"] for e in backlog if e["type"] == "turn_started"] == ["Write a"]
+    assert missing.status_code == 400 and "no turn 9" in missing.json()["detail"]
+
+
+def test_exporting_and_importing_a_session_over_http(server: Server) -> None:
+    session_id = server.new_session(FakeProvider([say("Hi.")]))
+    _run(server, session_id, "Hello")
+
+    exported = server.client.get(f"/api/sessions/{session_id}/export", headers=AUTH)
+    record = exported.json()
+    imported = server.client.post("/api/sessions/import", json={"data": record}, headers=AUTH)
+    moved = {**record, "session": {**record["session"], "workspace": "/not/here"}}
+    elsewhere = server.client.post("/api/sessions/import", json={"data": moved}, headers=AUTH)
+    newer = server.client.post(
+        "/api/sessions/import", json={"data": {**record, "version": 3}}, headers=AUTH
+    )
+    chosen = server.client.post(
+        "/api/sessions/import",
+        json={"data": moved, "workspace": str(server.workspace)},
+        headers=AUTH,
+    )
+
+    assert exported.status_code == 200
+    disposition = exported.headers["content-disposition"]
+    assert disposition == f'attachment; filename="zwans-session-{session_id}.json"'
+    assert record["format"] == "zwans-session" and record["session"]["title"] == "Hello"
+    assert imported.status_code == 201, imported.text
+    assert imported.json()["title"] == "Hello" and imported.json()["id"] != session_id
+    assert elsewhere.status_code == 409 and "isn't on this machine" in elsewhere.json()["detail"]
+    assert newer.status_code == 400 and "format version 3" in newer.json()["detail"]
+    assert chosen.status_code == 201, chosen.text
+    listed = server.client.get("/api/sessions", headers=AUTH).json()["saved"]
+    assert sum(s["title"] == "Hello" for s in listed) == 3
+
+
+def test_a_subagent_command_works_in_the_background(server: Server) -> None:
+    hub = server.client.app.state.hub  # type: ignore[attr-defined]
+    hub.settings.config = hub.settings.config.model_copy(update={"subagents": True})
+    commands = server.workspace / ".zwans" / "commands"
+    commands.mkdir(parents=True)
+    (commands / "scan.md").write_text("---\nsubagent: true\n---\nFind the TODOs.")
+    provider = FakeProvider([say("Two TODOs."), say("Fixing them.")])
+    session_id = server.new_session(provider)
+
+    with connect(server, session_id) as ws:
+        handshake(ws)
+        ws.send_json({"type": "command", "name": "scan", "argument": ""})
+        started = until(ws, "status")[-1]
+        seen = until(ws, "tool_result")
+        ws.send_json({"type": "prompt", "text": "Fix them"})
+        until(ws, "turn_ended")
+
+    call = next(m for m in seen if m["type"] == "tool_call_requested")
+    assert started["background"] == ["/scan"] and not started["running"]
+    assert (call["name"], call["by"]) == ("Task", "zwans")
+    assert seen[-1]["content"] == "Two TODOs."
+    sent = [b.text for b in provider.requests[-1][-1].content if isinstance(b, TextBlock)]
+    assert sent[0] == "Fix them" and sent[1].endswith("Its report:]\n\nTwo TODOs.")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_the_changes_panel_gets_everything_the_session_changed(server: Server) -> None:
     (server.workspace / "keep.txt").write_text("old\n")
     script = [write("keep.txt", "new\n"), say("Changed."), write("b.txt", "2"), say("Wrote b.")]
