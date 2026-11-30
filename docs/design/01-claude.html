@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zwans draft 01: Studio</title>
+<!-- Draft 01, "Studio": drawn on the Claude apps' design language (warm neutrals, serif replies,
+     quiet tool rows). Static mock at 1600x1000; not wired to anything. -->
+<style>
+  :root {
+    --bg: #262624; --side: #1f1e1d; --line: #393835; --line-soft: #2f2e2b;
+    --text: #f2efe7; --muted: #a8a59b; --faint: #7a776e;
+    --accent: #d97757; --accent-soft: rgba(217,119,87,.14);
+    --bubble: #33322f; --code: #1c1b1a;
+    --add: rgba(126,184,112,.16); --add-ink: #a9d69a; --del: rgba(226,110,92,.16); --del-ink: #f0a596;
+    --ui: system-ui, "Helvetica Neue", sans-serif;
+    --serif: "Iowan Old Style", Charter, Georgia, serif;
+    --mono: Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); }
+  svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .app { display: grid; grid-template-columns: 272px 1fr 344px; height: 1000px; }
+
+  /* Sidebar */
+  .side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  .chrome { height: 52px; display: flex; align-items: center; padding: 0 14px 0 20px; gap: 8px; }
+  .lights { display: flex; gap: 8px; width: 72px; }
+  .lights span { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights span:nth-child(2) { background: #febc2e; } .lights span:nth-child(3) { background: #28c840; }
+  .chrome .tog { margin-left: auto; color: var(--faint); }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 4px 18px 14px; font-family: var(--serif); font-size: 19px; letter-spacing: .2px; }
+  .brand svg { width: 15px; height: 18px; }
+  .nav { padding: 0 10px; display: flex; flex-direction: column; gap: 1px; }
+  .row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; color: var(--text); }
+  .row .k { margin-left: auto; font-size: 11px; color: var(--faint); }
+  .row.new { color: var(--text); font-weight: 500; }
+  .row.new .plus { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #1f1e1d; display: grid; place-items: center; }
+  .row.new .plus svg { width: 13px; height: 13px; stroke-width: 2.4; }
+  .search { margin: 8px 10px 4px; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; background: #262523; color: var(--faint); border: 1px solid var(--line-soft); }
+  .label { padding: 16px 20px 6px; font-size: 12px; color: var(--faint); }
+  .sess { margin: 0 10px; padding: 7px 10px; border-radius: 8px; }
+  .sess b { display: block; font-weight: 450; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess small { color: var(--faint); font-size: 12px; }
+  .sess.on { background: #2e2d2a; }
+  .sess.on b { font-weight: 550; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
+  .recent .sess { padding: 5px 10px; color: #d6d3ca; }
+  .ws { margin-top: auto; border-top: 1px solid var(--line-soft); padding: 8px 10px 4px; }
+  .ws .row { color: #d6d3ca; padding: 6px 10px; }
+  .foot { display: flex; align-items: center; gap: 10px; padding: 12px 20px 14px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 13px; }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; background: #4a4843; display: grid; place-items: center; font-size: 12px; color: var(--text); }
+
+  /* Main */
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .head { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line-soft); }
+  .title { font-size: 14.5px; font-weight: 550; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .title svg { color: var(--faint); width: 14px; }
+  .chip { white-space: nowrap; font-size: 12.5px; color: var(--muted); padding: 3px 9px; border-radius: 6px; border: 1px solid var(--line); display: flex; align-items: center; gap: 6px; }
+  .spacer { flex: 1; }
+  .meter { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .meter .ring { width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--accent) 0 9%, #3d3c38 9% 100%); position: relative; }
+  .meter .ring::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }
+  .ibtn { white-space: nowrap; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; padding: 5px 8px; border-radius: 6px; }
+  .ibtn.on { color: var(--text); background: #302f2c; }
+
+  .convo { flex: 1; overflow: hidden; padding: 30px 0 0; }
+  .col { width: 712px; margin: 0 auto; }
+  .user { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-bottom: 26px; }
+  .files { display: flex; gap: 8px; }
+  .file { width: 148px; height: 88px; border-radius: 10px; border: 1px solid var(--line); background: #2d2c29; overflow: hidden; position: relative; }
+  .shot { position: absolute; inset: 8px 10px 24px; background: #f7f5ef; border-radius: 4px 4px 0 0; padding: 8px; }
+  .shot i { display: block; height: 3px; background: #d8d4ca; border-radius: 2px; margin-bottom: 5px; }
+  .shot i.w { width: 55%; background: #b9b4a8; height: 4px; }
+  .shot i.s { width: 70%; } .shot i.t { width: 40%; margin-left: auto; background: #d97757; height: 4px; }
+  .file .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 5px 8px; font-size: 11px; background: #2d2c29; color: var(--muted); border-top: 1px solid var(--line); }
+  .file.pdf { padding: 11px 12px; display: flex; flex-direction: column; }
+  .file.pdf b { font-weight: 500; font-size: 12.5px; line-height: 1.3; }
+  .file.pdf small { color: var(--faint); font-size: 11.5px; margin-top: 2px; }
+  .file.pdf .tag { margin-top: auto; align-self: flex-start; font: 600 10px var(--ui); letter-spacing: .5px; color: var(--accent); border: 1px solid rgba(217,119,87,.45); border-radius: 4px; padding: 1px 5px; }
+  .bubble { background: var(--bubble); padding: 11px 16px; border-radius: 16px 16px 4px 16px; max-width: 560px; font-size: 15px; line-height: 1.5; }
+
+  .thought { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13.5px; margin-bottom: 14px; }
+  .thought svg { width: 13px; }
+  .thought em { font-style: normal; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 520px; }
+
+  .steps { border-left: 1px solid var(--line); margin-left: 7px; padding-left: 20px; margin-bottom: 20px; }
+  .step { position: relative; display: flex; align-items: baseline; gap: 8px; padding: 5px 0; color: #d8d5cc; font-size: 13.5px; }
+  .step::before { content: ""; position: absolute; left: -24.5px; top: 12px; width: 8px; height: 8px; border-radius: 50%; background: var(--side); border: 1.5px solid #6d6a62; }
+  .step.fail::before { border-color: #e2725c; background: #e2725c; }
+  .step.ok::before { border-color: #7eb870; background: #7eb870; }
+  .step.edit::before { border-color: var(--accent); background: var(--accent); }
+  .step b { font-weight: 550; }
+  .step code { font: 12.5px var(--mono); color: var(--muted); }
+  .step .r { margin-left: auto; font-size: 12px; color: var(--faint); }
+  .step .r.bad { color: #f0a596; }
+  .step .r.good { color: var(--add-ink); }
+  .diff { margin: 4px 0 8px; border-radius: 10px; background: var(--code); border: 1px solid var(--line-soft); overflow: hidden; font: 12.2px/1.65 var(--mono); }
+  .diff .dh { display: flex; justify-content: space-between; padding: 7px 12px; border-bottom: 1px solid var(--line-soft); color: var(--muted); font-family: var(--ui); font-size: 12px; }
+  .diff .dh span:last-child b { color: var(--add-ink); font-weight: 500; } .diff .dh span:last-child i { color: var(--del-ink); font-style: normal; }
+  .ln { display: flex; white-space: pre; }
+  .ln span:first-child { width: 36px; text-align: right; padding-right: 10px; color: #5f5d57; flex: none; }
+  .ln.d { background: var(--del); color: var(--del-ink); } .ln.a { background: var(--add); color: var(--add-ink); }
+  .ln.c { color: #bdb9ae; }
+  .ln span:last-child { padding-left: 6px; }
+
+  .reply { font-family: var(--serif); font-size: 16.5px; line-height: 1.62; color: #ece9e0; }
+  .reply p { margin-bottom: 12px; }
+  .reply code { font: 13.5px var(--mono); background: #31302d; padding: 1px 5px; border-radius: 4px; }
+  .reply ul { margin: 0 0 12px 22px; }
+  .reply li { margin-bottom: 4px; }
+  .meta { display: flex; gap: 14px; align-items: center; color: var(--faint); font-size: 12px; margin-top: 2px; }
+  .meta svg { width: 14px; }
+
+  .composer { height: 100px; border-top: 1px solid var(--line); background: #232220; padding: 14px 0 14px; }
+  .composer .col { display: flex; flex-direction: column; gap: 10px; }
+  .ph { font-size: 15px; color: var(--faint); padding: 2px 2px; }
+  .ctrls { display: flex; align-items: center; gap: 8px; }
+  .round { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 8px; padding: 2px; font-size: 12.5px; }
+  .seg span { padding: 4px 10px; border-radius: 6px; color: var(--muted); }
+  .seg span.on { background: var(--accent-soft); color: #f1b39d; }
+  .status { font-size: 12.5px; color: var(--faint); margin-left: 6px; }
+  .send { margin-left: auto; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); color: #1f1e1d; display: grid; place-items: center; }
+  .send svg { stroke-width: 2.4; }
+
+  /* Inspector */
+  .insp { background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; }
+  .tabs { height: 52px; display: flex; align-items: center; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--line-soft); }
+  .tab { padding: 5px 10px; border-radius: 7px; color: var(--muted); font-size: 13px; }
+  .tab.on { background: #2e2d2a; color: var(--text); }
+  .tab small { color: var(--faint); margin-left: 4px; }
+  .tabs .i { margin-left: auto; color: var(--faint); }
+  .pad { padding: 20px 20px 0; }
+  .h { font-size: 12px; color: var(--faint); margin-bottom: 8px; }
+  .big { font-family: var(--serif); font-size: 34px; line-height: 1.1; }
+  .big small { font-family: var(--ui); font-size: 13px; color: var(--muted); margin-left: 6px; }
+  .stack { display: flex; height: 8px; border-radius: 4px; overflow: hidden; margin: 14px 0 12px; background: #34332f; gap: 2px; }
+  .stack span { display: block; }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 12.5px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+  .legend b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 4px; }
+  .note { font-size: 12.5px; color: var(--faint); margin-top: 12px; line-height: 1.5; }
+  hr { border: 0; border-top: 1px solid var(--line-soft); margin: 20px 0 0; }
+  .call { display: grid; grid-template-columns: 28px 1fr auto; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+  .call:last-child { border-bottom: 0; }
+  .call .n { color: var(--faint); font: 12px var(--mono); padding-top: 1px; }
+  .call .t { font: 12px var(--mono); color: var(--muted); }
+  .call small { grid-column: 2 / 4; font: 11.5px var(--mono); color: var(--faint); }
+  .totals { height: 100px; display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid var(--line-soft); margin-top: auto; }
+  .totals > div { padding: 14px 20px 0; }
+  .totals > div + div { border-left: 1px solid var(--line-soft); }
+  .totals .big { font-size: 30px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="z" viewBox="0 0 906 1120"><path fill="currentColor" d="M59.82 1060V1041.82L585.58 90.3H297.7Q247.7 90.3 216.64 113.03Q185.58 135.76 161.330 179.7L91.64 302.42H76.48L87.09 60H828V78.18L302.24 1029.7H632.55Q682.55 1029.7 712.09 1006.21Q741.64 982.73 765.88 938.79L831.03 817.58H846.18L835.58 1060Z"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 3 2.8 3 6"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4h12l-2.5 4 2.5 4H5"/></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="retry" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="chrome">
+      <div class="lights"><span></span><span></span><span></span></div>
+      <svg class="i tog"><use href="#panel"/></svg>
+    </div>
+    <div class="brand"><svg><use href="#z"/></svg>Zwans</div>
+    <div class="nav">
+      <div class="row new"><span class="plus"><svg class="i"><use href="#plus"/></svg></span>New session</div>
+      <div class="row"><svg class="i"><use href="#cmd"/></svg>Commands<span class="k">⌘K</span></div>
+    </div>
+    <div class="search"><svg class="i"><use href="#search"/></svg>Find a session</div>
+    <div class="label">Open</div>
+    <div class="sess on"><b><span class="dot"></span>Invoices with a discount come out a little high</b><small>working · invoices</small></div>
+    <div class="sess"><b>Greetings and assistance requested</b><small>idle · chat</small></div>
+    <div class="label">Recent</div>
+    <div class="recent">
+      <div class="sess"><b>What is the capital of Australia?</b></div>
+      <div class="sess"><b>What's going on with Nvidia this week</b></div>
+      <div class="sess"><b>Any news about Tidal and AI music</b></div>
+      <div class="sess"><b>What did Australia decide about social media</b></div>
+      <div class="sess"><b>Why are Russian warships off the coast</b></div>
+    </div>
+    <div class="ws">
+      <div class="row"><svg class="i"><use href="#users"/></svg>Rooms</div>
+      <div class="row"><svg class="i"><use href="#flag"/></svg>Races</div>
+      <div class="row"><svg class="i"><use href="#bars"/></svg>Evals</div>
+      <div class="row"><svg class="i"><use href="#gauge"/></svg>Usage</div>
+      <div class="row"><svg class="i"><use href="#gear"/></svg>Settings</div>
+    </div>
+    <div class="foot"><span class="avatar">◐</span>Theme: Studio<svg class="i" style="margin-left:auto"><use href="#down"/></svg></div>
+  </aside>
+
+  <main class="main">
+    <header class="head">
+      <div class="title">Invoices with a discount come out a little high<svg class="i"><use href="#down"/></svg></div>
+      <span class="chip">invoices</span>
+      <div class="spacer"></div>
+      <span class="chip">Ask before changes</span>
+      <span class="chip">claude-opus-5-5<svg class="i" style="width:12px"><use href="#down"/></svg></span>
+      <span class="meter"><span class="ring"></span>9%</span>
+      <span class="ibtn"><svg class="i"><use href="#share"/></svg>Share</span>
+      <span class="ibtn on"><svg class="i"><use href="#expand"/></svg>Inspect</span>
+    </header>
+
+    <section class="convo"><div class="col">
+      <div class="user">
+        <div class="files">
+          <div class="file"><div class="shot"><i class="w"></i><i class="s"></i><i></i><i class="s"></i><i class="t"></i></div><div class="cap">invoice-0042.png</div></div>
+          <div class="file pdf"><b>pricing-rules.pdf</b><small>2 pages · 84 KB</small><span class="tag">PDF</span></div>
+        </div>
+        <div class="bubble">Invoices with a discount come out a little high. This customer paid €365.31, but the pricing rules say €363.00. Can you find out why and fix it?</div>
+      </div>
+
+      <div class="thought"><svg class="i"><use href="#right"/></svg>Thought for 6s <em>· The rules take the discount off before tax. Start with what the project defines.</em></div>
+
+      <div class="steps">
+        <div class="step"><b>Read</b><code>invoice.py</code><span class="r">0.00 s</span></div>
+        <div class="step fail"><b>RunTests</b><code>the whole project</code><span class="r bad">1 failed · 3 passed</span></div>
+        <div class="step edit"><b>Edit</b><code>invoice.py</code><span class="r">you allowed · 0.00 s</span></div>
+        <div class="diff">
+          <div class="dh"><span>invoice.py</span><span><b>+2</b> <i>−2</i></span></div>
+          <div class="ln c"><span>20</span><span>def total(lines: list[Line], discount: Decimal, tax_rate: Decimal) -&gt; Decimal:</span></div>
+          <div class="ln c"><span>21</span><span>    """The amount due: the subtotal less the discount, plus tax on what's left."""</span></div>
+          <div class="ln d"><span>22</span><span>-   taxed = subtotal(lines) * (1 + tax_rate)</span></div>
+          <div class="ln d"><span>23</span><span>-   return (taxed - discount).quantize(CENT, rounding=ROUND_HALF_UP)</span></div>
+          <div class="ln a"><span>22</span><span>+   discounted = subtotal(lines) - discount</span></div>
+          <div class="ln a"><span>23</span><span>+   return (discounted * (1 + tax_rate)).quantize(CENT, rounding=ROUND_HALF_UP)</span></div>
+        </div>
+        <div class="step ok"><b>RunTests</b><code>the whole project</code><span class="r good">4 passed · 0.17 s</span></div>
+      </div>
+
+      <div class="reply">
+        <p>Fixed: <code>total()</code> took the discount off <b>after</b> tax, so the customer paid tax on money they never spent. It now takes it off the subtotal first, as its docstring and section 3 of the pricing rules say.</p>
+        <ul>
+          <li><code>invoice.py</code>: subtract the discount, then apply <code>tax_rate</code> to what's left.</li>
+          <li>All 4 tests pass, including <code>test_discount_comes_off_before_tax</code>, which failed before.</li>
+        </ul>
+        <p>On the invoice in your screenshot (€311.00, an €11.00 discount, 21% tax) the total goes from €365.31 to €363.00.</p>
+      </div>
+      <div class="meta"><svg class="i"><use href="#copy"/></svg><svg class="i"><use href="#retry"/></svg>5 model calls · 4.1 s · $0.095</div>
+    </div></section>
+
+    <footer class="composer"><div class="col">
+      <div class="ph">Ask Zwans anything. Enter sends, Shift+Enter adds a line.</div>
+      <div class="ctrls">
+        <span class="round" title="Attach any file"><svg class="i"><use href="#clip"/></svg></span>
+        <div class="seg"><span>Read-only</span><span class="on">Ask</span><span>Auto</span></div>
+        <span class="status">Ready.</span>
+        <span class="send"><svg class="i"><use href="#up"/></svg></span>
+      </div>
+    </div></footer>
+  </main>
+
+  <aside class="insp">
+    <div class="tabs"><span class="tab on">Under the hood</span><span class="tab">Changes<small>1</small></span><svg class="i"><use href="#plus"/></svg></div>
+    <div class="pad">
+      <div class="h">What's in context</div>
+      <div class="big">17,420<small>tokens</small></div>
+      <div class="stack"><span style="width:7.5%;background:#f2efe7"></span><span style="width:63%;background:#d97757"></span><span style="width:18.5%;background:#b9a48d"></span><span style="width:11%;background:#7a776e"></span></div>
+      <div class="legend">
+        <span style="--c:#f2efe7">System prompt<b>1.3k</b></span>
+        <span style="--c:#d97757">Tool definitions<b>11k</b></span>
+        <span style="--c:#b9a48d">Messages<b>3.2k</b></span>
+        <span style="--c:#7a776e">Tool results<b>1.9k</b></span>
+      </div>
+      <div class="note">The image and the PDF are 2.7k of the messages. 9% of the way to a compaction, which comes at 200,000 tokens.</div>
+      <hr>
+    </div>
+    <div class="pad" style="padding-top:16px">
+      <div class="h">Model calls in turn 1</div>
+      <div class="call"><span class="n">#1</span><span>Read</span><span class="t">0.46 s</span><small>in 14k · cached 0 · out 180</small></div>
+      <div class="call"><span class="n">#2</span><span>RunTests</span><span class="t">0.15 s</span><small>in 520 · cached 14k · out 95</small></div>
+      <div class="call"><span class="n">#3</span><span>Edit</span><span class="t">0.46 s</span><small>in 610 · cached 15k · out 260</small></div>
+      <div class="call"><span class="n">#4</span><span>RunTests</span><span class="t">0.15 s</span><small>in 980 · cached 15k · out 60</small></div>
+      <div class="call"><span class="n">#5</span><span>Answer</span><span class="t">0.40 s</span><small>in 700 · cached 16k · out 210</small></div>
+    </div>
+    <div class="totals">
+      <div><div class="h">Cost so far</div><div class="big">$0.095</div></div>
+      <div><div class="h">Cache hit rate</div><div class="big">81%</div></div>
+    </div>
+  </aside>
+</div>
+</body>
+</html>

@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zwans draft 05: Instruments</title>
+<!-- Draft 05, "Instruments": an original direction. A cockpit for watching an agent work:
+     an omnibox on top, an icon rail, a run log with status lights, and the inspector as gauges
+     and a waterfall of model calls. Static mock at 1600x1000. -->
+<style>
+  :root {
+    --bg: #0a0f15; --panel: #0e141b; --el: #141c25; --el2: #1a2430; --line: #1c2733; --line-hi: #2a394a;
+    --text: #d9e4ef; --muted: #8b9cb0; --faint: #5a6b7f;
+    --cyan: #4fd1e8; --lime: #a8e86b; --amber: #ffb547; --red: #ff6b6b; --violet: #9b8cff;
+    --ui: "Avenir Next", system-ui, sans-serif; --mono: Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); }
+  svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .cap { font: 600 10.5px var(--ui); letter-spacing: 1.2px; text-transform: uppercase; color: var(--faint); }
+  .num { font-variant-numeric: tabular-nums; }
+  .win { display: grid; grid-template-rows: 48px 1fr; height: 1000px; }
+
+  .top { display: grid; grid-template-columns: 310px 1fr 380px; align-items: center; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tl { display: flex; align-items: center; gap: 8px; padding-left: 18px; }
+  .lights { display: flex; gap: 8px; margin-right: 22px; }
+  .lights span { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights span:nth-child(2) { background: #febc2e; } .lights span:nth-child(3) { background: #28c840; }
+  .logo { width: 26px; height: 26px; border-radius: 7px; background: #15171a; border: 1px solid var(--line-hi); display: grid; place-items: center; color: #ee6a24; }
+  .logo svg { width: 10px; height: 12px; }
+  .tl b { font-weight: 600; letter-spacing: .3px; }
+  .omni { justify-self: center; width: 560px; height: 32px; border-radius: 8px; background: var(--el); border: 1px solid var(--line-hi); display: flex; align-items: center; gap: 10px; padding: 0 12px; color: var(--faint); font-size: 13.5px; }
+  .omni kbd { margin-left: auto; font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-hi); border-radius: 4px; padding: 1px 6px; }
+  .tr { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-right: 16px; }
+  .btn { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--line-hi); color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .btn.pri { background: var(--cyan); color: #04212a; border-color: var(--cyan); }
+
+  .body { display: grid; grid-template-columns: 60px 250px 1fr 380px; min-height: 0; }
+  .rail { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 4px; }
+  .ri { width: 48px; padding: 7px 0 5px; border-radius: 8px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--muted); font-size: 10px; font-weight: 500; }
+  .ri.on { background: var(--el2); color: var(--cyan); }
+  .ri svg { width: 18px; height: 18px; }
+  .rail .end { margin-top: auto; }
+
+  .list { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .lh { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 14px; border-bottom: 1px solid var(--line); }
+  .lh b { font-weight: 600; }
+  .lh .icons { display: flex; gap: 10px; color: var(--muted); }
+  .filter { margin: 10px 12px 4px; height: 30px; border-radius: 7px; background: var(--el); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--faint); font-size: 13px; }
+  .grp { padding: 12px 14px 6px; }
+  .sess { margin: 0 8px; padding: 8px 10px; border-radius: 8px; display: grid; grid-template-columns: 12px 1fr auto; column-gap: 8px; align-items: center; }
+  .sess .led { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+  .sess .led.run { background: var(--amber); box-shadow: 0 0 0 3px rgba(255,181,71,.18); }
+  .sess b { font-weight: 500; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sess small { grid-column: 2 / 4; font-size: 11.5px; color: var(--faint); }
+  .sess .v { font: 11px var(--mono); color: var(--muted); }
+  .sess.on { background: var(--el2); box-shadow: inset 2px 0 0 var(--cyan); }
+  .sess.dim b { color: #b6c3d1; font-weight: 400; }
+
+  .main { display: grid; grid-template-rows: 52px 1fr auto; min-width: 0; }
+  .mh { display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  .mh h1 { font-size: 15px; font-weight: 600; white-space: nowrap; }
+  .tag { font: 11.5px var(--mono); color: var(--muted); background: var(--el); border-radius: 5px; padding: 2px 7px; white-space: nowrap; }
+  .sp { flex: 1; }
+  .gauge { display: flex; align-items: center; gap: 8px; font: 12px var(--mono); color: var(--muted); }
+  .seg10 { display: flex; gap: 2px; }
+  .seg10 i { width: 6px; height: 12px; border-radius: 1px; background: var(--el2); }
+  .seg10 i.f { background: var(--cyan); }
+  .ghost { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; padding: 5px 8px; border-radius: 6px; white-space: nowrap; }
+  .ghost.on { color: var(--cyan); background: rgba(79,209,232,.1); }
+
+  .conv { overflow: hidden; padding: 20px 28px 0; }
+  .u { background: var(--el); border: 1px solid var(--line-hi); border-radius: 10px; padding: 14px 16px; margin-bottom: 18px; display: grid; grid-template-columns: auto 1fr; gap: 14px; }
+  .tiles { display: flex; gap: 8px; }
+  .tile { width: 120px; height: 90px; border-radius: 7px; border: 1px solid var(--line-hi); background: var(--bg); position: relative; overflow: hidden; }
+  .tile .pg { position: absolute; inset: 7px 9px 18px; background: #f4f1ea; border-radius: 3px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .tile .pg i { height: 2px; background: #cfcabd; } .tile .pg i:first-child { width: 55%; background: #8e897e; } .tile .pg i:last-child { width: 40%; margin-left: auto; background: #e0805f; height: 3px; }
+  .tile small { position: absolute; left: 6px; right: 6px; bottom: 2px; font: 10px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.pdf { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .tile.pdf b { font: 700 13px var(--ui); color: var(--red); letter-spacing: 1px; }
+  .tile.pdf span { font-size: 10.5px; color: var(--muted); }
+  .u .who { font-size: 11.5px; color: var(--faint); margin-bottom: 3px; }
+  .u p { font-size: 15.5px; line-height: 1.55; }
+  .think { margin-bottom: 16px !important; display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); background: var(--el); border-radius: 14px; padding: 3px 12px 3px 8px; margin-bottom: 12px; max-width: 100%; }
+  .think i { font-style: normal; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .think .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--violet); flex: none; }
+
+  .log { border: 1px solid var(--line-hi); border-radius: 10px; overflow: hidden; margin-bottom: 14px; }
+  .logh { display: flex; align-items: center; gap: 10px; padding: 7px 12px; background: var(--el); border-bottom: 1px solid var(--line-hi); }
+  .logh .r { margin-left: auto; font: 11.5px var(--mono); color: var(--muted); }
+  .lr { display: grid; grid-template-columns: 14px 26px 84px 1fr 110px 150px; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .lr:last-child { border-bottom: 0; }
+  .lr .led { width: 8px; height: 8px; border-radius: 50%; }
+  .ok { background: var(--lime); } .bad { background: var(--red); } .edit { background: var(--cyan); } .read { background: var(--faint); }
+  .lr .n { font: 11px var(--mono); color: var(--faint); }
+  .lr b { font-weight: 600; }
+  .lr code { font: 12px var(--mono); color: var(--muted); }
+  .lr .dur { height: 4px; background: var(--el2); border-radius: 2px; position: relative; }
+  .lr .dur span { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--muted); }
+  .lr .res { font: 11.5px var(--mono); text-align: right; color: var(--muted); }
+  .lr .res.g { color: var(--lime); } .lr .res.r { color: var(--red); } .lr .res.c { color: var(--cyan); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); font: 11.5px/1.7 var(--mono); }
+  .split > div { padding: 6px 0; min-width: 0; }
+  .split > div + div { border-left: 1px solid var(--line); }
+  .split .h { padding: 0 12px 4px; font: 600 10px var(--ui); letter-spacing: 1px; color: var(--faint); text-transform: uppercase; }
+  .split .l { white-space: pre; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; color: #9fb0c2; }
+  .split .l.d { background: rgba(255,107,107,.1); color: #ffa3a3; }
+  .split .l.a { background: rgba(168,232,107,.09); color: #c5f09b; }
+  .split .l.e { color: transparent; }
+
+  .ans { font-size: 15px; line-height: 1.65; margin-top: 18px; }
+  .ans p { margin-bottom: 9px; }
+  .ans code { font: 12.5px var(--mono); color: var(--cyan); background: rgba(79,209,232,.08); padding: 1px 5px; border-radius: 4px; }
+  .ans ul { margin: 0 0 9px 20px; }
+
+  .sum { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .chipx { font: 11.5px var(--mono); color: var(--muted); border: 1px solid var(--line-hi); border-radius: 5px; padding: 2px 8px; }
+  .comp { border-top: 1px solid var(--line); background: var(--panel); padding: 14px 28px 14px; display: grid; grid-template-columns: 1fr auto; gap: 10px 16px; }
+  .comp .ph { grid-column: 1 / 3; font-size: 14.5px; color: var(--faint); }
+  .row { display: flex; align-items: center; gap: 12px; }
+  .switch { position: relative; display: grid; grid-template-columns: repeat(3, 84px); height: 30px; border-radius: 15px; background: var(--el); border: 1px solid var(--line-hi); font-size: 12.5px; }
+  .switch span { display: grid; place-items: center; color: var(--muted); position: relative; z-index: 1; }
+  .switch span.on { color: #04212a; font-weight: 600; }
+  .switch .knob { position: absolute; top: 2px; bottom: 2px; left: 86px; width: 80px; border-radius: 13px; background: var(--amber); }
+  .sendb { width: 44px; height: 44px; border-radius: 12px; background: var(--cyan); color: #04212a; display: grid; place-items: center; align-self: end; }
+  .sendb svg { width: 20px; height: 20px; stroke-width: 2.4; }
+
+  .insp { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  .itabs { display: flex; height: 52px; border-bottom: 1px solid var(--line); }
+  .itab { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 13px; font-weight: 500; }
+  .itab.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--cyan); }
+  .blk { padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .donut { display: grid; grid-template-columns: 132px 1fr; gap: 18px; align-items: center; margin-top: 10px; }
+  .dleg { display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .dleg div { display: flex; align-items: center; gap: 8px; }
+  .dleg i { width: 8px; height: 8px; border-radius: 2px; }
+  .dleg b { margin-left: auto; color: var(--text); font: 12px var(--mono); }
+  .wf { margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .wr { display: grid; grid-template-columns: 22px 66px 1fr 44px; align-items: center; gap: 8px; font-size: 12px; }
+  .wr .n { font: 11px var(--mono); color: var(--faint); }
+  .wr .lane { height: 12px; position: relative; background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%); }
+  .wr .lane span { position: absolute; top: 2px; bottom: 2px; border-radius: 3px; }
+  .wr .t { font: 11px var(--mono); color: var(--muted); text-align: right; }
+  .axis { display: grid; grid-template-columns: 22px 66px 1fr 44px; gap: 8px; font: 10px var(--mono); color: var(--faint); }
+  .axis div:nth-child(3) { display: flex; justify-content: space-between; }
+  .tiles2 { display: grid; grid-template-columns: 1fr 1fr; }
+  .tiles2 > div { padding: 16px 18px; }
+  .tiles2 > div + div { border-left: 1px solid var(--line); }
+  .big { font-size: 30px; font-weight: 600; letter-spacing: -.5px; margin-top: 4px; }
+  .spark { display: flex; align-items: flex-end; gap: 4px; height: 26px; margin-top: 8px; }
+  .spark i { width: 12px; background: var(--violet); border-radius: 2px 2px 0 0; opacity: .85; }
+  .cachebar { height: 8px; border-radius: 4px; background: var(--el2); margin-top: 12px; overflow: hidden; }
+  .cachebar span { display: block; height: 100%; width: 81%; background: linear-gradient(90deg, var(--cyan), var(--lime)); }
+  .files { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .files div { display: grid; grid-template-columns: 14px 1fr auto 34px 26px; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .files .led { width: 8px; height: 8px; border-radius: 50%; }
+  .files code { font: 12px var(--mono); color: var(--text); }
+  .files b { font: 11.5px var(--mono); text-align: right; font-weight: 400; }
+  .tok { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); margin-top: auto; }
+  .tok div { padding: 12px 18px; }
+  .tok div + div { border-left: 1px solid var(--line); }
+  .tok b { display: block; font: 15px var(--mono); margin-top: 2px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="z" viewBox="0 0 906 1120"><path fill="currentColor" d="M59.82 1060V1041.82L585.58 90.3H297.7Q247.7 90.3 216.64 113.03Q185.58 135.76 161.33 179.7L91.64 302.42H76.48L87.09 60H828V78.18L302.24 1029.7H632.55Q682.55 1029.7 712.09 1006.21Q741.64 982.73 765.88 938.79L831.03 817.58H846.18L835.58 1060Z"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 3 2.8 3 6"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4h12l-2.5 4 2.5 4H5"/></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="sort" viewBox="0 0 24 24"><path d="M4 7h16M7 12h10M10 17h4"/></symbol>
+</svg>
+
+<div class="win">
+  <div class="top">
+    <div class="tl"><div class="lights"><span></span><span></span><span></span></div><span class="logo"><svg><use href="#z"/></svg></span><b>Zwans</b></div>
+    <div class="omni"><svg class="i"><use href="#search"/></svg>Search sessions, run a command, open a view…<kbd>⌘K</kbd></div>
+    <div class="tr"><span class="btn"><svg class="i"><use href="#share"/></svg>Share</span><span class="btn pri"><svg class="i"><use href="#plus"/></svg>New session</span></div>
+  </div>
+
+  <div class="body">
+    <nav class="rail">
+      <div class="ri on"><svg class="i"><use href="#chat"/></svg>Sessions</div>
+      <div class="ri"><svg class="i"><use href="#users"/></svg>Rooms</div>
+      <div class="ri"><svg class="i"><use href="#flag"/></svg>Races</div>
+      <div class="ri"><svg class="i"><use href="#bars"/></svg>Evals</div>
+      <div class="ri"><svg class="i"><use href="#gauge"/></svg>Usage</div>
+      <div class="ri end"><svg class="i"><use href="#gear"/></svg>Settings</div>
+    </nav>
+
+    <aside class="list">
+      <div class="lh"><b>Sessions</b><span class="icons"><svg class="i"><use href="#sort"/></svg><svg class="i"><use href="#plus"/></svg></span></div>
+      <div class="filter"><svg class="i" style="width:14px"><use href="#search"/></svg>Find a session</div>
+      <div class="grp cap">Open · 2</div>
+      <div class="sess on"><span class="led run"></span><b>Invoices with a discount come out a little high</b><span class="v">0:04</span><small>working · invoices · Ask</small></div>
+      <div class="sess"><span class="led"></span><b>Greetings and assistance requested</b><span class="v"></span><small>idle · chat</small></div>
+      <div class="grp cap">Recent</div>
+      <div class="sess dim"><span class="led" style="opacity:0"></span><b>What is the capital of Australia?</b><span class="v">2d</span></div>
+      <div class="sess dim"><span class="led" style="opacity:0"></span><b>What's going on with Nvidia this week</b><span class="v">2d</span></div>
+      <div class="sess dim"><span class="led" style="opacity:0"></span><b>Any news about Tidal and AI music</b><span class="v">3d</span></div>
+      <div class="sess dim"><span class="led" style="opacity:0"></span><b>What did Australia decide about social media</b><span class="v">5d</span></div>
+      <div class="sess dim"><span class="led" style="opacity:0"></span><b>Why are Russian warships off the coast</b><span class="v">1w</span></div>
+    </aside>
+
+    <main class="main">
+      <div class="mh">
+        <h1>Invoices with a discount come out a little high</h1>
+        <span class="tag">~/code/invoices</span>
+        <span class="sp"></span>
+        <span class="tag" style="color:var(--amber)">ASK</span>
+        <span class="ghost">claude-opus-5-5<svg class="i" style="width:12px"><use href="#down"/></svg></span>
+        <span class="gauge"><span class="seg10"><i class="f"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>9%</span>
+        <span class="ghost on"><svg class="i"><use href="#expand"/></svg>Inspect</span>
+      </div>
+
+      <section class="conv">
+        <div class="u">
+          <div class="tiles">
+            <div class="tile"><div class="pg"><i></i><i></i><i></i><i></i></div><small>invoice-0042.png</small></div>
+            <div class="tile pdf"><b>PDF</b><span>pricing-rules</span><span style="color:var(--faint)">2 pages</span></div>
+          </div>
+          <div><div class="who">You · 12:41</div><p>Invoices with a discount come out a little high. This customer paid €365.31, but the pricing rules say €363.00. Can you find out why and fix it?</p></div>
+        </div>
+
+        <div class="think"><span class="pulse"></span>Thought · 6 s <i>The rules take the discount off before tax. Start with what the project defines.</i></div>
+
+        <div class="log">
+          <div class="logh"><span class="cap">Run log · turn 1</span><span class="r">4 tool calls · 1.2 s · 1 file changed</span></div>
+          <div class="lr"><span class="led read"></span><span class="n">01</span><b>Read</b><code>invoice.py</code><span class="dur"><span style="left:0;width:4%"></span></span><span class="res">48 lines</span></div>
+          <div class="lr"><span class="led bad"></span><span class="n">02</span><b>RunTests</b><code>the whole project</code><span class="dur"><span style="left:8%;width:30%;background:var(--red)"></span></span><span class="res r">1 failed · 3 passed</span></div>
+          <div class="lr"><span class="led edit"></span><span class="n">03</span><b>Edit</b><code>invoice.py · you allowed</code><span class="dur"><span style="left:40%;width:4%;background:var(--cyan)"></span></span><span class="res c">+2 −2</span></div>
+          <div class="split">
+            <div><div class="h">Before · lines 21–23</div>
+              <div class="l">"""The amount due: the subtotal less the discount, …"""</div>
+              <div class="l d">taxed = subtotal(lines) * (1 + tax_rate)</div>
+              <div class="l d">return (taxed - discount).quantize(CENT, …)</div></div>
+            <div><div class="h">After · lines 21–23</div>
+              <div class="l">"""The amount due: the subtotal less the discount, …"""</div>
+              <div class="l a">discounted = subtotal(lines) - discount</div>
+              <div class="l a">return (discounted * (1 + tax_rate)).quantize(CENT, …)</div></div>
+          </div>
+          <div class="lr"><span class="led ok"></span><span class="n">04</span><b>RunTests</b><code>the whole project</code><span class="dur"><span style="left:50%;width:30%;background:var(--lime)"></span></span><span class="res g">4 passed</span></div>
+        </div>
+
+        <div class="ans">
+          <p>Fixed: <code>total()</code> took the discount off <b>after</b> tax, so the customer paid tax on money they never spent. It now takes it off the subtotal first, as its docstring and section 3 of the pricing rules say.</p>
+          <ul><li><code>invoice.py</code>: subtract the discount, then apply <code>tax_rate</code> to what's left.</li><li>All 4 tests pass, including <code>test_discount_comes_off_before_tax</code>, which failed before.</li></ul>
+          <p>On the invoice in your screenshot (€311.00, an €11.00 discount, 21% tax) the total goes from €365.31 to €363.00.</p>
+        </div>
+        <div class="sum"><span class="chipx">5 model calls</span><span class="chipx">4.1 s</span><span class="chipx">$0.095</span><span class="chipx">81% cached</span><span class="sp"></span><span class="chipx">Copy</span><span class="chipx">Retry</span></div>
+        <div class="sum" style="border-top:1px dashed var(--line-hi);padding-top:12px;margin-top:16px;color:var(--faint);font-size:12.5px">Finished in 4.1 s · 1 file changed · <span style="color:var(--cyan);margin-left:4px">Ship as a pull request →</span></div>
+      </section>
+
+      <footer class="comp">
+        <div class="ph">Ask Zwans anything. Enter sends, Shift+Enter adds a line.</div>
+        <div class="row">
+          <span class="btn"><svg class="i"><use href="#clip"/></svg>Attach files</span>
+          <div class="switch"><span>Read-only</span><span class="on">Ask</span><span>Auto</span><i class="knob"></i></div>
+          <span style="color:var(--faint);font-size:12.5px">Ready.</span>
+        </div>
+        <span class="sendb"><svg class="i"><use href="#up"/></svg></span>
+      </footer>
+    </main>
+
+    <aside class="insp">
+      <div class="itabs"><span class="itab on">Under the hood</span><span class="itab">Changes · 1</span></div>
+      <div class="blk">
+        <div class="cap">What's in context</div>
+        <div class="donut">
+          <svg viewBox="0 0 132 132" width="132" height="132">
+            <circle cx="66" cy="66" r="54" fill="none" stroke="#1a2430" stroke-width="14"/>
+            <!-- circumference 339.3; segments: 7.5% 63% 18.5% 11% -->
+            <circle cx="66" cy="66" r="54" fill="none" stroke="#d9e4ef" stroke-width="14" stroke-dasharray="24.4 314.9" transform="rotate(-90 66 66)"/>
+            <circle cx="66" cy="66" r="54" fill="none" stroke="#4fd1e8" stroke-width="14" stroke-dasharray="211.8 127.5" stroke-dashoffset="-25.4" transform="rotate(-90 66 66)"/>
+            <circle cx="66" cy="66" r="54" fill="none" stroke="#9b8cff" stroke-width="14" stroke-dasharray="60.8 278.5" stroke-dashoffset="-238.2" transform="rotate(-90 66 66)"/>
+            <circle cx="66" cy="66" r="54" fill="none" stroke="#ffb547" stroke-width="14" stroke-dasharray="35.3 304" stroke-dashoffset="-300" transform="rotate(-90 66 66)"/>
+            <text x="66" y="66" text-anchor="middle" fill="#d9e4ef" font-family="Avenir Next, system-ui" font-size="22" font-weight="600">17.4k</text>
+            <text x="66" y="84" text-anchor="middle" fill="#8b9cb0" font-family="Avenir Next, system-ui" font-size="10">of 200k · 9%</text>
+          </svg>
+          <div class="dleg">
+            <div><i style="background:#d9e4ef"></i>System prompt<b>1.3k</b></div>
+            <div><i style="background:var(--cyan)"></i>Tool definitions<b>11k</b></div>
+            <div><i style="background:var(--violet)"></i>Messages<b>3.2k</b></div>
+            <div><i style="background:var(--amber)"></i>Tool results<b>1.9k</b></div>
+            <div style="color:var(--faint);font-size:11.5px">compacts at 200,000</div>
+          </div>
+        </div>
+      </div>
+      <div class="blk">
+        <div class="cap">Model calls · turn 1 · 4.1 s</div>
+        <div class="wf">
+          <div class="wr"><span class="n">#1</span><span>Read</span><span class="lane"><span style="left:0;width:11%;background:var(--muted)"></span></span><span class="t">0.46 s</span></div>
+          <div class="wr"><span class="n">#2</span><span>RunTests</span><span class="lane"><span style="left:22%;width:4%;background:var(--red)"></span></span><span class="t">0.15 s</span></div>
+          <div class="wr"><span class="n">#3</span><span>Edit</span><span class="lane"><span style="left:42%;width:11%;background:var(--cyan)"></span></span><span class="t">0.46 s</span></div>
+          <div class="wr"><span class="n">#4</span><span>RunTests</span><span class="lane"><span style="left:66%;width:4%;background:var(--lime)"></span></span><span class="t">0.15 s</span></div>
+          <div class="wr"><span class="n">#5</span><span>Answer</span><span class="lane"><span style="left:88%;width:10%;background:var(--violet)"></span></span><span class="t">0.40 s</span></div>
+          <div class="axis"><span></span><span></span><div><span>0 s</span><span>1</span><span>2</span><span>3</span><span>4.1</span></div><span></span></div>
+        </div>
+      </div>
+      <div class="blk">
+        <div class="cap">Files this turn</div>
+        <div class="files">
+          <div><span class="led read"></span><code>invoice.py</code><span>read · edited</span><b style="color:var(--lime)">+2</b><b style="color:var(--red)">−2</b></div>
+          <div><span class="led ok"></span><code>test_invoice.py</code><span>ran twice</span><b style="color:var(--lime)">4/4</b><b></b></div>
+          <div><span class="led" style="background:var(--violet)"></span><code>pricing-rules.pdf</code><span>attached</span><b>2 pp</b><b></b></div>
+        </div>
+      </div>
+      <div class="tiles2" style="border-bottom:1px solid var(--line)">
+        <div><div class="cap">Cost so far</div><div class="big num">$0.095</div><div class="spark"><i style="height:100%"></i><i style="height:27%"></i><i style="height:46%"></i><i style="height:24%"></i><i style="height:34%"></i></div></div>
+        <div><div class="cap">Cache hit rate</div><div class="big num" style="color:var(--lime)">81%</div><div class="cachebar"><span></span></div></div>
+      </div>
+      <div class="blk" style="border-bottom:0">
+        <div class="cap">Budget · /budget $1.00</div>
+        <div style="display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted);margin-top:8px"><span>$0.095 used</span><span>$0.905 left</span></div>
+        <div class="cachebar" style="margin-top:6px"><span style="width:9.5%;background:var(--violet)"></span></div>
+      </div>
+      <div class="tok">
+        <div><span class="cap">In</span><b>17.4k</b></div>
+        <div><span class="cap">Cached</span><b>60k</b></div>
+        <div><span class="cap">Out</span><b>805</b></div>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

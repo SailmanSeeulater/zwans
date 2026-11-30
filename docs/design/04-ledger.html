@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Zwans draft 04: Ledger</title>
+<!-- Draft 04, "Ledger": an original direction. The session reads like a ledger: each step on its
+     own ruled line, with the model call that made it in the right margin, and the inspector's
+     totals in a masthead under the header. Static mock at 1600x1000. -->
+<style>
+  :root {
+    --bg: #181716; --side: #121110; --rule: #2d2a26; --rule-soft: #24221f;
+    --ink: #ece6d9; --muted: #a39b8c; --faint: #6f695e;
+    --accent: #ee6a24; --green: #93b877; --red: #dd7560;
+    --serif: Charter, "Iowan Old Style", Georgia, serif; --ui: system-ui, "Helvetica Neue", sans-serif; --mono: Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1000px; overflow: hidden; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--ui); }
+  svg.i { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .sc { font: 600 10.5px var(--ui); letter-spacing: 1.4px; text-transform: uppercase; color: var(--faint); }
+  .app { display: grid; grid-template-columns: 250px 1fr; height: 1000px; }
+
+  .side { background: var(--side); border-right: 1px solid var(--rule); display: flex; flex-direction: column; }
+  .chrome { height: 56px; display: flex; align-items: center; padding: 0 18px; border-bottom: 1px solid var(--rule); }
+  .lights { display: flex; gap: 8px; }
+  .lights span { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+  .lights span:nth-child(2) { background: #febc2e; } .lights span:nth-child(3) { background: #28c840; }
+  .mark { margin-left: auto; display: flex; align-items: center; gap: 7px; font: 17px var(--serif); }
+  .mark svg { width: 12px; height: 15px; color: var(--accent); }
+  .acts { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--rule); }
+  .acts div { display: flex; align-items: center; justify-content: center; gap: 7px; height: 40px; color: var(--ink); font-size: 13px; }
+  .acts div + div { border-left: 1px solid var(--rule); color: var(--muted); }
+  .acts kbd { font: 11px var(--mono); color: var(--faint); }
+  .find { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border-bottom: 1px solid var(--rule); color: var(--faint); }
+  .sec { padding: 16px 18px 6px; }
+  .s { padding: 6px 18px; border-left: 2px solid transparent; }
+  .s b { display: block; font: 15px/1.3 var(--serif); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s small { font-size: 11.5px; color: var(--faint); }
+  .s.on { border-left-color: var(--accent); background: #1b1a18; }
+  .s.r b { font-size: 14px; color: #cfc8b9; }
+  .ws { margin-top: auto; border-top: 1px solid var(--rule); }
+  .ws div { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 18px; color: #cfc8b9; font-size: 13px; border-bottom: 1px solid var(--rule-soft); }
+  .ws div:last-child { border-bottom: 0; }
+  .ws svg { color: var(--faint); }
+
+  .main { display: grid; grid-template-rows: 56px 70px 1fr 108px; min-width: 0; }
+  .head { display: flex; align-items: center; gap: 14px; padding: 0 28px; border-bottom: 1px solid var(--rule); }
+  .head h1 { font: 400 20px var(--serif); white-space: nowrap; }
+  .head .folder { font: 12px var(--mono); color: var(--muted); }
+  .sp { flex: 1; }
+  .hl { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .hl b { color: var(--ink); font-weight: 500; }
+  .vr { width: 1px; height: 22px; background: var(--rule); }
+  .on-btn { color: var(--ink); }
+
+  .mast { display: grid; grid-template-columns: 1.6fr .55fr .55fr .55fr .55fr; border-bottom: 1px solid var(--rule); }
+  .mast > div { padding: 11px 22px 0; border-right: 1px solid var(--rule); }
+  .mast > div:first-child { padding-left: 28px; }
+  .mast > div:last-child { border-right: 0; }
+  .fig { font: 22px/1.2 var(--serif); margin-top: 3px; font-variant-numeric: tabular-nums lining-nums; }
+  .fig small { font: 12px var(--ui); color: var(--faint); margin-left: 5px; }
+  .ctx { display: flex; align-items: center; gap: 18px; }
+  .stack { flex: 1; display: flex; height: 6px; gap: 2px; margin-top: 10px; }
+  .stack span { display: block; height: 100%; }
+  .leg { display: flex; gap: 14px; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  .leg span::before { content: ""; display: inline-block; width: 7px; height: 7px; background: var(--c); margin-right: 5px; }
+
+  .book { overflow: hidden; position: relative; }
+  .book::after { content: ""; position: absolute; top: 0; bottom: 0; right: 330px; border-left: 1px solid var(--rule); }
+  .cols { display: grid; grid-template-columns: 96px 1fr 330px; }
+  .colhead { position: sticky; top: 0; height: 30px; align-items: center; border-bottom: 1px solid var(--rule); background: var(--bg); }
+  .colhead > div { padding: 8px 0 0 28px; }
+  .colhead > div:last-child { padding-left: 24px; }
+  .e { border-bottom: 1px solid var(--rule-soft); }
+  .e > div { padding: 10px 0; }
+  .e .t { padding-left: 28px; font: 11.5px var(--mono); color: var(--faint); padding-top: 12px; }
+  .e .c { padding-right: 34px; }
+  .e .m { padding-left: 24px; padding-right: 24px; font: 11.5px/1.6 var(--mono); color: var(--muted); }
+  .m b { color: var(--ink); font-weight: 400; }
+  .m .cost { float: right; color: var(--ink); }
+  .m .mini { display: flex; height: 4px; margin-top: 6px; background: #26231f; }
+  .m .mini span { background: #57503f; } .m .mini span + span { background: var(--accent); }
+  .prompt { font: italic 17.5px/1.55 var(--serif); border-left: 2px solid var(--accent); padding-left: 16px; }
+  .encl { display: flex; gap: 18px; margin-top: 10px; padding-left: 18px; align-items: center; }
+  .encl .sc { margin-right: -6px; }
+  .doc { display: flex; align-items: center; gap: 9px; font-size: 12.5px; }
+  .doc small { color: var(--faint); }
+  .thumb { width: 44px; height: 34px; background: #f3efe6; border: 1px solid #3a362f; padding: 5px; display: flex; flex-direction: column; gap: 3px; }
+  .thumb i { height: 2px; background: #cfc8b9; } .thumb i:nth-child(1) { width: 60%; background: #9d968a; } .thumb i:last-child { width: 45%; margin-left: auto; background: var(--accent); height: 3px; }
+  .pdf { width: 30px; height: 36px; border: 1px solid #4a453c; position: relative; background: #1f1d1a; }
+  .pdf::after { content: "PDF"; position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; font: 700 8px var(--ui); color: var(--accent); letter-spacing: .5px; }
+  .thought { font: italic 14.5px var(--serif); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thought .sc { font-style: normal; margin-right: 8px; }
+  .step { display: flex; align-items: baseline; gap: 10px; }
+  .step .sc { color: var(--ink); width: 74px; }
+  .step code { font: 13px var(--mono); }
+  .step .res { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+  .bad { color: var(--red) !important; } .good { color: var(--green) !important; }
+  .diff { margin: 8px 0 2px 84px; font: 12px/1.7 var(--mono); }
+  .diff div { white-space: pre; padding-left: 10px; }
+  .diff .d { color: #e79a87; background: rgba(221,117,96,.09); border-left: 2px solid var(--red); }
+  .diff .a { color: #b5d69b; background: rgba(147,184,119,.09); border-left: 2px solid var(--green); }
+  .diff .c { color: #8d8678; border-left: 2px solid transparent; }
+  .fail { margin: 4px 0 0 84px; font: 12px var(--mono); color: #c98a7c; }
+  .ans { font: 16.5px/1.6 var(--serif); }
+  .ans p { margin-bottom: 9px; }
+  .ans code { font: 13px var(--mono); color: #f3b08b; }
+  .ans ul { margin: 0 0 9px 20px; }
+
+  .composer { border-top: 1px solid var(--rule); display: grid; grid-template-columns: 96px 1fr 330px; }
+  .composer > div { padding: 16px 0; }
+  .composer .c { padding-right: 34px; display: flex; flex-direction: column; justify-content: space-between; }
+  .composer .m { border-left: 1px solid var(--rule); padding: 16px 24px; display: flex; flex-direction: column; justify-content: space-between; }
+  .ph { font: italic 17px var(--serif); color: var(--faint); }
+  .ctl { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+  .modes { display: flex; gap: 14px; }
+  .modes span { padding-bottom: 2px; }
+  .modes .on { color: var(--ink); border-bottom: 2px solid var(--accent); }
+  .send { display: flex; align-items: center; justify-content: center; gap: 8px; height: 38px; background: var(--accent); color: #1a0f08; font-weight: 600; font-size: 13.5px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="z" viewBox="0 0 906 1120"><path fill="currentColor" d="M59.82 1060V1041.82L585.58 90.3H297.7Q247.7 90.3 216.64 113.03Q185.58 135.76 161.33 179.7L91.64 302.42H76.48L87.09 60H828V78.18L302.24 1029.7H632.55Q682.55 1029.7 712.09 1006.21Q741.64 982.73 765.88 938.79L831.03 817.58H846.18L835.58 1060Z"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14c2 .7 3 2.8 3 6"/></symbol>
+  <symbol id="flag" viewBox="0 0 24 24"><path d="M5 21V4h12l-2.5 4 2.5 4H5"/></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M4 4v16h16M8 16v-5M12 16V8M16 16v-3"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-5"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></symbol>
+  <symbol id="share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="side">
+    <div class="chrome"><div class="lights"><span></span><span></span><span></span></div><div class="mark"><svg><use href="#z"/></svg>Zwans</div></div>
+    <div class="acts"><div><svg class="i"><use href="#plus"/></svg>New session</div><div>Commands <kbd>⌘K</kbd></div></div>
+    <div class="find"><svg class="i"><use href="#search"/></svg>Find a session</div>
+    <div class="sec sc">Open</div>
+    <div class="s on"><b>Invoices with a discount come out a little high</b><small>working · invoices</small></div>
+    <div class="s"><b>Greetings and assistance requested</b><small>idle · chat</small></div>
+    <div class="sec sc">Recent</div>
+    <div class="s r"><b>What is the capital of Australia?</b></div>
+    <div class="s r"><b>What's going on with Nvidia this week</b></div>
+    <div class="s r"><b>Any news about Tidal and AI music</b></div>
+    <div class="s r"><b>What did Australia decide about social media</b></div>
+    <div class="s r"><b>Why are Russian warships off the coast</b></div>
+    <div class="ws">
+      <div><svg class="i"><use href="#users"/></svg>Rooms</div>
+      <div><svg class="i"><use href="#flag"/></svg>Races</div>
+      <div><svg class="i"><use href="#bars"/></svg>Evals</div>
+      <div><svg class="i"><use href="#gauge"/></svg>Usage</div>
+      <div><svg class="i"><use href="#gear"/></svg>Settings</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="head">
+      <h1>Invoices with a discount come out a little high</h1>
+      <span class="folder">~/code/invoices</span>
+      <span class="sp"></span>
+      <span class="hl">Mode <b>Ask</b></span><span class="vr"></span>
+      <span class="hl">Model <b>claude-opus-5-5</b><svg class="i" style="width:12px"><use href="#down"/></svg></span><span class="vr"></span>
+      <span class="hl"><svg class="i"><use href="#share"/></svg>Share</span>
+      <span class="hl on-btn"><svg class="i"><use href="#expand"/></svg>Inspect</span>
+    </header>
+
+    <div class="mast">
+      <div>
+        <div class="sc">What's in context · 9% of the way to a compaction</div>
+        <div class="ctx"><div class="fig">17,420<small>tokens</small></div>
+          <div style="flex:1"><div class="stack"><span style="width:7.5%;background:var(--ink)"></span><span style="width:63%;background:var(--accent)"></span><span style="width:18.5%;background:#b89c78"></span><span style="width:11%;background:#6f695e"></span></div>
+          <div class="leg"><span style="--c:var(--ink)">System 1.3k</span><span style="--c:var(--accent)">Tools 11k</span><span style="--c:#b89c78">Messages 3.2k</span><span style="--c:#6f695e">Results 1.9k</span></div></div></div>
+      </div>
+      <div><div class="sc">Cost so far</div><div class="fig">$0.095</div></div>
+      <div><div class="sc">Cache hit rate</div><div class="fig">81%</div></div>
+      <div><div class="sc">Model calls</div><div class="fig">5<small>this turn</small></div></div>
+      <div><div class="sc">Changes</div><div class="fig">1<small>file · +2 −2</small></div></div>
+    </div>
+
+    <section class="book">
+      <div class="cols colhead"><div class="sc">Time</div><div class="sc">Session</div><div class="sc">Model call · in / cached / out · cost</div></div>
+
+      <div class="cols e">
+        <div class="t">12:41:02</div>
+        <div class="c">
+          <div class="prompt">Invoices with a discount come out a little high. This customer paid €365.31, but the pricing rules say €363.00. Can you find out why and fix it?</div>
+          <div class="encl"><span class="sc">Enclosed</span>
+            <span class="doc"><span class="thumb"><i></i><i></i><i></i><i></i></span><span>invoice-0042.png<br><small>image · 1280×960</small></span></span>
+            <span class="doc"><span class="pdf"></span><span>pricing-rules.pdf<br><small>2 pages · 84 KB</small></span></span>
+          </div>
+        </div>
+        <div class="m">You<br><span style="color:var(--faint)">messages +3.2k, of which the image and PDF are 2.7k</span></div>
+      </div>
+
+      <div class="cols e">
+        <div class="t">12:41:03</div>
+        <div class="c"><div class="thought"><span class="sc">Thought · 6 s</span>The rules take the discount off before tax. Start with what the project defines.</div></div>
+        <div class="m"></div>
+      </div>
+
+      <div class="cols e">
+        <div class="t">12:41:09</div>
+        <div class="c"><div class="step"><span class="sc">Read</span><code>invoice.py</code><span class="res">48 lines</span></div></div>
+        <div class="m"><b>#1</b> 0.46 s <span class="cost">$0.041</span><br>14k / 0 / 180<div class="mini"><span style="width:0"></span><span style="width:100%;background:#57503f"></span></div></div>
+      </div>
+
+      <div class="cols e">
+        <div class="t">12:41:10</div>
+        <div class="c"><div class="step"><span class="sc">RunTests</span><code>the whole project</code><span class="res bad">1 failed · 3 passed</span></div>
+          <div class="fail">test_discount_comes_off_before_tax: 365.31 != 363.00</div></div>
+        <div class="m"><b>#2</b> 0.15 s <span class="cost">$0.011</span><br>520 / 14k / 95<div class="mini"><span style="width:4%"></span><span style="width:96%"></span></div></div>
+      </div>
+
+      <div class="cols e">
+        <div class="t">12:41:11</div>
+        <div class="c"><div class="step"><span class="sc">Edit</span><code>invoice.py</code><span class="res">you allowed · <span class="good">+2</span> <span class="bad">−2</span></span></div>
+          <div class="diff">
+            <div class="c">  def total(lines: list[Line], discount: Decimal, tax_rate: Decimal) -&gt; Decimal:</div>
+            <div class="d">-     taxed = subtotal(lines) * (1 + tax_rate)</div>
+            <div class="d">-     return (taxed - discount).quantize(CENT, rounding=ROUND_HALF_UP)</div>
+            <div class="a">+     discounted = subtotal(lines) - discount</div>
+            <div class="a">+     return (discounted * (1 + tax_rate)).quantize(CENT, rounding=ROUND_HALF_UP)</div>
+          </div></div>
+        <div class="m"><b>#3</b> 0.46 s <span class="cost">$0.019</span><br>610 / 15k / 260<div class="mini"><span style="width:4%"></span><span style="width:96%"></span></div></div>
+      </div>
+
+      <div class="cols e">
+        <div class="t">12:41:12</div>
+        <div class="c"><div class="step"><span class="sc">RunTests</span><code>the whole project</code><span class="res good">4 passed</span></div></div>
+        <div class="m"><b>#4</b> 0.15 s <span class="cost">$0.010</span><br>980 / 15k / 60<div class="mini"><span style="width:6%"></span><span style="width:94%"></span></div></div>
+      </div>
+
+      <div class="cols e" style="border-bottom:0">
+        <div class="t">12:41:13</div>
+        <div class="c ans">
+          <p>Fixed: <code>total()</code> took the discount off <b>after</b> tax, so the customer paid tax on money they never spent. It now takes it off the subtotal first, as its docstring and section 3 of the pricing rules say.</p>
+          <ul><li><code>invoice.py</code>: subtract the discount, then apply <code>tax_rate</code> to what's left.</li><li>All 4 tests pass, including <code>test_discount_comes_off_before_tax</code>, which failed before.</li></ul>
+          <p>On the invoice in your screenshot (€311.00, an €11.00 discount, 21% tax) the total goes from €365.31 to €363.00.</p>
+        </div>
+        <div class="m"><b>#5</b> Answer · 0.40 s <span class="cost">$0.014</span><br>700 / 16k / 210<div class="mini"><span style="width:4%"></span><span style="width:96%"></span></div></div>
+      </div>
+    </section>
+
+    <footer class="composer">
+      <div></div>
+      <div class="c">
+        <div class="ph">Ask Zwans anything. Enter sends, Shift+Enter adds a line.</div>
+        <div class="ctl"><span style="display:flex;align-items:center;gap:6px;color:var(--ink)"><svg class="i"><use href="#clip"/></svg>Attach a file</span><span class="modes"><span>Read-only</span><span class="on">Ask</span><span>Auto</span></span><span class="sp"></span><span style="color:var(--faint)">Ready.</span></div>
+      </div>
+      <div class="m"><div class="sc">Next call · about 17.6k in, 16k cached</div><div class="send">Send<svg class="i"><use href="#up"/></svg></div></div>
+    </footer>
+  </main>
+</div>
+</body>
+</html>
