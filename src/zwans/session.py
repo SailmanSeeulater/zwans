@@ -162,15 +162,21 @@ class Session:
         summarized, so going back to before them isn't possible."""
         return min((m.turn for m in self.messages if m.turn is not None), default=1)
 
-    async def send(self, prompt: str, images: Sequence[ImageBlock] = ()) -> str:
+    async def send(
+        self,
+        prompt: str,
+        images: Sequence[ImageBlock] = (),
+        attached: Sequence[ContentBlock] = (),
+    ) -> str:
         """Run one turn and return why it ended: "end_turn", "interrupted", "error", ...
-        `images` go before the prompt, as the API recommends. A turn that fails before the
+        `images` go before the prompt, as the API recommends, and `attached` files after it
+        (attachments.py). A turn that fails before the
         model answers is taken back: its prompt leaves the conversation and `turn` goes back."""
         self.turn += 1
         self._measure_overhead()  # MCP tools may have joined since
         if self.before_turn is not None:
             await self.before_turn(self.turn)
-        content: list[ContentBlock] = [*images, TextBlock(text=prompt)]
+        content: list[ContentBlock] = [*images, TextBlock(text=prompt), *attached]
         note = planning.PLANNING if self.planning else self._note
         self._note = None
         if note:

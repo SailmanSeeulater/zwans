@@ -19,6 +19,7 @@ import { AppView } from "./AppView";
 import { DiffBody } from "./DiffBody";
 import { DiffCount } from "./Glance";
 import { Markdown, Reply } from "./Markdown";
+import { FileChip, ResultImages } from "./Media";
 import { Ticks } from "./Ticks";
 import { TodoList } from "./TodoList";
 import { Enter, Spark } from "./Working";
@@ -46,7 +47,7 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
     <div>
       {turns.map((turn, i) => (
         <section key={i} className="turn">
-          {(turn.prompt || turn.images > 0) && (
+          {(turn.prompt || turn.images > 0 || (turn.files?.length ?? 0) > 0) && (
             <Enter live={animate}>
             <div className="prompt-row">
               {onUndo && undoable?.has(turn.number) && (
@@ -71,6 +72,13 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
                   <span className="prompt-images">
                     <ImageIcon size={13} aria-hidden="true" />
                     {turn.images === 1 ? "1 image" : `${turn.images} images`}
+                  </span>
+                )}
+                {turn.files && turn.files.length > 0 && (
+                  <span className="prompt-files" aria-label="Attached files">
+                    {turn.files.map((file) => (
+                      <FileChip key={file.path} name={file.name} kind={file.kind} size={file.size} />
+                    ))}
                   </span>
                 )}
               </div>
@@ -312,6 +320,7 @@ export function ToolCard({ call, onAnswer }: { call: ToolCall; onAnswer?: Props[
           )}
         </div>
       </details>
+      {call.result?.images ? <ResultImages callId={call.id} count={call.result.images} /> : null}
       {call.result?.app && <AppView view={call.result.app} />}
       {/* A live session shows its questions by the composer, where they can't scroll away. */}
       {asking && call.permission && !onAnswer && <AskBar call={call} />}

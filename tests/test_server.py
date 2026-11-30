@@ -396,6 +396,102 @@ def test_a_prompt_can_carry_images(server: Server) -> None:
     assert "image 1 isn't base64." in garbled[-1]["message"]
 
 
+def _upload(server: Server, session_id: str, name: str, data: bytes) -> Any:
+    url = f"/api/sessions/{session_id}/attachments"
+    return server.client.post(url, params={"name": name}, content=data, headers=AUTH)
+
+
+def test_files_of_any_kind_are_uploaded_and_go_with_a_prompt(server: Server) -> None:
+    provider = FakeProvider([say("Got them.")])
+    session_id = server.new_session(provider)
+
+    code = _upload(server, session_id, "calc.py", b"def add(a, b):\n    return a + b\n")
+    pdf = _upload(server, session_id, "report.pdf", b"%PDF-1.4\n%\xe2\xe3\n")
+    video = _upload(server, session_id, "talk.mp4", b"\x00\x00\x00\x18ftypmp42\x00\xff")
+    assert [r.status_code for r in (code, pdf, video)] == [201, 201, 201]
+    assert code.json() == {
+        "path": ".zwans/attachments/calc.py",
+        "name": "calc.py",
+        "kind": "text",
+        "size": 32,
+        "how": "inline",
+    }
+    assert (pdf.json()["kind"], pdf.json()["how"]) == ("pdf", "saved")
+    assert (video.json()["kind"], video.json()["how"]) == ("video", "saved")
+    assert (server.workspace / ".zwans/attachments/talk.mp4").is_file()
+
+    paths = [r.json()["path"] for r in (code, pdf, video)]
+    with connect(server, session_id) as ws:
+        handshake(ws)
+        ws.send_json({"type": "prompt", "text": "", "files": ["calc.py"]})
+        refused = until(ws, "server_error")
+        ws.send_json({"type": "prompt", "text": "What are these?", "files": paths})
+        started = until(ws, "turn_ended")
+
+    assert "calc.py isn't an attached file" in refused[-1]["message"]
+    turn = next(m for m in started if m["type"] == "turn_started")
+    assert turn["prompt"] == "What are these?"
+    assert [(f["name"], f["kind"], f["path"]) for f in turn["files"]] == [
+        ("calc.py", "text", paths[0]),
+        ("report.pdf", "pdf", paths[1]),
+        ("talk.mp4", "video", paths[2]),
+    ]
+    sent = [b.text for b in provider.requests[0][-1].content if isinstance(b, TextBlock)]
+    assert sent[0] == "What are these?"
+    assert "return a + b" in sent[1]  # short code goes inside the message
+    assert "at .zwans/attachments/report.pdf. Open it with Read" in sent[2]
+    assert "Video tool" in sent[3]
+
+
+def test_uploads_too_big_or_that_a_chat_cant_open_are_refused(
+    server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session_id = server.new_session(FakeProvider([]))
+    monkeypatch.setattr("zwans.attachments.MAX_FILE_BYTES", 1_000)
+    too_big = _upload(server, session_id, "huge.bin", b"x" * 1_001)
+    assert too_big.status_code == 413
+    assert too_big.json()["detail"] == "huge.bin is too big: files can be at most 1 KB."
+    monkeypatch.undo()
+
+    server.scripts.append(FakeProvider([]))
+    chat = server.client.post("/api/sessions", json={"chat": True}, headers=AUTH).json()["id"]
+    video = _upload(server, chat, "talk.mp4", b"\x00\x00\x00\x18ftypmp42\x00\xff")
+    notes = _upload(server, chat, "notes.md", b"# Plan")
+    assert video.status_code == 400 and "A chat has no tools to open a video" in video.text
+    assert notes.status_code == 201 and notes.json()["how"] == "inline"
+    assert _upload(server, "nope", "a.txt", b"a").status_code == 404
+
+
+def test_pictures_from_a_tools_result_and_from_the_workspace_are_served(server: Server) -> None:
+    (server.workspace / "shot.png").write_bytes(PNG)
+    (server.workspace / "notes.txt").write_text("not a picture")
+    read = ToolUseBlock(id="r1", name="Read", input={"path": "shot.png"})
+    provider = FakeProvider([ModelResponse(content=[read], stop_reason="tool_use"), say("Seen.")])
+    session_id = server.new_session(provider)
+
+    with connect(server, session_id) as ws:
+        handshake(ws)
+        ws.send_json({"type": "prompt", "text": "Look at shot.png"})
+        events = until(ws, "turn_ended")
+
+    result = next(m for m in events if m["type"] == "tool_result")
+    assert result["images"] == 1
+    base = f"/api/sessions/{session_id}"
+    shown = server.client.get(f"{base}/results/r1/images/0", headers=AUTH)
+    assert shown.status_code == 200 and shown.content == PNG
+    assert shown.headers["content-type"] == "image/png"
+    assert server.client.get(f"{base}/results/r1/images/1", headers=AUTH).status_code == 404
+    assert server.client.get(f"{base}/results/r1/images/0").status_code == 401
+
+    def picture(path: str) -> Any:
+        return server.client.get(f"{base}/image", params={"path": path}, headers=AUTH)
+
+    assert picture("shot.png").content == PNG
+    assert picture("notes.txt").status_code == 404  # only pictures
+    assert picture("../outside.png").status_code == 404
+    assert picture("missing.png").status_code == 404
+
+
 def _run(server: Server, session_id: str, *prompts: str) -> None:
     with connect(server, session_id) as ws:
         handshake(ws)

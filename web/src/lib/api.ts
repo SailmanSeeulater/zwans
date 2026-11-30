@@ -85,6 +85,49 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** What the server says of a file uploaded to a session (src/zwans/attachments.py). */
+export interface Uploaded {
+  path: string;
+  name: string;
+  kind: string;
+  size: number;
+  how: "inline" | "saved";
+}
+
+/** Upload a file to send with the session's next message. Throws ApiError with the server's
+ * reason, such as a file too big, or one a chat can't open. */
+export async function uploadFile(sessionId: string, file: File): Promise<Uploaded> {
+  const token = readToken();
+  const path = `/api/sessions/${encodeURIComponent(sessionId)}/attachments?name=${encodeURIComponent(file.name || "pasted")}`;
+  const response = await fetch(API_BASE + path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token ?? ""}`, "Content-Type": "application/octet-stream" },
+    body: file,
+  });
+  if (response.status === 401) forgetToken(token);
+  if (!response.ok) {
+    let detail = response.statusText || `HTTP ${response.status}`;
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === "object" && "detail" in body) detail = String(body.detail);
+    } catch {
+      // not JSON; keep the status text
+    }
+    throw new ApiError(detail, response.status);
+  }
+  return (await response.json()) as Uploaded;
+}
+
+/** A picture the server holds, fetched with the token, as an object URL for an <img>. The
+ * caller revokes it when done. */
+export async function fetchImage(path: string): Promise<string> {
+  const token = readToken();
+  const response = await fetch(API_BASE + path, { headers: { Authorization: `Bearer ${token ?? ""}` } });
+  if (response.status === 401) forgetToken(token);
+  if (!response.ok) throw new ApiError(response.statusText || `HTTP ${response.status}`, response.status);
+  return URL.createObjectURL(await response.blob());
+}
+
 /** Fetch a file the server makes, with the token, and save it under the name it gives.
  * Returns that name. */
 export async function download(path: string, fallback: string): Promise<string> {

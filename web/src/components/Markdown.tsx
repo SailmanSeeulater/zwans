@@ -1,28 +1,54 @@
 "use client";
 
-import { memo } from "react";
-import ReactMarkdown from "react-markdown";
+import { Children, createContext, isValidElement, memo, useContext, type ReactNode } from "react";
+import ReactMarkdown, { defaultUrlTransform, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { heal } from "@/lib/smooth";
+import { Diagram } from "./Diagram";
+import { MarkdownImage } from "./Media";
 import { useSmoothText } from "./useSmoothText";
+
+/** Whether the reply is still arriving: a diagram in it waits until it stops changing. */
+const Typing = createContext(false);
 
 const PLUGINS = [remarkGfm];
 const COMPONENTS = {
-  a: ({ children, href }: { children?: React.ReactNode; href?: string }) => (
+  a: ({ children, href }: { children?: ReactNode; href?: string }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}
     </a>
   ),
+  pre: CodeBlock,
+  img: MarkdownImage,
 };
 
+/** Links keep the usual rules. A picture's address goes to MarkdownImage as written, which
+ * decides what can be shown, so a data: image inside the reply isn't thrown away. */
+const urlTransform: UrlTransform = (url, key, node) =>
+  key === "src" && node.tagName === "img" ? url : defaultUrlTransform(url);
+
+/** A fenced block: drawn when it's a ```mermaid diagram, shown as code otherwise. */
+function CodeBlock({ children }: { children?: ReactNode }) {
+  const typing = useContext(Typing);
+  const only = Children.count(children) === 1 ? Children.toArray(children)[0] : null;
+  if (isValidElement<{ className?: string; children?: ReactNode }>(only)) {
+    const { className, children: code } = only.props;
+    if (className?.split(" ").includes("language-mermaid") && typeof code === "string") {
+      return <Diagram code={code.replace(/\n$/, "")} typing={typing} />;
+    }
+  }
+  return <pre>{children}</pre>;
+}
+
 /**
- * The model's reply as formatted text. Raw HTML in it stays text, and links open elsewhere.
+ * The model's reply as formatted text. Raw HTML in it stays text, links open elsewhere, and
+ * pictures show as MarkdownImage allows.
  * Memoized: a finished reply isn't parsed again each time something else arrives.
  */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={PLUGINS} components={COMPONENTS} urlTransform={urlTransform}>
         {text}
       </ReactMarkdown>
     </div>
@@ -38,7 +64,9 @@ export function Reply({ text, streaming }: { text: string; streaming: boolean })
   const typing = streaming || shown < text.length;
   return (
     <div className={typing ? "streaming" : undefined}>
-      <Markdown text={typing ? heal(text.slice(0, shown)) : text} />
+      <Typing.Provider value={typing}>
+        <Markdown text={typing ? heal(text.slice(0, shown)) : text} />
+      </Typing.Provider>
     </div>
   );
 }

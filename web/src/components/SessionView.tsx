@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Check, CornerDownRight, ImagePlus, ListChecks, Maximize2, MonitorPlay, PanelRightOpen, Repeat, RotateCcw, Share2, ShieldAlert, Square, X } from "lucide-react";
+import { ArrowUp, Check, CornerDownRight, ListChecks, Maximize2, MonitorPlay, PanelRightOpen, Paperclip, Repeat, RotateCcw, Share2, ShieldAlert, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -9,6 +9,7 @@ import {
   download,
   sessionSocket,
   takeFirstPrompt,
+  uploadFile,
   type DemoInfo,
   type TrustQuestion,
   type FileChange,
@@ -22,9 +23,11 @@ import {
   attachProblem,
   changesFrom,
   describeUndo,
-  IMAGE_TYPES,
-  readAttachment,
+  kindOf,
+  readImage,
+  sendsAsImage,
   type Attachment,
+  type FileKind,
 } from "@/lib/attachments";
 import { buildCalls } from "@/lib/calls";
 import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } from "@/lib/events";
@@ -38,6 +41,7 @@ import { livenessOf, phaseOf, tabTitle, turnStartedAt } from "@/lib/working";
 import { AskBar, Conversation, type Answer } from "./Conversation";
 import { AppSessionContext, type AppSession } from "./AppView";
 import { JumpToLatest, typing } from "./Actions";
+import { FileChip, MediaSessionContext } from "./Media";
 import { ActivityStrip, ContextMeter } from "./Glance";
 import { Spark, WorkingLine } from "./Working";
 import { Inspector, isTab, type InspectorTab } from "./inspector/Inspector";
@@ -80,7 +84,8 @@ export function SessionView() {
   const [trustAsk, setTrustAsk] = useState<TrustQuestion | null>(null);
   const [draft, setDraft] = useState("");
   const [demo, setDemo] = useState<DemoInfo | null>(null);
-  const [images, setImages] = useState<Attachment[]>([]);
+  const [attached, setAttached] = useState<Attachment[]>([]); // files for the next message
+  const [dragging, setDragging] = useState(false); // files are being dragged over the conversation
   const [undoable, setUndoable] = useState<UndoableTurns | null>(null);
   const [changes, setChanges] = useState<SessionChanges | null>(null);
   const [undoing, setUndoing] = useState<number | null>(null); // the turn whose undo is being confirmed
@@ -391,8 +396,12 @@ export function SessionView() {
   };
 
   const prompt = (text: string) => {
-    if (!text.trim() && images.length === 0) return;
-    const command = images.length === 0 ? parseCommand(text, custom) : null;
+    if (!text.trim() && attached.length === 0) return;
+    if (attached.some((a) => a.busy)) {
+      setNotice("Wait a moment: the files are still uploading.");
+      return;
+    }
+    const command = attached.length === 0 ? parseCommand(text, custom) : null;
     if (command) {
       runCommand(command);
       return;
@@ -400,10 +409,13 @@ export function SessionView() {
     setNotice(null);
     pinned.current = true;
     const message: Record<string, unknown> = { type: "prompt", text: text.trim() };
-    if (images.length) message.images = images.map(({ name, data }) => ({ name, data }));
+    const images = attached.flatMap((a) => (a.image ? [{ name: a.name, data: a.image.data }] : []));
+    const files = attached.flatMap((a) => (a.upload ? [a.upload.path] : []));
+    if (images.length) message.images = images;
+    if (files.length) message.files = files;
     send(message);
     setDraft("");
-    setImages([]);
+    setAttached([]);
   };
 
   const answerQuestion = (text: string) => {
@@ -413,23 +425,41 @@ export function SessionView() {
     setDraft("");
   };
 
+  // Any file: an image goes with the message as itself, anything else is uploaded to the
+  // workspace now, and the server says how it will reach the model (lib/attachments.ts).
   const attach = async (files: Iterable<File>) => {
-    let count = images.length;
-    const added: Attachment[] = [];
+    const list = [...attached]; // what's attached so far, for the limits
     for (const file of files) {
-      const problem = attachProblem(file, count);
+      const problem = attachProblem(file, list);
       if (problem) {
         setNotice(problem);
         continue;
       }
-      try {
-        added.push(await readAttachment(file));
-        count += 1;
-      } catch (error) {
-        setNotice(error instanceof Error ? error.message : String(error));
+      const key = `${Date.now()}-${Math.random()}`;
+      const name = file.name || "pasted file";
+      if (sendsAsImage(file)) {
+        try {
+          const entry: Attachment = { key, name, kind: "image", size: file.size, image: await readImage(file) };
+          list.push(entry);
+          setAttached((previous) => [...previous, entry]);
+        } catch (error) {
+          setNotice(error instanceof Error ? error.message : String(error));
+        }
+        continue;
       }
+      const entry: Attachment = { key, name, kind: kindOf(file), size: file.size, busy: true };
+      list.push(entry);
+      setAttached((previous) => [...previous, entry]);
+      uploadFile(id, file)
+        .then((up) => {
+          const done = { name: up.name, kind: up.kind as FileKind, upload: { path: up.path, how: up.how }, busy: false };
+          setAttached((previous) => previous.map((a) => (a.key === key ? { ...a, ...done } : a)));
+        })
+        .catch((error: unknown) => {
+          setNotice(`Couldn't attach ${name}: ${error instanceof Error ? error.message : String(error)}`);
+          setAttached((previous) => previous.filter((a) => a.key !== key));
+        });
     }
-    if (added.length) setImages((previous) => [...previous, ...added]);
   };
 
   const undo = async (turn: number, again = false) => {
@@ -443,14 +473,15 @@ export function SessionView() {
       setStatus(result.status);
       setEvents([]);
       setUndoable(null);
-      const hadImages = turns.find((t) => t.number === turn)?.images ?? 0;
+      const undone = turns.find((t) => t.number === turn);
+      const hadImages = (undone?.images ?? 0) + (undone?.files?.length ?? 0);
       if (again && !hadImages && result.draft.trim()) {
         resend.current = result.draft; // sent as soon as the session is back
         pinned.current = true;
         setNotice(null);
       } else {
         setDraft(result.draft);
-        const reattach = hadImages ? " Its images weren't kept: attach them again to resend it." : "";
+        const reattach = hadImages ? " Its attachments weren't kept: attach them again to resend it." : "";
         setNotice(`Went back to before turn ${turn}. ${describeUndo(result.undone)}${reattach}`);
       }
       setGeneration((g) => g + 1);
@@ -585,7 +616,25 @@ export function SessionView() {
 
   return (
     <div className="session" style={{ "--pane-width": `${pane.width}px` } as CSSProperties}>
-      <div className="session-main">
+      <div
+        className="session-main"
+        data-dragging={dragging || undefined}
+        onDragOver={(e) => {
+          if (connection !== "open" || !e.dataTransfer.types.includes("Files")) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          if (!dragging) setDragging(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        }}
+        onDrop={(e) => {
+          setDragging(false);
+          if (connection !== "open" || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          void attach(Array.from(e.dataTransfer.files));
+        }}
+      >
         <header className="session-head glass">
           <h1 title={status?.title || undefined}>
             {status?.title || (connection === "closed" ? "Session" : status?.chat ? "New chat" : "New session")}
@@ -724,6 +773,7 @@ export function SessionView() {
             ))}
             {(turns.length > 0 || connection !== "closed") && (
               <AppSessionContext.Provider value={appSession}>
+              <MediaSessionContext.Provider value={id || null}>
               <Conversation
                 turns={turns}
                 onAnswer={connection === "open" ? answer : undefined}
@@ -733,6 +783,7 @@ export function SessionView() {
                 animate={animate}
                 onRetry={connection === "open" && !running ? (turn) => void undo(turn, true) : undefined}
               />
+              </MediaSessionContext.Provider>
               </AppSessionContext.Provider>
             )}
             {offerHandoff && status?.handoff_model && (
@@ -781,18 +832,7 @@ export function SessionView() {
             )}
           </div>
         )}
-        <div
-          className="composer glass"
-          style={connection === "closed" ? { display: "none" } : undefined}
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
-          }}
-          onDrop={(e) => {
-            if (!e.dataTransfer.files.length) return;
-            e.preventDefault();
-            void attach(Array.from(e.dataTransfer.files));
-          }}
-        >
+        <div className="composer glass" style={connection === "closed" ? { display: "none" } : undefined}>
           {notice && <div className="notice notice-warn">{notice}</div>}
           {offerServer && server && (
             <div className="server-found" role="status">
@@ -948,6 +988,23 @@ export function SessionView() {
               ))}
             </div>
           )}
+          <div className="composer-field">
+          {attached.length > 0 && (
+            <div className="attachments" aria-label="Attached files">
+              {attached.map((a) => (
+                <FileChip
+                  key={a.key}
+                  name={a.name}
+                  kind={a.kind}
+                  size={a.size}
+                  how={a.upload?.how}
+                  thumbnail={a.image?.url}
+                  busy={a.busy}
+                  onRemove={() => setAttached((previous) => previous.filter((b) => b.key !== a.key))}
+                />
+              ))}
+            </div>
+          )}
           <textarea
             ref={composer}
             className="textarea"
@@ -971,8 +1028,12 @@ export function SessionView() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onPaste={(e) => {
-              const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+              const files = Array.from(e.clipboardData.files);
               if (!files.length) return;
+              // Text copied from a document or a spreadsheet can come with a picture of
+              // itself; then the text is what was meant.
+              const text = e.clipboardData.getData("text/plain");
+              if (text && files.every((f) => f.type.startsWith("image/"))) return;
               e.preventDefault();
               void attach(files);
             }}
@@ -986,33 +1047,14 @@ export function SessionView() {
                 e.preventDefault();
                 if (question && waiting.length === 0) answerQuestion(draft);
                 else if (!running) prompt(draft);
-                else if (waiting.length === 0 && images.length === 0) prompt(draft); // steers the turn
+                else if (waiting.length === 0 && attached.length === 0) prompt(draft); // steers the turn
               }
             }}
             disabled={connection !== "open"}
           />
-          {images.length > 0 && (
-            <div className="attachments">
-              {images.map((image, i) => (
-                <div key={i} className="attachment" title={image.name}>
-                  {/* A data: URL thumbnail; next/image has nothing to optimize here. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image.url} alt={image.name} />
-                  <button
-                    className="attachment-remove"
-                    onClick={() => setImages((previous) => previous.filter((_, j) => j !== i))}
-                    aria-label={`Remove ${image.name}`}
-                  >
-                    <X size={12} aria-hidden="true" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
           <input
             ref={picker}
             type="file"
-            accept={IMAGE_TYPES.join(",")}
             multiple
             hidden
             onChange={(e) => {
@@ -1025,10 +1067,10 @@ export function SessionView() {
               className="button button-quiet icon-button"
               onClick={() => picker.current?.click()}
               disabled={connection !== "open"}
-              aria-label="Attach images"
-              title="Attach images (or paste or drop them here)"
+              aria-label="Attach files"
+              title="Attach files: images, PDFs, documents, data, code, audio, video or archives (or paste or drop them here)"
             >
-              <ImagePlus size={15} aria-hidden="true" />
+              <Paperclip size={15} aria-hidden="true" />
             </button>
             {planAllowed && (
               <button
@@ -1080,7 +1122,7 @@ export function SessionView() {
               </button>
             )}
             <span style={{ flex: 1 }} />
-            {running && draft.trim() && waiting.length === 0 && !question && images.length === 0 && (
+            {running && draft.trim() && waiting.length === 0 && !question && attached.length === 0 && (
               <button
                 className="button button-primary steer-send"
                 onClick={() => prompt(draft)}
@@ -1100,12 +1142,13 @@ export function SessionView() {
               <button
                 className="button button-primary icon-button"
                 onClick={() => prompt(draft)}
-                disabled={connection !== "open" || (!draft.trim() && images.length === 0)}
+                disabled={connection !== "open" || (!draft.trim() && attached.length === 0) || attached.some((a) => a.busy)}
                 aria-label="Send"
               >
                 <ArrowUp size={16} aria-hidden="true" />
               </button>
             )}
+          </div>
           </div>
         </div>
       </div>

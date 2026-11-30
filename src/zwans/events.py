@@ -19,6 +19,7 @@ class TurnStarted(_Event):
     prompt: str = ""
     turn: int = 0  # the session's turn number; 0 in transcripts from before it was recorded
     images: int = 0  # images sent with the prompt
+    files: list[dict[str, Any]] = []  # files attached to it: name, kind, size, path
 
 
 class Rewound(_Event):
@@ -82,6 +83,7 @@ class ToolResult(_Event):
     # instructions. Set when a policy is in use.
     untrusted: bool = False
     diff: str | None = None  # what an Edit or Write changed, as a unified diff
+    images: int = 0  # pictures that came with the result, which the web UI fetches to show
     # An MCP tool's interactive view of the result (mcp/apps.py): its HTML, what it may load,
     # and the call's arguments and whole result, which the web UI hands it.
     app: dict[str, Any] | None = None

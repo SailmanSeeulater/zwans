@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from zwans import planning, primary
+from zwans import attachments, planning, primary
 from zwans.context.calls import TimedCall, context_split, counted_input
 from zwans.context.compaction import Compactor
 from zwans.context.truncation import fit_output
@@ -110,7 +110,8 @@ async def run_turn(
     yield TurnStarted(
         prompt=_last_user_text(messages),
         turn=(asked.turn or 0) if asked else 0,
-        images=sum(isinstance(block, ImageBlock) for block in asked.content) if asked else 0,
+        images=attachments.count_images(asked),
+        files=attachments.listed(asked),
     )
 
     changed = False  # whether a tool that can change files has run this turn
@@ -305,6 +306,7 @@ async def run_turn(
                         is_error=output.is_error,
                         untrusted=untrusted,
                         diff=output.diff,
+                        images=len(output.images),
                         app=output.app,
                     )
         finally:
@@ -634,6 +636,7 @@ def user_text(message: Message) -> str:
         if isinstance(block, TextBlock)
         and not planning.is_note(block.text)
         and not primary.is_note(block.text)
+        and not attachments.is_note(block.text)
     )
 
 
