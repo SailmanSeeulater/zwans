@@ -59,6 +59,9 @@ ANSWERS = {"once": Approval.ONCE, "always": Approval.ALWAYS, "no": Approval.NO}
 
 
 DIFF_CHARS = 400_000  # what the Changes panel is sent of a session's diff
+# Turns in a row that background jobs finishing may start before someone sends a message,
+# so jobs that keep starting jobs can't run up a bill nobody is watching.
+MAX_WAKES = 3
 
 
 class Busy(Exception):
@@ -100,7 +103,10 @@ class LiveSession:
         self._closing = False  # set by close(), so a steer left unread starts nothing
         # Subagents that commands started (command_runs.py), with each one's command.
         self.background: dict[asyncio.Task[None], str] = {}
+        self._wakes = 0  # turns started by background jobs since the last message
         opened.session.listeners.append(self._on_event)
+        if opened.session.ctx.jobs is not None:
+            opened.session.ctx.jobs.on_finish = lambda job: self._wake()
         if opened.session.permissions is not None:
             opened.session.permissions.approver = self.approve
         opened.session.ctx = replace(opened.session.ctx, ask=self.ask)
@@ -200,6 +206,7 @@ class LiveSession:
         """Start a turn, or, while one runs, steer it: the text goes to the model at its next
         step. Anything still unread when the turn ends starts the next one. `attached` are
         the blocks for files uploaded with it (attachments.py)."""
+        self._wakes = 0
         if self.running:
             if images or attached:
                 raise Busy("Files can't be added to a running turn. Wait for it to finish.")
@@ -207,6 +214,25 @@ class LiveSession:
             self._broadcast(self.status())
             return
         self.turn = asyncio.create_task(self._run(text, images or [], attached or []))
+        self._broadcast(self.status())
+
+    def _wake(self) -> None:
+        """When a background job has finished and no turn is running, start one to tell the
+        model, so it can carry on without waiting for the person. A running turn tells it
+        itself; the terminal chat, waiting at its prompt, tells it with the next message."""
+        session = self.opened.session
+        if (
+            self.running
+            or self._closing
+            or self.demo
+            or not self.opened.config.background_wake
+            or self._wakes >= MAX_WAKES
+            or (session.limit is not None and session.limit() is not None)
+            or not session.note_finished_jobs()
+        ):
+            return
+        self._wakes += 1
+        self.turn = asyncio.create_task(self._run("", [], []))
         self._broadcast(self.status())
 
     def set_model(self, name: str) -> None:
@@ -588,8 +614,10 @@ class LiveSession:
         await self._run_work(self.opened.session.send(text, images, attached))
 
     async def _run_work(self, work: Coroutine[Any, Any, object]) -> None:
+        ended = False  # rather than being stopped or failing
         try:
             await work
+            ended = True
         except asyncio.CancelledError:
             pass  # interrupted; the session has already said so
         except Exception as exc:  # a bug, not a model error: those arrive as events
@@ -604,7 +632,10 @@ class LiveSession:
                 self.opened.session.steering = []
                 self.prompt("\n\n".join(unread))
             else:
-                self._broadcast(self.status())
+                if ended:
+                    self._wake()  # for a job that finished after the turn last looked
+                if not self.running:
+                    self._broadcast(self.status())
 
     def _on_event(self, event: Event) -> None:
         time = datetime.now(UTC).isoformat(timespec="milliseconds")

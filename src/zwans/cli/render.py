@@ -19,6 +19,7 @@ from zwans.events import (
     Error,
     Event,
     HookReported,
+    JobFinished,
     LoopChecked,
     LoopEnded,
     PermissionRequested,
@@ -135,6 +136,8 @@ class Renderer:
                 self._line(f"  {hook_event} hook: {_first_line(message)}", fg="yellow")
             case Error(message=message):
                 self._line(f"Error: {message}", fg="red")
+            case JobFinished(job=job, exit_code=code):
+                self._line(f"  [{job} finished with exit code {code}; told the model]", fg="cyan")
             case LoopChecked(round=0, passed=False, check=check):
                 self._line(f"[loop: `{check}` fails now; sending it the failure]", fg="cyan")
             case LoopChecked(round=round_, rounds=rounds, passed=False, check=check):

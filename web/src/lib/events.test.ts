@@ -39,6 +39,15 @@ describe("buildTurns", () => {
     ]);
   });
 
+  it("shows where the model was told a background job finished", () => {
+    const [turn] = buildTurns([
+      { type: "turn_started", prompt: "" },
+      { type: "job_finished", job: "bg1", command: "npm test", exit_code: 1 },
+    ]);
+    expect(turn?.prompt).toBe("");
+    expect(turn?.items).toEqual([{ kind: "job", job: "bg1", command: "npm test", exitCode: 1 }]);
+  });
+
   it("keeps the files sent with a prompt and the pictures a result carried", () => {
     const [turn] = buildTurns([
       {

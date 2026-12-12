@@ -17,7 +17,8 @@ class BashInput(BaseModel):
     run_in_background: bool = Field(
         default=False,
         description="Start it and return at once, leaving it running: for dev servers, "
-        "watchers and long builds. Read its output with BashOutput; timeout doesn't apply. "
+        "watchers and long builds. You're told when it finishes, so don't poll; read its "
+        "output sooner with BashOutput. timeout doesn't apply. "
         "Jobs, and anything they started, are stopped when the session ends, so don't tell "
         "the user a server will keep running afterwards.",
     )
@@ -44,8 +45,9 @@ class BashTool:
             except JobError as exc:
                 raise ToolError(str(exc)) from exc
             return ToolOutput(
-                content=f"Started in the background as {job.id}. Read its output with "
-                f"BashOutput, and stop it with KillBash when it's no longer needed."
+                content=f"Started in the background as {job.id}. You'll be told when it "
+                f"finishes. Read its output sooner with BashOutput, and stop it with KillBash "
+                f"when it's no longer needed."
             )
         result = await ctx.executor.run_shell(args.command, timeout=args.timeout)
         output = result.output.rstrip() or "(no output)"
@@ -69,7 +71,8 @@ class BashOutputTool:
     name = "BashOutput"
     description = (
         "Read what a background job (Bash with run_in_background) has printed since you last "
-        "looked, and whether it's still running. Set wait to give it time to finish first."
+        "looked, and whether it's still running. You're told when a job finishes, so there's "
+        "no need to poll. Set wait to give it time to finish first."
     )
     input_model = BashOutputInput
     read_only = True
@@ -79,6 +82,8 @@ class BashOutputTool:
         job = _job(jobs, args.job_id)
         await jobs.wait(job, args.wait)
         output = job.take_new_output().rstrip() or "(no new output)"
+        if job.finished:
+            job.told = True  # it has seen it finish, so a note would only repeat this
         return ToolOutput(content=f"{output}\n({job.id} {job.status()})")
 
 

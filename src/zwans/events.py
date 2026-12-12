@@ -186,6 +186,16 @@ class Steered(_Event):
     text: str
 
 
+class JobFinished(_Event):
+    """Zwans told the model that a background job it started has finished (see
+    executor/background.py): at its next step, or with the turn's prompt."""
+
+    type: Literal["job_finished"] = "job_finished"
+    job: str  # its id, as bg1
+    command: str
+    exit_code: int | None = None
+
+
 class LoopChecked(_Event):
     """/loop ran its check: before the first turn (round 0) and after each one."""
 
@@ -245,6 +255,7 @@ type Event = (
     | TurnEnded
     | Suggested
     | Steered
+    | JobFinished
     | LoopChecked
     | LoopEnded
     | Rewound

@@ -178,6 +178,12 @@ function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props[
           <span className="steer-text">{item.text}</span>
         </div>
       );
+    case "job":
+      return (
+        <div className="notice" role="status" title={item.command}>
+          Background job {item.job} finished with exit code {item.exitCode ?? "unknown"}; Zwans told the agent.
+        </div>
+      );
     case "tool":
       if (item.call.name === TODO_TOOL && !item.call.result?.isError) return <TodoCard call={item.call} />;
       return <ToolCard call={item.call} onAnswer={onAnswer} />;
