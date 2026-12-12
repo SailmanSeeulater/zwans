@@ -59,7 +59,16 @@ describe("loopState", () => {
       { type: "turn_started", prompt: "x" },
       { type: "loop_checked", check: "pytest", round: 1, rounds: 5, passed: false },
     ];
-    expect(loopState(events)).toEqual({ check: "pytest", round: 1, rounds: 5, active: true, lastFailed: true });
+    expect(loopState(events)).toEqual({
+      check: "pytest",
+      round: 1,
+      rounds: 5,
+      active: true,
+      lastFailed: true,
+      fresh: false,
+    });
+    const fresh = events.map((e) => (e.type === "loop_checked" ? { ...e, fresh: true } : e));
+    expect(loopState(fresh)?.fresh).toBe(true);
     expect(loopState([...events, { type: "loop_ended", reason: "rounds" }])?.active).toBe(false);
     expect(loopState([])).toBeNull();
   });

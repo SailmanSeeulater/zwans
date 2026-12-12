@@ -196,6 +196,7 @@ class LoopChecked(_Event):
     passed: bool
     exit_code: int | None
     output: str  # its end, as the model is sent it
+    fresh: bool = False  # /loop fresh: each round starts with a clean conversation
 
 
 class LoopEnded(_Event):
@@ -205,6 +206,7 @@ class LoopEnded(_Event):
     reason: str  # "passed", "rounds", "stopped", "budget" or "error"
     detail: str
     check: str = ""
+    fresh: bool = False
 
 
 class PlanModeChanged(_Event):

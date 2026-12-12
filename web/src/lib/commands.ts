@@ -49,8 +49,8 @@ export function runsAs(c: Pick<CustomCommandInfo, "agent" | "model" | "subagent"
 export const COMMANDS: SlashCommand[] = [
   {
     name: "loop",
-    args: "[rounds] until <check> [task]",
-    about: "Keep working until a check passes, sending the model what fails",
+    args: "[rounds] [fresh] until <check> [task]",
+    about: "Keep working until a check passes, sending the model what fails; fresh starts each round with a clean conversation",
     example: "/loop until pytest -q",
   },
   {
@@ -158,6 +158,8 @@ export interface LoopState {
   rounds: number;
   active: boolean;
   lastFailed: boolean;
+  /** /loop fresh: each round starts with a clean conversation. */
+  fresh: boolean;
 }
 
 /** Where the latest /loop stands, from the session's events; null when there's been none. */
@@ -171,6 +173,7 @@ export function loopState(events: RawEvent[]): LoopState | null {
         rounds: Number(event.rounds ?? 0),
         active: true,
         lastFailed: !event.passed,
+        fresh: Boolean(event.fresh),
       };
     } else if (event.type === "loop_ended" && state) {
       state = { ...(state as LoopState), active: false };

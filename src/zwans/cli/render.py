@@ -135,11 +135,13 @@ class Renderer:
                 self._line(f"  {hook_event} hook: {_first_line(message)}", fg="yellow")
             case Error(message=message):
                 self._line(f"Error: {message}", fg="red")
-            case LoopChecked(round=0, passed=False, check=check):
-                self._line(f"[loop: `{check}` fails now; sending it the failure]", fg="cyan")
-            case LoopChecked(round=round_, rounds=rounds, passed=False, check=check):
+            case LoopChecked(round=0, passed=False, check=check, fresh=fresh):
+                then = "starting a fresh agent" if fresh else "sending it the failure"
+                self._line(f"[loop: `{check}` fails now; {then}]", fg="cyan")
+            case LoopChecked(round=round_, rounds=rounds, passed=False, check=check, fresh=fresh):
+                what = "round" if fresh else "turn"
                 self._line(
-                    f"[loop: `{check}` still fails after turn {round_} of {rounds}]", fg="cyan"
+                    f"[loop: `{check}` still fails after {what} {round_} of {rounds}]", fg="cyan"
                 )
             case LoopChecked(passed=True):
                 pass  # LoopEnded says so

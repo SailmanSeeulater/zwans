@@ -267,12 +267,23 @@ can be sent.
 | `/model [name]` | Lists the models Zwans knows, or switches to one for the rest of the session (Tab completes the name; for any other model, use `zwans --resume <id> --model <name>`, or `zwans --model <name>` for a new session) |
 | `/cost` | What the session has cost, and how full its context is |
 | `/budget [dollars]` | Shows the session's spending cap, or sets one (`/budget 2`, `/budget off`); turns stop before the model call that would go past it |
-| `/loop [rounds] until <check> [task]` | Keeps working until a check passes: Zwans runs the check (say `pytest -q`) after each turn and sends the model what fails, for at most 5 turns unless `rounds` says otherwise. Quote a check with spaces when a task follows: `/loop 8 until "npm test" fix the dates` |
+| `/loop [rounds] [fresh] until <check> [task]` | Keeps working until a check passes: Zwans runs the check (say `pytest -q`) after each turn and sends the model what fails, for at most 5 turns unless `rounds` says otherwise. Quote a check with spaces when a task follows: `/loop 8 until "npm test" fix the dates`. With `fresh`, each round starts with a clean conversation (see below the table) |
 | `/plan [task \| off]` | Plan mode: the model looks and replies with a plan, and nothing changes until `/go` (see [Plan mode](#plan-mode)). With a task, sends it; `/plan off` leaves without carrying the plan out |
 | `/go` | Approves the plan: plan mode goes off and the model carries it out |
 | `/<name> [arguments]` | Runs a command of your own, from `.zwans/commands/<name>.md` or `~/.zwans/commands/<name>.md` (see [Your own commands](#your-own-commands)), or a skill, such as `/debug <task>` |
 | `/resume [n]` | Lists recent sessions in this workspace, or switches to one |
 | `/exit` | Quits |
+
+`/loop fresh` (`/loop 10 fresh until pytest -q`) runs each round as a new agent with an empty
+conversation, as DeepSeek Harness's "Ralph" loop does. It gets the task, the check's failing
+output, which round it is, and the previous round's report (its start and end, about 4,000
+characters), and must end with a report for the next round; the workspace's files are its
+memory. It runs on the session's model, tools, permissions and hooks. The session's own
+conversation keeps only a short record of each round and its report, so you can carry on
+talking afterwards, and each round is a turn: `/undo` takes back one round at a time. Prefer
+it for long tasks whose context would otherwise fill up and compact again and again (see
+[findings](docs/findings.md), "2. Compaction"). The cost is that each round re-reads the files
+it needs, which a plain `/loop`'s conversation would still hold.
 
 Everything is kept in `~/.zwans/`: sessions in `sessions.db`, an event log per session in
 `transcripts/`, and the full text of tool output too long for the conversation in
@@ -840,7 +851,8 @@ Fix everything `ruff check $ARGUMENTS` reports, without changing behaviour.
 ```
 
 The header is optional. `description` and `args` show in the menus (without a description,
-the first line is used). With `loop`, the command runs as `/loop` does, up to `rounds` turns.
+the first line is used). With `loop`, the command runs as `/loop` does, up to `rounds` turns;
+`fresh: true` makes it run as `/loop fresh`.
 A `loop` check in a project's file is a command that came with the folder, so Zwans asks
 before running it, in the terminal or the web UI, and remembers the answer for that file
 as it is: a change to the file asks again. Your own files in `~/.zwans/commands` aren't

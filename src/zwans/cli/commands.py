@@ -16,7 +16,7 @@ from zwans.cli.terminal_text import printable
 from zwans.command_runs import command_turn, run_as_subagent
 from zwans.config import Config, ConfigError
 from zwans.events import ContextCompacted
-from zwans.looping import parse_loop, run_loop
+from zwans.looping import describe, parse_loop, run_loop
 from zwans.providers.base import ProviderError
 from zwans.providers.catalog import CLAUDE_MODELS, PRESETS, canonical, is_known, list_all, split
 from zwans.providers.router import ModelRouter
@@ -47,7 +47,7 @@ COMMANDS = [
     Command(
         "loop",
         "Keep working until a check passes, such as: /loop until pytest -q",
-        "[rounds] until <check> [task]",
+        "[rounds] [fresh] until <check> [task]",
     ),
     Command(
         "plan",
@@ -290,7 +290,7 @@ class Commands:
         if not command.check:
             return Send(task, command if command.agent or command.model else None)
         spec = custom_commands.loop_spec(command, task)
-        _say(f"Looping until `{spec.check}` passes, for at most {spec.rounds} turns.", dim=True)
+        _say(describe(spec), dim=True)
         try:
             with command_turn(self.opened, command):
                 await run_loop(self.opened.session, self.opened.executor, spec)
@@ -414,7 +414,7 @@ class Commands:
         except ValueError as exc:
             _say(str(exc), fg="yellow")
             return
-        _say(f"Looping until `{spec.check}` passes, for at most {spec.rounds} turns.", dim=True)
+        _say(describe(spec), dim=True)
         await run_loop(self.opened.session, self.opened.executor, spec)
 
     def _plan(self, argument: str) -> Outcome:

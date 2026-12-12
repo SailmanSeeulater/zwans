@@ -959,7 +959,7 @@ export function SessionView() {
                 Looping until <span className="mono">{loop.check}</span>
               </span>
               <span className="loop-chip-count">
-                turn {Math.min(loop.round + 1, loop.rounds)} of {loop.rounds}
+                {loop.fresh ? "fresh round" : "turn"} {Math.min(loop.round + 1, loop.rounds)} of {loop.rounds}
               </span>
             </div>
           )}

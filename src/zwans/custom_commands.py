@@ -14,7 +14,8 @@ A file can start with a header between `---` lines:
     Fix everything `ruff check $ARGUMENTS` reports, without changing behaviour.
 
 With `loop`, the command runs as /loop does: Zwans runs the check after each turn and sends
-what fails until it passes.
+what fails until it passes. `fresh: true` with it runs as /loop fresh does, each round
+starting with a clean conversation.
 
 Three more keys say how its turn runs (command_runs.py):
 
@@ -58,7 +59,17 @@ from zwans.policy.rules import is_trusted, trust
 FOLDER = "commands"
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 MOST_BYTES = 64_000  # a prompt, not a document
-KEYS = {"description", "args", "argument-hint", "loop", "rounds", "agent", "model", "subagent"}
+KEYS = {
+    "description",
+    "args",
+    "argument-hint",
+    "loop",
+    "rounds",
+    "fresh",
+    "agent",
+    "model",
+    "subagent",
+}
 YES, NO = {"true", "yes"}, {"false", "no", ""}
 SHELL = re.compile(r"!`([^`\n]+)`")  # a command whose output goes in the text
 SHELL_TIMEOUT = 60  # seconds one may take
@@ -104,6 +115,7 @@ class CustomCommand:
     args: str = ""  # how to use it, as "[path]"
     check: str = ""  # with one, it loops until the check passes
     rounds: int = DEFAULT_ROUNDS
+    fresh: bool = False  # each round of its loop starts with a clean conversation
     agent: str = ""  # the agent type its turn runs as
     model: str = ""  # the model its turn runs on
     subagent: bool = False  # a subagent does it, and reports back
@@ -184,6 +196,11 @@ def parse(path: Path, scope: Scope) -> CustomCommand:
         raise ValueError(f"{path.name}: subagent is true or false")
     if subagent in YES and "loop" in fields:
         raise ValueError(f"{path.name}: a command loops or runs as a subagent, not both")
+    fresh = fields.get("fresh", "false").lower()
+    if fresh not in YES | NO:
+        raise ValueError(f"{path.name}: fresh is true or false")
+    if fresh in YES and "loop" not in fields:
+        raise ValueError(f"{path.name}: fresh goes with loop, whose rounds it starts afresh")
     description = fields.get("description") or _first_line(body)
     return CustomCommand(
         name=name,
@@ -194,6 +211,7 @@ def parse(path: Path, scope: Scope) -> CustomCommand:
         args=fields.get("args") or fields.get("argument-hint", ""),
         check=fields.get("loop", ""),
         rounds=rounds,
+        fresh=fresh in YES,
         agent=fields.get("agent", ""),
         model=fields.get("model", ""),
         subagent=subagent in YES,
@@ -340,4 +358,4 @@ def _word(words: list[str], number: int) -> str:
 
 def loop_spec(command: CustomCommand, task: str) -> LoopSpec:
     """How /<name> loops, given its message as expanded."""
-    return LoopSpec(check=command.check, task=task, rounds=command.rounds)
+    return LoopSpec(check=command.check, task=task, rounds=command.rounds, fresh=command.fresh)
