@@ -41,7 +41,7 @@ class BashTool:
         if args.run_in_background:
             jobs = _jobs(ctx)
             try:
-                job = await jobs.start(args.command)
+                job = await jobs.start(args.command, ctx.job_owner)
             except JobError as exc:
                 raise ToolError(str(exc)) from exc
             return ToolOutput(

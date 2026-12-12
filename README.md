@@ -1527,7 +1527,9 @@ One that ends between turns is told about with the next prompt. In the web UI, i
 turn by itself instead, at most three in a row before someone sends a message, and never past
 the budget; `background_wake = false` turns that off. Each job is told about once: a
 `BashOutput` that saw it finish, or `KillBash`, counts, and a job whose shell exited but left
-something running (`server & echo started`) hasn't finished yet.
+something running (`server & echo started`) hasn't finished yet. Whoever started a job hears
+about it: a subagent isn't told about the session's jobs, and a job a subagent left running
+becomes the session's once that subagent is done.
 
 ### Checkpoints
 

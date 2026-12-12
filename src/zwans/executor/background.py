@@ -41,6 +41,9 @@ class Job:
     stopped: bool = False  # by KillBash or the session closing
     told: bool = False  # whether the model knows it finished
     watch: asyncio.Task[None] | None = None
+    # Who started it and so is told when it finishes: "" for the session's own agent, or a
+    # subagent's name for as long as that subagent runs (ToolContext.job_owner).
+    owner: str = ""
 
     @property
     def running(self) -> bool:
@@ -98,25 +101,38 @@ class BackgroundJobs:
         # does to wake an idle session.
         self.on_finish: Callable[[Job], None] | None = None
 
-    async def start(self, command: str) -> Job:
+    async def start(self, command: str, owner: str = "") -> Job:
         # A server started as `server & echo started` counts too, though its shell exited.
         running = [job for job in self.jobs.values() if job.running or job.left_running]
         if len(running) >= MAX_JOBS:
             raise JobError(f"{len(running)} jobs are already running. Stop one with KillBash.")
         process = await self.executor.start_process(self.executor.shell_argv(command))
         self._count += 1
-        job = Job(id=f"bg{self._count}", command=command, process=process)
+        job = Job(id=f"bg{self._count}", command=command, process=process, owner=owner)
         job.pump = asyncio.create_task(_pump(job))
         job.watch = asyncio.create_task(self._watch(job))
         self.jobs[job.id] = job
         return job
 
-    def take_finished(self) -> list[Job]:
-        """The jobs that have finished since the model was last told, now marked told."""
-        finished = [job for job in self.jobs.values() if job.finished and not job.told]
+    def take_finished(self, owner: str = "") -> list[Job]:
+        """The jobs `owner` started that have finished since it was last told, now marked
+        told. A subagent shares the session's jobs, and without this its loop would take the
+        news of a job the session's agent is waiting on, which would then never hear."""
+        finished = [
+            job
+            for job in self.jobs.values()
+            if job.finished and not job.told and job.owner == owner
+        ]
         for job in finished:
             job.told = True
         return finished
+
+    def adopt(self, owner: str) -> None:
+        """Make the jobs `owner` started the session's own, as when a subagent is done: what
+        it left running is then the session's agent's to hear about."""
+        for job in self.jobs.values():
+            if job.owner == owner:
+                job.owner = ""
 
     async def _watch(self, job: Job) -> None:
         assert job.pump is not None

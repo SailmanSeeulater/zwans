@@ -18,6 +18,7 @@ applied when it finishes, so subagents started together can edit at once.
 """
 
 import copy as copying
+import itertools
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -54,6 +55,9 @@ finish, what you changed is applied to the real workspace. Change only what your
 # Tools that belong to the session's own workspace rather than to a copy of it: its changes
 # so far, its Python session and its background commands.
 NOT_ISOLATED = frozenset({"ShowChanges", "Python", "BashOutput", "KillBash"})
+
+
+_OWNERS = itertools.count(1)  # numbers the subagents, for whose background jobs are whose
 
 
 class TaskInput(BaseModel):
@@ -158,6 +162,10 @@ class TaskTool:
         messages = [Message(role="user", content=[TextBlock(text=args.prompt)])]
         hooks = parent.hooks.without("stop") if parent.hooks is not None else None
         stop_reason, problems = "error", []
+        # The background jobs it starts are its own to hear about while it runs, and the
+        # session's agent keeps hearing about the session's (executor/background.py).
+        owner = f"task{next(_OWNERS)}"
+        ctx = replace(ctx, job_owner=owner)
         turn = run_turn(
             provider,
             tools,
@@ -171,15 +179,19 @@ class TaskTool:
             # A copy's files aren't the ones the servers have open (language_check skips them).
             servers=parent.servers,
         )
-        async for event in turn:
-            if isinstance(event, UsageUpdated):
-                parent.emit(event)  # so the cost counts wherever cost is counted
-            else:
-                parent.emit(SubagentEvent(task=task, event=event.model_dump()))
-            if isinstance(event, TurnEnded):
-                stop_reason = event.stop_reason
-            elif isinstance(event, Error):
-                problems.append(event.message)
+        try:
+            async for event in turn:
+                if isinstance(event, UsageUpdated):
+                    parent.emit(event)  # so the cost counts wherever cost is counted
+                else:
+                    parent.emit(SubagentEvent(task=task, event=event.model_dump()))
+                if isinstance(event, TurnEnded):
+                    stop_reason = event.stop_reason
+                elif isinstance(event, Error):
+                    problems.append(event.message)
+        finally:
+            if ctx.jobs is not None:
+                ctx.jobs.adopt(owner)  # what it left running is the session's now
         if permissions is not None and parent.permissions is not None:
             # What the subagent read stays read: its report may carry it.
             parent.permissions.tainted |= permissions.tainted

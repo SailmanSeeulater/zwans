@@ -207,7 +207,7 @@ async def run_turn(
                     messages.append(Message(role="user", content=[TextBlock(text=note)]))
                     continue
                 said_since = steer() if steer is not None else []
-                finished = finished_jobs(ctx.jobs)
+                finished = finished_jobs(ctx.jobs, ctx.job_owner)
                 if said_since or finished:
                     blocks = [TextBlock(text=STEER + text) for text in said_since]
                     blocks += [TextBlock(text=note) for note, _ in finished]
@@ -350,7 +350,7 @@ async def run_turn(
             yield Steered(text=text)
         # As are background jobs that finished meanwhile. Unlike the user's words, they
         # don't keep a turn that's repeating itself going.
-        for note, told in finished_jobs(ctx.jobs):
+        for note, told in finished_jobs(ctx.jobs, ctx.job_owner):
             messages[-1].content.append(TextBlock(text=note))
             yield told
         if repeat_limit and repeats.count >= repeat_limit and not said_since:
@@ -756,9 +756,9 @@ def _results_message(
     return Message(role="user", content=content)
 
 
-def finished_jobs(jobs: BackgroundJobs | None) -> list[tuple[str, JobFinished]]:
-    """For each background job that has finished since the model was last told, the note
-    that tells it and the event that says so. Each is then counted as told."""
+def finished_jobs(jobs: BackgroundJobs | None, owner: str = "") -> list[tuple[str, JobFinished]]:
+    """For each background job `owner` started that has finished since the model was last
+    told, the note that tells it and the event that says so. Each is then counted as told."""
     if jobs is None:
         return []
     return [
@@ -766,7 +766,7 @@ def finished_jobs(jobs: BackgroundJobs | None) -> list[tuple[str, JobFinished]]:
             background.note(job),
             JobFinished(job=job.id, command=job.command, exit_code=job.process.returncode),
         )
-        for job in jobs.take_finished()
+        for job in jobs.take_finished(owner)
     ]
 
 

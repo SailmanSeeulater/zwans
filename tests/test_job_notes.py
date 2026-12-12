@@ -17,6 +17,7 @@ from zwans.providers.fake import FakeProvider
 from zwans.session import Session
 from zwans.tools.base import Tool, ToolContext
 from zwans.tools.bash import BashOutputTool, BashTool, KillBashTool
+from zwans.tools.task import TaskTool
 
 pytestmark = needs_bash
 
@@ -214,6 +215,60 @@ def test_a_repeating_turn_still_ends_when_a_job_finishes_in_its_last_round(
 
     assert isinstance(events[-2], JobFinished)
     assert isinstance(events[-1], TurnEnded) and events[-1].stop_reason == "repeating"
+
+
+def all_notes(request: Sequence[Message]) -> list[str]:
+    return [note for message in request for note in notes(message)]
+
+
+def delegating(provider: FakeProvider, ctx: ToolContext) -> None:
+    """Run one turn of a session whose agent can start subagents."""
+    session = Session(provider, [*TOOLS, TaskTool()], ctx, system="", listeners=[])
+
+    async def go() -> None:
+        try:
+            assert await session.send("Go") == "end_turn"
+        finally:
+            assert ctx.jobs is not None
+            await ctx.jobs.close()
+
+    asyncio.run(go())
+
+
+def test_a_subagent_isnt_told_about_a_job_the_sessions_agent_started(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            background("sleep 0.2; echo built"),
+            call("Task", "c2", description="wait", prompt="Wait a little."),
+            call("Bash", "c3", command="sleep 0.7"),  # the subagent, as bg1 finishes
+            say("Waited."),
+            say("Both done."),
+        ]
+    )
+
+    delegating(provider, context(tmp_path))
+
+    assert all_notes(provider.requests[3]) == []  # the subagent's last request
+    told = notes(provider.requests[4][-1])  # the session's agent, with the Task's result
+    assert len(told) == 1 and "bg1" in told[0] and "built" in told[0]
+
+
+def test_a_job_a_subagent_left_running_is_told_to_the_sessions_agent(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            call("Task", "c1", description="start it", prompt="Start the build."),
+            background("sleep 0.3; echo late", "c2"),  # the subagent
+            say("Started it as bg1."),
+            call("Bash", "c3", command="sleep 0.8"),
+            say("It finished."),
+        ]
+    )
+
+    delegating(provider, context(tmp_path))
+
+    assert all_notes(provider.requests[2]) == []
+    told = notes(provider.requests[4][-1])
+    assert len(told) == 1 and "bg1" in told[0] and "late" in told[0]
 
 
 def wait_for_turns(ws: Any, count: int) -> None:

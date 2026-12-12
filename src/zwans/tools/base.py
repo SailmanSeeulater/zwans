@@ -28,6 +28,9 @@ class ToolContext:
     executor: Executor
     jobs: "BackgroundJobs | None" = None  # the session's background commands, if it has any
     ask: Asker | None = None  # how to ask the person something; None when nobody is there
+    # Whose background jobs these calls start: "" for the session's own agent, or a name a
+    # running subagent was given, so each is told only when its own jobs finish.
+    job_owner: str = ""
 
 
 @dataclass(frozen=True)
