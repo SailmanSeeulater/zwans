@@ -52,6 +52,8 @@ import { TodoList } from "./TodoList";
 import { ChangesPanel } from "./ChangesPanel";
 import { PlanBar } from "./PlanBar";
 import { hasPlan } from "@/lib/planning";
+import { GoalBar } from "./GoalBar";
+import { describeGoal } from "@/lib/goal";
 import { followAfterScroll } from "@/lib/scrolling";
 import { SidePane } from "./SidePane";
 import { Ticks } from "./Ticks";
@@ -379,6 +381,13 @@ export function SessionView() {
       }
       pinned.current = true;
       send({ type: "loop", argument: command.argument });
+    } else if (command.name === "goal") {
+      if (!command.argument) {
+        setNotice(describeGoal(status?.goal));
+        return;
+      }
+      pinned.current = true;
+      send({ type: "goal", argument: command.argument });
     } else if (command.name === "compact") {
       pinned.current = true;
       send({ type: "compact" });
@@ -930,6 +939,19 @@ export function SessionView() {
                 send({ type: "go" });
               }}
               onLeave={() => send({ type: "plan", on: false })}
+            />
+          )}
+          {status?.goal && (
+            <GoalBar
+              goal={status.goal}
+              running={running}
+              ready={connection === "open"}
+              onPause={() => send({ type: "goal", argument: "pause" })}
+              onResume={() => {
+                pinned.current = true;
+                send({ type: "goal", argument: "resume" });
+              }}
+              onClear={() => send({ type: "goal", argument: "clear" })}
             />
           )}
           {(status?.background?.length ?? 0) > 0 && (

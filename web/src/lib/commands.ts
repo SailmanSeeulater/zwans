@@ -101,6 +101,12 @@ export const COMMANDS: SlashCommand[] = [
     about: "Start a new session from this one, up to a turn (the last by default)",
     example: "/fork 3",
   },
+  {
+    name: "goal",
+    args: "[objective | pause | resume | clear | rounds <n>]",
+    about: "Keep working on an objective until Zwans marks it done, or show the goal",
+    example: "/goal migrate the settings page to the new form library",
+  },
 ];
 
 /** What /fork's argument asks for: a turn (none for the last), and whether to leave the
@@ -120,7 +126,7 @@ export function describeAgents(agents: { name: string; description: string }[], 
   return `${listed.join(" · ")} — /agent <name> works as one, /agent off goes back.`;
 }
 
-const OWN = ["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork"] as const;
+const OWN = ["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork", "goal"] as const;
 
 export type Parsed =
   | { name: (typeof OWN)[number]; argument: string }

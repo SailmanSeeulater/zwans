@@ -20,6 +20,7 @@ from zwans.events import (
 )
 from zwans.ext.agents import AgentType
 from zwans.ext.hooks import Hooks
+from zwans.goal import Goal
 from zwans.loop import run_turn, user_text
 from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
@@ -27,6 +28,7 @@ from zwans.policy.engine import Permissions
 from zwans.providers.base import Provider
 from zwans.suggestions import Suggester
 from zwans.tools.base import Tool, ToolContext
+from zwans.tools.goal import GoalTool
 from zwans.tools.on_demand import split
 from zwans.tools.task import TaskTool
 from zwans.tools.web_local import WebFetchTool
@@ -75,6 +77,7 @@ class Session:
         # Awaited with the turn's number before it starts, as checkpoints.py snapshots files.
         self.before_turn: Callable[[int], Awaitable[None]] | None = None
         self.planning = False  # plan mode (planning.py)
+        self.goal: Goal | None = None  # worked towards until it's done (goal.py)
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
@@ -84,7 +87,7 @@ class Session:
         self._agent_note: str | None = None  # for the next prompt, once an agent is off
         self._model_before: str | None = None  # what the agent's model replaced
         for tool in self.tools:
-            if isinstance(tool, TaskTool | WebFetchTool):
+            if isinstance(tool, TaskTool | WebFetchTool | GoalTool):
                 tool.parent = self
         self._measure_overhead()
 
@@ -183,6 +186,8 @@ class Session:
         self._note = None
         if note:
             content.append(TextBlock(text=note))
+        if self.goal is not None and self.goal.status == "active":
+            content.append(TextBlock(text=self.goal.note()))
         said = primary.note(self.agent) if self.agent else self._agent_note
         self._agent_note = None
         if said:

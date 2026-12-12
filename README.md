@@ -13,9 +13,9 @@ API, local ones included. Hooks, skills, MCP servers (with their interactive vie
 subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
 measure it against Claude Code and Codex.
 
-**Recently added:** 52 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
+**Recently added:** 53 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
-containers and CI. Plan mode, `/loop` until a check passes, `/budget`, `/compact` and your own
+containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact` and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
 stuck local session to Claude, steering a turn while it runs, shipping a session's work as a
 pull request, and replays to share. In the web UI: chats with no project, a Changes tab, live
@@ -268,6 +268,7 @@ can be sent.
 | `/cost` | What the session has cost, and how full its context is |
 | `/budget [dollars]` | Shows the session's spending cap, or sets one (`/budget 2`, `/budget off`); turns stop before the model call that would go past it |
 | `/loop [rounds] until <check> [task]` | Keeps working until a check passes: Zwans runs the check (say `pytest -q`) after each turn and sends the model what fails, for at most 5 turns unless `rounds` says otherwise. Quote a check with spaces when a task follows: `/loop 8 until "npm test" fix the dates` |
+| `/goal [objective \| pause \| resume \| clear \| rounds <n>]` | Sets the session a goal and keeps working on it, round after round, until the model marks it complete or blocked (see [Goals](#goals)); alone, shows the goal |
 | `/plan [task \| off]` | Plan mode: the model looks and replies with a plan, and nothing changes until `/go` (see [Plan mode](#plan-mode)). With a task, sends it; `/plan off` leaves without carrying the plan out |
 | `/go` | Approves the plan: plan mode goes off and the model carries it out |
 | `/<name> [arguments]` | Runs a command of your own, from `.zwans/commands/<name>.md` or `~/.zwans/commands/<name>.md` (see [Your own commands](#your-own-commands)), or a skill, such as `/debug <task>` |
@@ -282,6 +283,40 @@ already cut in the middle as it runs, and the model is told so.
 `Grep` and `Glob` skip what `.gitignore` leaves out, and also `node_modules`, `.venv` and
 the other folders checkpoints leave out, unless the path searched is inside one of them or
 the glob names one.
+
+### Goals
+
+`/loop until <check>` is for a task whose end is a command that passes. Many tasks have no
+such command: "migrate the settings page to the new form library" is done when the agent,
+having looked, says it is. For those, `/goal <objective>` sets the session a goal and starts
+on it at once. Each round is an ordinary turn. After the first, which sends the objective,
+Zwans sends a short reminder that the goal isn't marked complete yet, until the model calls
+its `Goal` tool with `complete` (and a line on what was done) or `blocked` (and what it
+needs from you), or 10 rounds have run (`/goal rounds <n>` sets 1 to 50), or a turn stops
+early: interrupted, out of budget or on an error. So: a check command to pass, `/loop
+until`; no such command, `/goal`.
+
+- `/goal` alone shows the goal, its state and the rounds it has had.
+- `/goal pause`, `/goal resume` and `/goal clear` do what they say. When the rounds run out
+  the goal stays active, and `/goal resume` gives it as many again. A new goal replaces a
+  complete or blocked one; an active or paused one has to be cleared first.
+- These are commands only as exactly those words: `/goal clear out the old fixtures` sets
+  that as the goal.
+- Only you set, resume or change a goal; the model can only mark the active one complete
+  or blocked, and subagents don't get the tool. `blocked` is refused in the goal's first
+  round, so the model tries another approach before giving up.
+- While a goal is active, each message carries a note with the objective, including what
+  you type between runs, which stays a single turn: a `Goal` call in it still counts. As
+  with plan mode the note goes with the message, not into the system prompt, and you don't
+  see it in the conversation.
+- The goal is saved with the session. Resumed, forked, undone or imported, an active goal
+  comes back paused, so nothing starts working on its own; `/goal resume` carries on.
+  Exports carry it.
+
+The terminal chat prints each change on a dim `[goal: ...]` line. In the web UI, a bar above
+the message box shows the goal, its state and its rounds, with Pause, Resume and Clear, and
+`/goal` works from the message box as in the terminal. Goals need someone there to set them:
+`zwans run` without a terminal and evals don't offer the `Goal` tool.
 
 ### Permissions
 

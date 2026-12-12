@@ -6,7 +6,7 @@ gets the original's checkpoints too, so its turns can be undone. Forking at an e
 also puts the workspace's files back as they were after that turn, unless asked not to: the
 later turns' changes are kept as an undo in the fork, so /redo there brings them back. The
 original session is left as it was, though its later turns' files are then gone from the
-folder until that redo.
+folder until that redo. A fork keeps the session's goal (goal.py), paused if it was active.
 
 An export holds a session's conversation, its events and what it is (title, model, folder,
 system prompt), with a format name and version, so an import can tell what it's reading.
@@ -14,6 +14,8 @@ Keys and tokens that look like secrets are masked, as in a replay, and thinking 
 signatures only the model that wrote them can check, are left out. What a session cost isn't
 carried over: the calls were paid for where they happened. An import refuses a file of an
 unknown format or a newer version, and anything that doesn't validate, before it saves a thing.
+The session's goal, when it has one, goes with it, and comes back paused. It was added without
+a new version: an older Zwans reads the export as before, without it.
 """
 
 import contextlib
@@ -29,6 +31,7 @@ from zwans import __version__, redo, transcript
 from zwans.checkpoints import Change, CheckpointError, Checkpoints
 from zwans.config import Config
 from zwans.events import Rewound
+from zwans.goal import Goal
 from zwans.messages import Message, TextBlock
 from zwans.replay import scrub
 from zwans.runtime import CHATS, is_chat
@@ -112,6 +115,7 @@ async def fork(
             and turn + 1 in await checkpoints.turns()
         )
         store.create(info)
+        _keep_goal(store, fork_id, source.goal)
         writer = TranscriptWriter(path)
         try:
             if chat:
@@ -176,6 +180,7 @@ def export(config: Config, session_id: str) -> dict[str, Any]:
                 "created_at": info.created_at,
                 "updated_at": info.updated_at,
                 "turns": info.turns,
+                "goal": info.goal,
             }
         ),
         "messages": [_scrubbed(_portable(m)) for m in messages],
@@ -197,6 +202,7 @@ class ExportedSession(BaseModel):
     system: str
     created_at: str = ""
     turns: int = Field(ge=0)
+    goal: dict[str, Any] | None = None  # added within version 1: older exports have none
 
 
 class Exported(BaseModel):
@@ -266,6 +272,7 @@ def import_session(config: Config, data: object, workspace: Path | None = None) 
         _save(store, info, exported.messages, turns, about.title)
         if about.name:
             store.mark(session_id, name=about.name)
+        _keep_goal(store, session_id, about.goal)
         writer = TranscriptWriter(home / "transcripts" / f"{session_id}.jsonl")
         writer.append(exported.events)
         writer.close()
@@ -279,6 +286,14 @@ def _save(
 ) -> None:
     store.append_messages(info.id, 0, messages)
     store.update(info.id, title=title, turns=turns, usage={})  # it cost nothing yet
+
+
+def _keep_goal(store: SessionStore, session_id: str, goal: dict[str, Any] | None) -> None:
+    """Give a session made from another that one's goal, paused if it was active, so the
+    copy doesn't start working by itself."""
+    kept = Goal.from_dict(goal)
+    if kept is not None:
+        store.set_goal(session_id, kept.reopened().as_dict())
 
 
 def _forget(store: SessionStore, home: Path, info: SessionInfo) -> None:

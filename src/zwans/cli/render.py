@@ -18,6 +18,7 @@ from zwans.events import (
     ContextCompacted,
     Error,
     Event,
+    GoalChanged,
     HookReported,
     LoopChecked,
     LoopEnded,
@@ -145,6 +146,8 @@ class Renderer:
                 pass  # LoopEnded says so
             case LoopEnded(reason=reason, detail=detail):
                 self._line(f"[loop: {detail}]", fg="green" if reason == "passed" else "yellow")
+            case GoalChanged(detail=detail) if detail:
+                self._line(f"[goal: {_first_line(detail)}]", dim=True)
             case ContextCompacted(tokens_before=before, tokens_after=after):
                 note = f"[Summarized older messages: about {before:,} -> {after:,} tokens]"
                 self._line(note, fg="magenta")

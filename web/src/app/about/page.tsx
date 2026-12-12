@@ -56,7 +56,7 @@ const PARTS: { name: string; about: string }[] = [
   },
 ];
 
-/** The 52 built-in tools the model can call, grouped by what they're for. */
+/** The 53 built-in tools the model can call, grouped by what they're for. */
 const TOOLS: { group: string; tools: [string, string][] }[] = [
   {
     group: "Files",
@@ -126,6 +126,7 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
       ["Skill", "Load instructions for a kind of task"],
       ["ToolSearch", "Load a tool that isn't offered yet; only the everyday ones start out loaded"],
       ["AskUser", "Ask you a question and wait for the answer"],
+      ["Goal", "Mark the goal you set with /goal complete, or blocked"],
       ["Memory", "Keep a note for later sessions in this project"],
     ],
   },
