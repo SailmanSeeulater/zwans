@@ -126,6 +126,9 @@ class Config(BaseModel):
     checkpoints: bool = True  # snapshot the workspace before each turn, so /undo works
     todos: bool = True  # offer TodoWrite, a checklist the model keeps for long tasks
     suggestions: bool = True  # after a turn, offer next prompts to send (suggestions.py)
+    # In the web UI, when a background command finishes while no turn is running, start one
+    # to tell the model (server/live.py). Otherwise it's told with the next prompt.
+    background_wake: bool = True
     # After a session's first turn, ask a model for a few words to title it (titles.py).
     titles: bool = True
     # The model that writes titles. Unset: Haiku for a Claude session, else the session's own.

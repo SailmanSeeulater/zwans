@@ -11,16 +11,18 @@ from zwans.context.tokens import CHARS_PER_TOKEN
 from zwans.events import (
     AgentChanged,
     Event,
+    JobFinished,
     PlanModeChanged,
     Suggested,
     TextDelta,
     ThinkingDelta,
     TurnEnded,
+    TurnStarted,
     UsageUpdated,
 )
 from zwans.ext.agents import AgentType
 from zwans.ext.hooks import Hooks
-from zwans.loop import run_turn, user_text
+from zwans.loop import finished_jobs, run_turn, user_text
 from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
@@ -80,6 +82,9 @@ class Session:
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
         # Said with the next prompt: the reports of subagents that commands started.
         self.reports: list[str] = []
+        # Also said with the next prompt: notes on background jobs that finished while no
+        # turn was running, with the events that say they were sent.
+        self.job_notes: list[tuple[str, JobFinished]] = []
         self.agent: AgentType | None = None  # the session's own agent (primary.py)
         self._agent_note: str | None = None  # for the next prompt, once an agent is off
         self._model_before: str | None = None  # what the agent's model replaced
@@ -131,6 +136,12 @@ class Session:
         self.emit(AgentChanged(name=agent.name if agent else None))
         return True
 
+    def note_finished_jobs(self) -> bool:
+        """Gather notes on the background jobs that have finished since the model was last
+        told, for the next prompt; whether there are any."""
+        self.job_notes += finished_jobs(self.ctx.jobs)
+        return bool(self.job_notes)
+
     def _take_steering(self) -> list[str]:
         taken, self.steering = self.steering, []
         return taken
@@ -173,12 +184,15 @@ class Session:
         """Run one turn and return why it ended: "end_turn", "interrupted", "error", ...
         `images` go before the prompt, as the API recommends, and `attached` files after it
         (attachments.py). A turn that fails before the
-        model answers is taken back: its prompt leaves the conversation and `turn` goes back."""
+        model answers is taken back: its prompt leaves the conversation and `turn` goes back.
+        An empty prompt sends only the notes Zwans has for the model, as when a background
+        job that finished wakes the session (server/live.py)."""
         self.turn += 1
         self._measure_overhead()  # MCP tools may have joined since
         if self.before_turn is not None:
             await self.before_turn(self.turn)
-        content: list[ContentBlock] = [*images, TextBlock(text=prompt), *attached]
+        content: list[ContentBlock] = [*images, *([TextBlock(text=prompt)] if prompt else [])]
+        content += attached
         note = planning.PLANNING if self.planning else self._note
         self._note = None
         if note:
@@ -189,6 +203,9 @@ class Session:
             content.append(TextBlock(text=said))
         reports, self.reports = self.reports, []
         content += [TextBlock(text=report) for report in reports]
+        self.note_finished_jobs()
+        jobs, self.job_notes = self.job_notes, []
+        content += [TextBlock(text=text) for text, _ in jobs]
         asked = Message(role="user", content=content, turn=self.turn)
         self.messages.append(asked)
         stop_reason: str | None = None
@@ -213,6 +230,9 @@ class Session:
         try:
             async for event in turn:
                 self.emit(event)
+                if isinstance(event, TurnStarted):
+                    for _, told in jobs:
+                        self.emit(told)
                 if self.suggester is not None:
                     self.suggester.observe(event)
                 if isinstance(event, TextDelta | ThinkingDelta):
@@ -238,6 +258,7 @@ class Session:
                 self.turn -= 1
                 if note and not self.planning and self._note is None:
                     self._note = note  # plan mode's end still needs telling
+                self.job_notes = jobs + self.job_notes  # as do the jobs that finished
             stop_reason = "error"
             self.emit(TurnEnded(stop_reason=stop_reason))
         elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):

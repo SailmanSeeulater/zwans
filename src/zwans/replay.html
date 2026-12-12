@@ -276,6 +276,7 @@ footer a { color: inherit; }
         break;
       }
       case "steered": place(el("div", "note steer", "Steered: " + (f.text || "")), animate); break;
+      case "job_finished": place(el("div", "note", "Told the agent: " + f.job + " finished (exit " + f.exit_code + ")"), animate); break;
       case "loop_checked": {
         var when = f.round === 0 ? "before starting" : "after turn " + f.round + " of " + f.rounds;
         var how = f.passed ? "passes" : f.exit_code == null ? "timed out" : "fails (exit " + f.exit_code + ")";

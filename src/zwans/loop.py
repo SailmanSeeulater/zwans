@@ -19,6 +19,7 @@ from zwans.events import (
     Error,
     Event,
     HookReported,
+    JobFinished,
     PermissionDenied,
     PermissionRequested,
     PermissionResolved,
@@ -29,6 +30,8 @@ from zwans.events import (
     TurnEnded,
     TurnStarted,
 )
+from zwans.executor import background
+from zwans.executor.background import BackgroundJobs
 from zwans.executor.local import LocalExecutor
 from zwans.ext.hooks import Hooks, HookSpec
 from zwans.followthrough import unfinished
@@ -89,7 +92,8 @@ async def run_turn(
 
     `steer` is asked after each round of tool calls, and before the turn ends, for what the
     user has sent since it started. Each is added to the conversation for the model's next
-    step, and a turn about to end carries on to answer them.
+    step, and a turn about to end carries on to answer them. Background jobs in `ctx.jobs`
+    that have finished are told about at the same points, the same way.
 
     `limit` is asked before each model call; when it gives a reason, such as a spent
     budget, the call isn't made and the turn ends with stop_reason "budget".
@@ -203,11 +207,15 @@ async def run_turn(
                     messages.append(Message(role="user", content=[TextBlock(text=note)]))
                     continue
                 said_since = steer() if steer is not None else []
-                if said_since:
+                finished = finished_jobs(ctx.jobs)
+                if said_since or finished:
                     blocks = [TextBlock(text=STEER + text) for text in said_since]
+                    blocks += [TextBlock(text=note) for note, _ in finished]
                     messages.append(Message(role="user", content=list(blocks)))
                     for text in said_since:
                         yield Steered(text=text)
+                    for _, told in finished:
+                        yield told
                     continue
                 undone = None
                 if tools and sent_back < follow_through:
@@ -340,6 +348,11 @@ async def run_turn(
         for text in said_since:
             messages[-1].content.append(TextBlock(text=STEER + text))
             yield Steered(text=text)
+        # As are background jobs that finished meanwhile. Unlike the user's words, they
+        # don't keep a turn that's repeating itself going.
+        for note, told in finished_jobs(ctx.jobs):
+            messages[-1].content.append(TextBlock(text=note))
+            yield told
         if repeat_limit and repeats.count >= repeat_limit and not said_since:
             detail = f"{repeats.count} tool calls repeated earlier ones with the same results"
             yield TurnEnded(stop_reason="repeating", detail=detail)
@@ -743,6 +756,20 @@ def _results_message(
     return Message(role="user", content=content)
 
 
+def finished_jobs(jobs: BackgroundJobs | None) -> list[tuple[str, JobFinished]]:
+    """For each background job that has finished since the model was last told, the note
+    that tells it and the event that says so. Each is then counted as told."""
+    if jobs is None:
+        return []
+    return [
+        (
+            background.note(job),
+            JobFinished(job=job.id, command=job.command, exit_code=job.process.returncode),
+        )
+        for job in jobs.take_finished()
+    ]
+
+
 def _last_user_text(messages: list[Message]) -> str:
     if not messages:
         return ""
@@ -758,6 +785,7 @@ def user_text(message: Message) -> str:
         and not planning.is_note(block.text)
         and not primary.is_note(block.text)
         and not attachments.is_note(block.text)
+        and not background.is_note(block.text)
     )
 
 

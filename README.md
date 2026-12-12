@@ -1518,6 +1518,17 @@ including what's still running after its shell has exited (`server & echo starte
 or the terminal closing (SIGHUP; Zwans then exits with 128 plus the signal's number). A
 command run without `run_in_background` has whatever it left running stopped when it exits.
 
+The model doesn't need to poll `BashOutput` to learn that a job ended: Zwans tells it, in a
+note marked as coming from Zwans rather than the user, with the job's command, its exit code,
+and the output it hasn't read (only the end, when that's over about 2,000 characters; the
+rest stays for `BashOutput`). A job that ends during a turn is told about after the next tool
+results, or, when the model was about to finish, in a message that gives it one more step.
+One that ends between turns is told about with the next prompt. In the web UI, it starts a
+turn by itself instead, at most three in a row before someone sends a message, and never past
+the budget; `background_wake = false` turns that off. Each job is told about once: a
+`BashOutput` that saw it finish, or `KillBash`, counts, and a job whose shell exited but left
+something running (`server & echo started`) hasn't finished yet.
+
 ### Checkpoints
 
 Before each turn, Zwans snapshots the workspace into a git repository of its own in
@@ -1970,6 +1981,7 @@ environment variables:
 | `subagents` | `true` | Offer the `Task` tool |
 | `todos` | `true` | Offer the `TodoWrite` tool |
 | `suggestions` | `true` | After a turn, suggest what to send next |
+| `background_wake` | `true` | In the web UI, start a turn to tell the model when a background command finishes while none is running |
 | `checkpoints` | `true` | Snapshot the workspace before each turn, so `/undo` can put files back |
 | `web` | `true` | Offer web search and fetch: Claude's own, or `WebFetch` and `WebSearch` for other models |
 | `web_search` | none | Where `WebSearch` searches: `provider = "brave"` or `"searxng"` with `url` |
