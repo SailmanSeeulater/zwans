@@ -217,6 +217,16 @@ export interface TrustQuestion {
   path: string;
 }
 
+export interface GoalInfo {
+  objective: string;
+  status: "active" | "paused" | "complete" | "blocked";
+  /** Why it's blocked, or what was done. */
+  reason: string;
+  rounds_used: number;
+  /** Rounds one run may take. */
+  max_rounds: number;
+}
+
 export interface SessionStatus {
   type: "status";
   id: string;
@@ -239,6 +249,8 @@ export interface SessionStatus {
   budget?: number | null;
   /** Plan mode: the model looks and proposes, and nothing changes until the plan is approved. */
   planning?: boolean;
+  /** The session's goal (/goal), worked towards until the model marks it done; null for none. */
+  goal?: GoalInfo | null;
   /** The agent type the session works as (/agent), and the ones it could. */
   agent?: string | null;
   agents?: { name: string; description: string }[];

@@ -9,7 +9,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from zwans.events import ContextCompacted, Event, TurnEnded, TurnStarted, UsageUpdated
+from zwans.events import (
+    ContextCompacted,
+    Event,
+    GoalChanged,
+    TurnEnded,
+    TurnStarted,
+    UsageUpdated,
+)
 from zwans.loop import answer_pending_calls, user_text
 from zwans.messages import Message
 from zwans.pricing import CostMeter
@@ -52,6 +59,7 @@ FROM sessions
 LATER_COLUMNS = {
     "name": "TEXT NOT NULL DEFAULT ''",  # the person's own name for it, kept over the title
     "pinned": "INTEGER NOT NULL DEFAULT 0",
+    "goal": "TEXT NOT NULL DEFAULT ''",  # the session's goal (goal.py) as JSON; '' for none
 }
 TITLE_CHARS = 80
 
@@ -113,6 +121,7 @@ class SessionInfo:
     updated_at: str = ""
     name: str = ""  # given by the person; the title is from the first prompt
     pinned: bool = False
+    goal: dict[str, Any] | None = None  # the session's goal, as Goal.as_dict() gave it
 
     @property
     def label(self) -> str:
@@ -216,6 +225,12 @@ class SessionStore:
         """A better title than the first prompt, written once its first turn is done."""
         with self._db:
             self._db.execute("UPDATE sessions SET title = ? WHERE id = ?", (title, session_id))
+
+    def set_goal(self, session_id: str, goal: dict[str, Any] | None) -> None:
+        """Save the session's goal (goal.py), or that it has none."""
+        text = json.dumps(goal) if goal is not None else ""
+        with self._db:
+            self._db.execute("UPDATE sessions SET goal = ? WHERE id = ?", (text, session_id))
 
     def set_model(self, session_id: str, model: str) -> None:
         """Record a /model switch, so resuming the session uses the new model."""
@@ -349,6 +364,9 @@ class SessionRecorder:
             self.title = ""  # the only turn failed and was taken back
             self._titled = False
         self.save(rewritten=isinstance(event, ContextCompacted))
+        if isinstance(event, GoalChanged):
+            goal = self.session.goal
+            self.store.set_goal(self.session_id, goal.as_dict() if goal is not None else None)
         # Saved as the turn starts and after each model call, not only as it ends, so a turn
         # that Zwans was killed in the middle of still counts, and so does what it cost.
         if isinstance(event, TurnStarted | UsageUpdated | TurnEnded):
@@ -418,4 +436,5 @@ def _info(row: sqlite3.Row) -> SessionInfo:
         updated_at=row["updated_at"],
         name=row["name"],
         pinned=bool(row["pinned"]),
+        goal=json.loads(row["goal"]) if row["goal"] else None,
     )

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import typer
 
-from zwans import copies, custom_commands, planning, redo
+from zwans import copies, custom_commands, goal, planning, redo
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
 from zwans.cli.approval import can_prompt, prompt_line
@@ -48,6 +48,11 @@ COMMANDS = [
         "loop",
         "Keep working until a check passes, such as: /loop until pytest -q",
         "[rounds] [fresh] until <check> [task]",
+    ),
+    Command(
+        "goal",
+        "Keep working on an objective until the model marks it done, or show the goal",
+        "[objective | pause | resume | clear | rounds <n>]",
     ),
     Command(
         "plan",
@@ -113,6 +118,9 @@ class Commands:
             return await self._custom(name, f"{argument}\n{rest}".strip())
         if name == "plan":  # the task may run to several lines
             return self._plan(f"{argument}\n{rest}".strip())
+        if name == "goal":  # so may the objective
+            await self._goal(f"{argument}\n{rest}".strip())
+            return None
         if rest.strip() and name in KNOWN:
             # Likely lines typed ahead that ran together: doing only part of it would surprise.
             _say(f"/{name} goes on a line of its own, so nothing was done.", fg="yellow")
@@ -416,6 +424,18 @@ class Commands:
             return
         _say(describe(spec), dim=True)
         await run_loop(self.opened.session, self.opened.executor, spec)
+
+    async def _goal(self, argument: str) -> None:
+        session = self.opened.session
+        try:
+            done = goal.command(session, argument)
+        except goal.GoalError as exc:
+            _say(printable(str(exc)), fg="yellow")
+            return
+        if done.said:
+            _say(printable(done.said))
+        if done.run:
+            await goal.run_goal(session)
 
     def _plan(self, argument: str) -> Outcome:
         session = self.opened.session

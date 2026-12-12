@@ -35,6 +35,7 @@ from zwans.executor.background import BackgroundJobs
 from zwans.executor.local import LocalExecutor
 from zwans.ext.hooks import Hooks, HookSpec
 from zwans.followthrough import unfinished
+from zwans.goal import is_note as is_goal_note
 from zwans.lsp.client import LspError
 from zwans.lsp.servers import LanguageServers, ServerSpec
 from zwans.lsp.watch import Stamps, changed, stamp
@@ -786,6 +787,7 @@ def user_text(message: Message) -> str:
         and not primary.is_note(block.text)
         and not attachments.is_note(block.text)
         and not background.is_note(block.text)
+        and not is_goal_note(block.text)
     )
 
 

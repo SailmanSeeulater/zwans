@@ -49,6 +49,7 @@ CORE = frozenset(
         "Task",
         "Skill",
         "AskUser",
+        "Goal",  # small, and a goal's rounds can't end without it
     }
 )
 

@@ -227,6 +227,19 @@ class PlanModeChanged(_Event):
     approved: bool = False
 
 
+class GoalChanged(_Event):
+    """The session's goal (goal.py) changed: set, paused, resumed, cleared, a round begun,
+    or marked complete or blocked by the model. `detail` is a line for people watching."""
+
+    type: Literal["goal_changed"] = "goal_changed"
+    objective: str
+    status: str  # "active", "paused", "complete", "blocked", or "cleared" for none
+    reason: str = ""
+    rounds_used: int = 0
+    max_rounds: int = 10
+    detail: str = ""
+
+
 class AgentChanged(_Event):
     """The session's agent changed (primary.py): `name` is the agent type now on, or None
     for none."""
@@ -262,6 +275,7 @@ type Event = (
     | LoopEnded
     | Rewound
     | PlanModeChanged
+    | GoalChanged
     | AgentChanged
     | Error
 )

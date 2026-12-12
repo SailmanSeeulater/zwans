@@ -22,6 +22,7 @@ from zwans import (
     command_runs,
     copies,
     custom_commands,
+    goal,
     planning,
     pricing,
     races,
@@ -34,7 +35,15 @@ from zwans import demo as zwans_demo
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
 from zwans.config import Config, ConfigError
-from zwans.events import ContextCompacted, Error, Event, ToolCallRequested, ToolResult, TurnEnded
+from zwans.events import (
+    ContextCompacted,
+    Error,
+    Event,
+    GoalChanged,
+    ToolCallRequested,
+    ToolResult,
+    TurnEnded,
+)
 from zwans.loop import gate
 from zwans.looping import parse_loop, run_loop
 from zwans.mcp.apps import app_result
@@ -130,6 +139,8 @@ class LiveSession:
             "model": opened.model,
             "mode": opened.policy.policy.mode,
             "planning": opened.session.planning,  # plan mode: nothing changes until "go"
+            # The session's goal (goal.py), worked towards until the model marks it done.
+            "goal": opened.session.goal.as_dict() if opened.session.goal else None,
             # The session's own agent (primary.py), and the agent types it could be.
             "agent": opened.session.agent.name if opened.session.agent else None,
             "agents": [
@@ -458,6 +469,21 @@ class LiveSession:
         self.turn = asyncio.create_task(self._run_work(work))
         self._broadcast(self.status())
 
+    def goal(self, argument: str) -> str:
+        """/goal: set, pause, resume or clear the session's goal, or set its rounds; a new or
+        resumed goal starts its rounds. Returns what /goal alone shows. Raises Busy, or
+        GoalError when it can't be done. Pausing or clearing while the rounds run ends them
+        once the turn finishes."""
+        if self.running and argument.strip().lower() not in ("", "pause", "clear"):
+            raise Busy("Wait for the turn to end, or stop it, before changing the goal.")
+        if self.demo and argument.strip():
+            raise Busy("The demo replays a recorded session, so it can't work on a goal.")
+        done = goal.command(self.opened.session, argument)
+        if done.run:
+            self.turn = asyncio.create_task(self._run_work(goal.run_goal(self.opened.session)))
+        self._broadcast(self.status())
+        return done.said
+
     def slash_commands(self) -> tuple[dict[str, custom_commands.CustomCommand], list[str]]:
         """Your slash commands and the project's, read again each time so edits show."""
         workspace = None if self.opened.chat else Path(self.opened.info.workspace)
@@ -642,6 +668,8 @@ class LiveSession:
         message = {"time": time, **event.model_dump(mode="json")}
         self.events.append(message)
         self._broadcast(message)
+        if isinstance(event, GoalChanged):  # the goal's bar shows the status's
+            self._broadcast(self.status())
         if isinstance(event, TurnEnded) and self._wants_title(event):
             self._titling = asyncio.get_running_loop().create_task(self._write_title())
 

@@ -26,6 +26,7 @@ describe("parseCommand", () => {
       "undo",
       "redo",
       "fork",
+      "goal",
     ]);
     expect(matching("/bu").map((c) => c.name)).toEqual(["budget"]);
     expect(matching("/loop until")).toEqual([]);
@@ -92,7 +93,7 @@ describe("commands from files", () => {
   });
 
   it("show in the menu after Zwans's own, with where they came from", () => {
-    expect(matching("/", custom).map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork", "fix-lint", "explain"]);
+    expect(matching("/", custom).map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork", "goal", "fix-lint", "explain"]);
     expect(matching("/fi", custom)).toMatchObject([{ name: "fix-lint", scope: "project", check: "ruff check ." }]);
     expect(matching("/ex", custom)[0]?.check).toBeUndefined();
   });

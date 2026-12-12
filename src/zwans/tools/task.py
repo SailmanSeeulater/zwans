@@ -279,8 +279,9 @@ class TaskTool:
         agent: AgentType | None = None,
     ) -> list[Tool[Any]]:
         # No subagents of its own, and no to-do list: the one people see is the parent's.
-        # Nor may it question the user or leave notes: those are the parent's to do.
-        apart = (self.name, "TodoWrite", "AskUser", "Memory")
+        # Nor may it question the user, leave notes or mark the session's goal: those are
+        # the parent's to do.
+        apart = (self.name, "TodoWrite", "AskUser", "Memory", "Goal")
         tools = [tool for tool in available if tool.name not in apart]
         if agent is not None and agent.tools is not None:
             # Of the ones its file names, those this session has: a tool turned off here, or

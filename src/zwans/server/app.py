@@ -13,6 +13,7 @@ running or waits for an answer. A client may send:
     {"type": "approve", "call_id": "...", "answer": "once" | "always" | "no"}
     {"type": "interrupt"}
     {"type": "loop", "argument": "until pytest -q"}   (/loop: work until a check passes)
+    {"type": "goal", "argument": "..."}   (/goal: an objective, pause, resume, clear, rounds <n>)
     {"type": "budget", "dollars": "2"}    (the spending cap; "off" clears it)
     {"type": "plan", "on": true, "task": "..."}   (plan mode; the task is optional)
     {"type": "go"}                        (approve the plan: plan mode off, carry it out)
@@ -67,6 +68,7 @@ from zwans.copies import CopyError, NoWorkspace
 from zwans.executor.docker import DockerError
 from zwans.executor.local import OutsideWorkspaceError
 from zwans.ext.agents import agent_folders, find_agents
+from zwans.goal import GoalError
 from zwans.images import ImageError, image_block, media_type
 from zwans.mcp.client import McpError
 from zwans.messages import ContentBlock, ImageBlock, ToolResultBlock
@@ -862,6 +864,11 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         try:
             live.loop(str(message.get("argument", "")))
         except (Busy, ValueError) as exc:
+            return str(exc)
+    elif kind == "goal":
+        try:
+            live.goal(str(message.get("argument", "")))
+        except (Busy, GoalError) as exc:
             return str(exc)
     elif kind == "command":
         name = str(message.get("name", ""))

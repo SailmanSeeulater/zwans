@@ -28,6 +28,7 @@ from zwans.ext.agents import AgentType, agent_folders, find_agents
 from zwans.ext.hooks import Hooks
 from zwans.ext.skills import find_skills, skill_folders
 from zwans.followthrough import follow_through_for
+from zwans.goal import Goal
 from zwans.isolation import Isolation
 from zwans.lsp.servers import LanguageServers, server_specs
 from zwans.mcp.tools import McpServers, McpTool
@@ -73,6 +74,7 @@ from zwans.tools.docs import DocsTool
 from zwans.tools.edit import EditTool
 from zwans.tools.env_vars import EnvTool
 from zwans.tools.glob import GlobTool
+from zwans.tools.goal import GoalTool
 from zwans.tools.grep import GrepTool
 from zwans.tools.history import HistoryTool
 from zwans.tools.http import HttpTool
@@ -394,6 +396,7 @@ def open_session(
         tools.append(MemoryTool(config.home, root))
         if asker is not None or ask_later:
             tools.append(AskUserTool())
+            tools.append(GoalTool())  # someone is there to set a goal with /goal (goal.py)
         if config.todos:
             tools.append(TodoWriteTool())
         if skills:
@@ -459,6 +462,12 @@ def open_session(
     if unsaved_model is not None:
         session.listeners.append(_ModelSaver(store, info, provider, unsaved_model).on_event)
     recorder.save()  # saves the answers to any cut-off tool calls right away
+    saved_goal = Goal.from_dict(info.goal)
+    if saved_goal is not None:
+        # Paused if it was active, so a session opened again doesn't start working by itself.
+        session.goal = saved_goal.reopened()
+        if saved_goal.status != session.goal.status:
+            session.emit(session.goal.changed("Paused, as the session was opened again."))
     budget = Budget(meter, config.budget)
     session.limit = budget.exceeded
     if suggest and config.suggestions:
