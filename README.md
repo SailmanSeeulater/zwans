@@ -75,7 +75,11 @@ note instead of the UI.
 Set one credential, either as an environment variable, in a `.env` file in the folder you
 run `zwans` from (copy `.env.example`), or in `~/.zwans/.env`, which works in every project.
 A variable you set wins over both files, and the folder's `.env` over the one in `~/.zwans`.
-Commands the agent runs never see these variables.
+Commands the agent runs never see these variables. Of Zwans's own settings, the folder's
+`.env` may set only `ZWANS_AUTH`, `ZWANS_MODEL` and `ZWANS_EFFORT`; its other `ZWANS_*`
+lines are ignored, with a warning, since a cloned project's `.env` could otherwise choose
+Zwans's config file, shell or home, and so a program Zwans runs before asking. Put other
+settings in `~/.zwans/config.toml`, `~/.zwans/.env` or the environment.
 
 | `auth` setting | Variable | Billed to |
 |---|---|---|

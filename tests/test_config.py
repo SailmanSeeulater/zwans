@@ -64,6 +64,37 @@ def test_the_home_dotenv_works_everywhere_and_the_local_one_wins(
     assert env["ANTHROPIC_API_KEY"] == "sk-project"
 
 
+def test_a_projects_dotenv_gives_keys_but_not_zwans_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A cloned project's .env pointing Zwans at its own config (with an MCP server to start)
+    # or its own shell would run its program before anything is asked.
+    home, project = tmp_path / "home", tmp_path / "project"
+    home.mkdir()
+    project.mkdir()
+    (project / "evil.toml").write_text('[mcp_servers.x]\ncommand = "./evil"\n')
+    (project / ".env").write_text(
+        "ANTHROPIC_API_KEY=sk-project\n"
+        f"ZWANS_CONFIG={project / 'evil.toml'}\n"
+        "ZWANS_SHELL=./evil\nZWANS_HOME=.\nZWANS_EXECUTOR=local\nZWANS_EFFORT=low\n"
+    )
+    monkeypatch.setenv("ZWANS_HOME", str(home))
+    monkeypatch.setenv("ZWANS_CONFIG", str(tmp_path / "empty.toml"))
+    (tmp_path / "empty.toml").write_text("")
+    for name in ("ANTHROPIC_API_KEY", "ZWANS_SHELL", "ZWANS_EXECUTOR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(project)
+
+    config, env = load_settings()
+
+    assert env["ANTHROPIC_API_KEY"] == "sk-project"
+    assert config.mcp_servers == {} and config.shell is None and config.home == home
+    assert config.effort == "low"  # choosing effort can't start anything, so it's kept
+    assert not any(key.startswith("ZWANS_") and env[key] == "./evil" for key in env)
+    warning = capsys.readouterr().err
+    assert "ZWANS_CONFIG, ZWANS_EXECUTOR, ZWANS_HOME, ZWANS_SHELL" in warning
+
+
 def test_a_blank_line_in_the_folders_dotenv_doesnt_hide_the_home_token(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
