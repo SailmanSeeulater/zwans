@@ -13,7 +13,7 @@ API, local ones included. Hooks, skills, MCP servers (with their interactive vie
 subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
 measure it against Claude Code and Codex.
 
-**Recently added:** 55 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
+**Recently added:** 56 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
 containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact` and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
@@ -1187,6 +1187,24 @@ On a 32 GB M5, Z-Image Turbo at 4 bits takes about 100 seconds for a 1280x720 pi
 it the nine steps, and about 8 GB of memory while it runs. The model is loaded again for
 each picture.
 
+### GIFs and short videos
+
+`MakeVideo` makes a GIF or an MP4 and plays it under the call, with a button to save it:
+
+- **From pictures:** files in the project, or ones `GenerateImage` made. A *slideshow* holds
+  each with a slow zoom and fades into the next; an *animation* shows each as a frame. Up to 60.
+- **From a video:** part of it, as a GIF or a shorter MP4, which keeps its sound.
+
+"Make a GIF of a lighthouse at dawn, noon and night" is three pictures and then one of these.
+It moves pictures you have; it doesn't generate motion, as a video model does. A GIF can be 30
+seconds and an MP4 three minutes.
+
+It needs `ffmpeg`, as `Video` does, and is left out with it by `video = false`. ffmpeg runs where
+commands do, in the sandbox if there is one, on copies in a scratch folder that goes when the
+call ends. A `Read` rule covers the files it reads. What it makes is kept with the generated
+pictures in `~/.zwans/pictures`, not in the project, so it's allowed in every mode, and it still
+shows when you open the session again.
+
 ### Several edits at once
 
 `MultiEdit` makes several exact replacements in one call, in one file or across files, so a
@@ -2214,7 +2232,7 @@ environment variables:
 | `web_search` | none | Where `WebSearch` searches: `provider = "brave"` or `"searxng"` with `url` |
 | `image_generation` | none | The program `GenerateImage` runs to make a picture: its `command` and `timeout` |
 | `multi_edit` | `true` | Offer the `MultiEdit` tool |
-| `video` | `true` | Offer the `Video` tool, when `ffmpeg` is installed |
+| `video` | `true` | Offer the `Video` and `MakeVideo` tools, when `ffmpeg` is installed |
 | `browser` | `true` | Offer the `Browser` tool, when Playwright is installed |
 | `diagnostics` | `true` | Offer the `Diagnostics` tool; a list of commands runs those instead of the checkers it finds |
 | `lsp` | `true` | After each edit or shell command that changes source files, add what their language servers report; offer the `Lsp` tool |

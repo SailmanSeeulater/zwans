@@ -98,7 +98,7 @@ class VideoTool:
 
     async def run(self, args: VideoInput, ctx: ToolContext) -> ToolOutput:
         path = ctx.executor.relative(args.path)
-        info = await _probe(ctx, path)
+        info = await probe(ctx, path)
         start = parse_time(args.start, "start") if args.start else 0.0
         end = parse_time(args.end, "end") if args.end else info.duration
         end = min(end, info.duration) if info.duration else end
@@ -113,7 +113,7 @@ class VideoTool:
         await ctx.executor.run(["mkdir", "-p", scratch], timeout=PROBE_TIMEOUT)
         try:
             if args.frames:
-                sheet, times = await _sheet(ctx, path, scratch, start, end, args.frames)
+                sheet, times = await contact_sheet(ctx, path, scratch, start, end, args.frames)
                 if sheet is not None:
                     images = (sheet,)
                     lines.append(_caption(times, start, end))
@@ -158,7 +158,7 @@ def clock(seconds: float) -> str:
 # -- ffmpeg
 
 
-async def _run(ctx: ToolContext, argv: list[str], timeout: float) -> CommandResult:
+async def run_ffmpeg(ctx: ToolContext, argv: list[str], timeout: float) -> CommandResult:
     try:
         result = await ctx.executor.run(argv, timeout=timeout)
     except FileNotFoundError:
@@ -169,9 +169,9 @@ async def _run(ctx: ToolContext, argv: list[str], timeout: float) -> CommandResu
     return result
 
 
-async def _probe(ctx: ToolContext, path: str) -> Info:
+async def probe(ctx: ToolContext, path: str) -> Info:
     argv = ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams"]
-    result = await _run(ctx, [*argv, path], PROBE_TIMEOUT)
+    result = await run_ffmpeg(ctx, [*argv, path], PROBE_TIMEOUT)
     # Its messages and its JSON come out together: the JSON is from the first { to the last }.
     output = result.output
     opening, closing = output.find("{"), output.rfind("}")
@@ -226,7 +226,7 @@ def _rate(value: object) -> float:
     return _number(top) / _number(bottom) if _number(bottom) else 0.0
 
 
-async def _sheet(
+async def contact_sheet(
     ctx: ToolContext, path: str, scratch: str, start: float, end: float, count: int
 ) -> tuple[ImageBlock | None, list[float]]:
     """The frames tiled into one image, and the time of each one that could be taken."""
@@ -238,7 +238,9 @@ async def _sheet(
         at = start + (n + 0.5) * span / count
         target = f"{scratch}/f{len(times):02d}.png"
         argv = ["ffmpeg", "-v", "error", "-ss", f"{at:.3f}", "-i", path, "-frames:v", "1"]
-        result = await _run(ctx, [*argv, "-vf", f"scale={width}:-2", "-y", target], FRAME_TIMEOUT)
+        result = await run_ffmpeg(
+            ctx, [*argv, "-vf", f"scale={width}:-2", "-y", target], FRAME_TIMEOUT
+        )
         if result.exit_code == 0 and await _exists(ctx, target):
             times.append(at)
     if not times:
@@ -251,7 +253,7 @@ async def _sheet(
         argv = ["ffmpeg", "-v", "error", "-framerate", "1", "-i", f"{scratch}/f%02d.png"]
         sheet = f"{scratch}/sheet.jpg"
         argv += ["-vf", tile, "-frames:v", "1", "-q:v", "3", "-y", sheet]
-        result = await _run(ctx, argv, FRAME_TIMEOUT)
+        result = await run_ffmpeg(ctx, argv, FRAME_TIMEOUT)
         if result.exit_code != 0:
             raise ToolError(f"The frames couldn't be put together: {result.output.strip()}")
         data = await ctx.executor.read_bytes(sheet)
@@ -325,7 +327,7 @@ async def _subtitles(
     for index, language in tracks:
         target = f"{scratch}/track{index}.srt"
         argv = ["ffmpeg", "-v", "error", "-i", path, "-map", f"0:{index}", "-f", "srt"]
-        result = await _run(ctx, [*argv, "-y", target], FRAME_TIMEOUT)
+        result = await run_ffmpeg(ctx, [*argv, "-y", target], FRAME_TIMEOUT)
         if result.exit_code == 0:  # a track of pictures, as on a DVD, can't be text
             data = await ctx.executor.read_bytes(target)
             label = f" ({language})" if language else ""
@@ -347,11 +349,11 @@ async def _whisper(
     audio = f"{scratch}/audio.wav"
     argv = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}"]
     argv += ["-i", path, "-vn", "-ac", "1", "-ar", "16000", "-y", audio]
-    if (await _run(ctx, argv, FRAME_TIMEOUT * 5)).exit_code != 0:
+    if (await run_ffmpeg(ctx, argv, FRAME_TIMEOUT * 5)).exit_code != 0:
         return None
     argv = ["whisper", audio, "--model", WHISPER_MODEL, "--output_format", "srt"]
     argv += ["--output_dir", scratch, "--fp16", "False", "--verbose", "False"]
-    result = await _run(ctx, argv, WHISPER_TIMEOUT)
+    result = await run_ffmpeg(ctx, argv, WHISPER_TIMEOUT)
     if result.exit_code != 0:
         return None
     try:

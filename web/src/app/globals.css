@@ -1699,6 +1699,69 @@ html[data-desktop] .session-head a {
 .result-image {
   max-height: 320px;
 }
+button.media-link {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  cursor: zoom-in;
+}
+.media-made {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+.media-save {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  text-decoration: none;
+}
+.media-save:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.media-zoom {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  padding: 24px;
+  border: 0;
+  background: transparent;
+  cursor: zoom-out;
+  -webkit-app-region: no-drag;
+}
+.media-zoom[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.media-zoom::backdrop {
+  background: rgba(0, 0, 0, 0.78);
+}
+.media-zoom img {
+  min-height: 0;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.media-zoom .media-save {
+  flex: none;
+  background: var(--raised);
+  color: var(--ink);
+}
 .media-loading {
   display: inline-block;
   width: 160px;

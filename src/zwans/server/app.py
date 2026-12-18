@@ -56,7 +56,7 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.types import Scope
@@ -99,6 +99,13 @@ CLOSE_UNAUTHORIZED = 4401
 CLOSE_NOT_FOUND = 4404
 MAX_PROMPT_IMAGES = 5  # per message; each is up to 3.75 MB, so about 25 MB of base64
 MAX_SHOWN_IMAGE_BYTES = 20_000_000  # a picture in the workspace that a reply shows
+SHOWN_MEDIA = {  # what's served from Zwans's pictures folder
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".mp4": "video/mp4",
+}
 
 NO_UI = """<!doctype html><meta charset="utf-8"><title>Zwans</title>
 <p>The Zwans server is running, but the web UI isn't built. Build it with
@@ -397,6 +404,17 @@ def create_app(settings: ServerSettings) -> FastAPI:
             media_type=image.source.media_type,
             headers={"Cache-Control": "private, max-age=3600"},
         )
+
+    @api.get("/media/{name}")
+    def kept_media(name: str) -> Response:
+        """A picture, GIF or video a tool made, from Zwans's own pictures folder."""
+        folder = (settings.config.home / "pictures").resolve()
+        file = (folder / name).resolve()
+        kind = SHOWN_MEDIA.get(file.suffix.lower())
+        if file.parent != folder or kind is None or not file.is_file():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "That isn't kept any more.")
+        headers = {"Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff"}
+        return FileResponse(file, media_type=kind, headers=headers)
 
     @api.get("/sessions/{session_id}/image")
     async def workspace_image(session_id: str, path: str) -> Response:

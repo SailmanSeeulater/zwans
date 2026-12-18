@@ -506,7 +506,7 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
 
     home = tmp_path / "home"
     full = names(Config(home=home, subagents=False, todos=False))
-    video = ["Video"] if shutil.which("ffmpeg") and shutil.which("ffprobe") else []
+    video = ["Video", "MakeVideo"] if shutil.which("ffmpeg") and shutil.which("ffprobe") else []
     browser = ["Browser"] if browser_available() else []
     pdf = ["PDF"] if pdf_available() else []
     machine = [

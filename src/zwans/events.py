@@ -84,6 +84,8 @@ class ToolResult(_Event):
     untrusted: bool = False
     diff: str | None = None  # what an Edit or Write changed, as a unified diff
     images: int = 0  # pictures that came with the result, which the web UI fetches to show
+    # What the call made, by its name in Zwans's pictures folder; shown in place of `images`.
+    media: str = ""
     # An MCP tool's interactive view of the result (mcp/apps.py): its HTML, what it may load,
     # and the call's arguments and whole result, which the web UI hands it.
     app: dict[str, Any] | None = None

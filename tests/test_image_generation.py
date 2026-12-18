@@ -157,7 +157,8 @@ def test_a_picture_too_big_for_the_chat_is_kept_and_says_where(
 
     (kept,) = tool.folder.glob("*.png")
     assert output.images == ()
-    assert "it's too big to show in the chat" in output.content
+    assert output.media == kept.name  # the user still sees it
+    assert "too big for you to see" in output.content
     assert output.content.endswith(f"seed: 3\nkept at: {kept}")
 
 

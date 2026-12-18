@@ -19,7 +19,7 @@ import { AppView } from "./AppView";
 import { DiffBody } from "./DiffBody";
 import { DiffCount } from "./Glance";
 import { Markdown, Reply } from "./Markdown";
-import { FileChip, ResultImages } from "./Media";
+import { FileChip, ResultImages, ResultMedia } from "./Media";
 import { Ticks } from "./Ticks";
 import { TodoList } from "./TodoList";
 import { Enter, Spark } from "./Working";
@@ -334,7 +334,11 @@ export function ToolCard({ call, onAnswer }: { call: ToolCall; onAnswer?: Props[
           )}
         </div>
       </details>
-      {call.result?.images ? <ResultImages callId={call.id} count={call.result.images} /> : null}
+      {call.result?.media ? (
+        <ResultMedia name={call.result.media} />
+      ) : call.result?.images ? (
+        <ResultImages callId={call.id} count={call.result.images} />
+      ) : null}
       {call.result?.app && <AppView view={call.result.app} />}
       {/* A live session shows its questions by the composer, where they can't scroll away. */}
       {asking && call.permission && !onAnswer && <AskBar call={call} />}

@@ -336,6 +336,7 @@ async def run_turn(
                         untrusted=untrusted,
                         diff=output.diff,
                         images=len(output.images),
+                        media=output.media,
                         app=output.app,
                     )
         finally:

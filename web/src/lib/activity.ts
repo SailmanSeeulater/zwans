@@ -17,7 +17,7 @@ export interface Mark {
 }
 
 const EDITS = new Set(["Edit", "MultiEdit", "Write", "Rename", "NotebookEdit", "Archive"]);
-const RUNS = new Set(["Bash", "BashOutput", "Python", "RunTests", "Diagnostics", "Task", "Profile", "Http", "Browser", "Bisect", "Benchmark", "GenerateImage"]);
+const RUNS = new Set(["Bash", "BashOutput", "Python", "RunTests", "Diagnostics", "Task", "Profile", "Http", "Browser", "Bisect", "Benchmark", "GenerateImage", "MakeVideo"]);
 const READS = new Set(["Read", "Grep", "Glob", "Outline", "References", "Docs", "ShowChanges", "WebFetch", "WebSearch", "ImageSearch", "Memory", "Skill", "Video", "Logs", "Database", "Packages", "Data", "Chart", "ImageDiff", "Imports", "OpenAPI", "History", "Env", "Audit", "Ports", "Containers", "CI", "Cron"]);
 
 export function kindOf(name: string): Kind {

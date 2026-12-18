@@ -31,7 +31,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, model_validator
 
 from zwans.config import ImageGenerationConfig
-from zwans.images import MAX_IMAGE_BYTES, ImageError, describe, image_block
+from zwans.images import MAX_IMAGE_BYTES, ImageError, describe, image_block, media_type
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 
 SIDE = 16  # generators take sizes in multiples of this
@@ -110,7 +110,7 @@ class GenerateImageTool:
         width, height = args.width // SIDE * SIDE, args.height // SIDE * SIDE
         seed = args.seed if args.seed is not None else secrets.randbelow(2**31)
         self.folder.mkdir(parents=True, exist_ok=True)
-        output = self.folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{_slug(args.prompt)}-{seed}.png"
+        output = self.folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug(args.prompt)}-{seed}.png"
         values = {
             # An argument that starts with a dash would be read as one of the program's flags.
             "prompt": f" {args.prompt}" if args.prompt.startswith("-") else args.prompt,
@@ -146,14 +146,16 @@ class GenerateImageTool:
                     "WebP picture, so it can't be shown."
                 ) from None
             return ToolOutput(
-                content=f"Made a {width}x{height} picture in {took:.0f} s, but at "
-                f"{len(data) / 1_000_000:.1f} MB it's too big to show in the chat. Tell the "
-                f"user where it is, or make a smaller one.\n{made}"
+                content=f"Made a {width}x{height} picture in {took:.0f} s, shown to the user "
+                f"under this call. At {len(data) / 1_000_000:.1f} MB it's too big for you to "
+                f"see.\n{made}",
+                media=output.name if media_type(data) else "",
             )
         return ToolOutput(
             content=f"Made a picture in {took:.0f} s, shown to the user under this call: "
             f"{describe(data)}.\n{made}",
             images=(image,),
+            media=output.name,
         )
 
 
@@ -203,7 +205,7 @@ def _filled(part: str, values: dict[str, str]) -> str:
     return PLACEHOLDER.sub(lambda match: values[match.group(1)], part)
 
 
-def _slug(prompt: str) -> str:
+def slug(prompt: str) -> str:
     """A few of the prompt's words, to tell the files apart by name."""
     words = re.findall(r"[a-z0-9]+", prompt.lower())[:5]
     return "-".join(words)[:40].strip("-") or "picture"

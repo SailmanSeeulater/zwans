@@ -33,6 +33,7 @@ UNTRUSTED_OUTPUT = frozenset(
     {
         "Read",
         "Video",
+        "MakeVideo",
         "Logs",
         "Database",
         "Packages",

@@ -58,6 +58,7 @@ const VERBS: Record<string, string> = {
   Notify: "Notifying",
   WebSearch: "Searching the web",
   ImageSearch: "Finding pictures",
+  MakeVideo: "Making a video",
   AskUser: "Asking you",
 };
 

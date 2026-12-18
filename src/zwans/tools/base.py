@@ -41,6 +41,9 @@ class ToolOutput:
     # see it; it already knows what it asked for.
     diff: str | None = None
     images: tuple[ImageBlock, ...] = ()  # sent to the model after the text, as with Read
+    # The file in Zwans's pictures folder this call made, by name, for people watching: a
+    # picture, a GIF or a video. Unlike `images` it's kept, so it shows in an old session too.
+    media: str = ""
     # An MCP tool's view of its result, for people watching (mcp/apps.py); the model sees
     # only the content.
     app: dict[str, Any] | None = None

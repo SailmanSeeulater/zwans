@@ -33,6 +33,8 @@ export interface ToolCall {
     app?: AppView;
     /** Pictures that came with the result, which the server hands out one at a time. */
     images?: number;
+    /** What the call made, by its name in Zwans's pictures folder: shown in their place. */
+    media?: string;
   };
   /** `rules` is what "always allow" would add; `preview` the diff an Edit or Write would make. */
   permission?: { state: PermissionState; reason: string; rules: string[]; preview: string | null };
@@ -189,6 +191,7 @@ export function buildTurns(events: RawEvent[]): Turn[] {
             diff: typeof event.diff === "string" ? event.diff : null,
             ...(app && { app }),
             ...(num(event.images) > 0 && { images: num(event.images) }),
+            ...(str(event.media) && { media: str(event.media) }),
           };
           const start = started.get(call.id);
           if (start !== undefined && event.time) call.seconds = (Date.parse(str(event.time)) - start) / 1000;

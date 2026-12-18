@@ -55,7 +55,7 @@ FILE_CHANGE_TOOLS = frozenset(
 SEARCH_TOOLS = frozenset({"Grep", "Outline", "References", "Imports", "Env"})
 # These show a file's content in another form, so a rule about reading it covers them too.
 VIEW_TOOLS = frozenset(
-    {"Video", "Logs", "Database", "Data", "ImageDiff", "History", "OpenAPI", "Chart"}
+    {"Video", "MakeVideo", "Logs", "Database", "Data", "ImageDiff", "History", "OpenAPI", "Chart"}
 )
 # The built-in tools' names, so a rule for a misspelled one is reported instead of never
 # matching. MCP tools are named mcp__<server>__<tool>. tests/test_policy.py checks that this
@@ -80,6 +80,7 @@ TOOL_NAMES = frozenset(
         "Data",
         "Chart",
         "GenerateImage",
+        "MakeVideo",
         "ImageDiff",
         "Archive",
         "Imports",

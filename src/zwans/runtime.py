@@ -84,6 +84,7 @@ from zwans.tools.image_search import ImageSearchTool
 from zwans.tools.imports import ImportsTool
 from zwans.tools.logs import LogsTool
 from zwans.tools.lsp import LspTool
+from zwans.tools.make_video import MakeVideoTool
 from zwans.tools.memory import MemoryTool, read_notes
 from zwans.tools.multi_edit import MultiEditTool
 from zwans.tools.notebook_edit import NotebookEditTool
@@ -373,6 +374,7 @@ def open_session(
             tools.append(LspTool(servers))
         if config.video and shutil.which("ffprobe") and shutil.which("ffmpeg"):
             tools.append(VideoTool())
+            tools.append(MakeVideoTool(config.home / "pictures"))
         tools += [NotebookEditTool(), LogsTool(), DatabaseTool(), DataTool(), ImageDiffTool()]
         tools += [ArchiveTool(), ImportsTool(), OpenAPITool(), CronTool(), CalendarTool()]
         tools += [HistoryTool(), BisectTool(), ProfileTool(), BenchmarkTool(), HttpTool()]

@@ -9,12 +9,13 @@ import {
   FileText,
   FileType,
   FileVideoCamera,
+  Download,
   ImageIcon,
   LoaderCircle,
   X,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { fetchImage } from "@/lib/api";
 import { describeAttachment, imageSource, type FileKind } from "@/lib/attachments";
 
@@ -107,12 +108,74 @@ function ServerImage({ path, alt, className }: { path: string; alt: string; clas
     );
   }
   if (!url) return <span className={`media-loading ${className ?? ""}`} aria-label={`Loading ${alt || "a picture"}`} />;
+  if (path.endsWith(".mp4")) {
+    return (
+      <span className="media-made">
+        <video className={className} src={url} aria-label={alt} controls loop muted playsInline autoPlay={!lessMotion()} />
+        <SaveLink url={url} name={path.split("/").at(-1) ?? "video.mp4"} />
+      </span>
+    );
+  }
+  return <Zoomable url={url} alt={alt} className={className} name={named(path, alt)} />;
+}
+
+function lessMotion(): boolean {
+  const { motion } = document.documentElement.dataset;
+  return motion === "reduced" || (motion !== "full" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+/** What a saved picture is called: its own name, when its address has one. */
+function named(path: string, alt: string): string {
+  const own = decodeURIComponent(path.split("/").at(-1) ?? "");
+  return /^[^?]+\.\w+$/.test(own) ? own : `${alt.replace(/[^\w.-]+/g, "-").slice(0, 60) || "picture"}`;
+}
+
+function SaveLink({ url, name }: { url: string; name: string }) {
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="media-link">
-      {/* An object URL of the server's bytes; next/image can't fetch it with the token. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className={className} src={url} alt={alt} />
+    <a className="media-save" href={url} download={name} title={`Save ${name}`} onClick={(e) => e.stopPropagation()}>
+      <Download size={13} aria-hidden="true" />
+      Save
     </a>
+  );
+}
+
+/** A picture that opens to the window's size when it's clicked. Not in a new tab: the desktop
+ * app has none, so there a link to the picture did nothing. */
+function Zoomable({ url, alt, className, name }: { url: string; alt: string; className?: string; name: string }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  return (
+    <>
+      <button className="media-link" onClick={() => dialog.current?.showModal()} aria-label={`${alt || "Picture"}: show it larger`}>
+        {/* An object URL of the server's bytes; next/image can't fetch it with the token. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img className={className} src={url} alt={alt} />
+      </button>
+      <dialog
+        ref={dialog}
+        className="media-zoom"
+        aria-label={alt || "Picture"}
+        onClick={() => dialog.current?.close()}
+        // Escape closes it, and mustn't also stop the turn.
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={url} alt={alt} />
+        <SaveLink url={url} name={name} />
+      </dialog>
+    </>
+  );
+}
+
+/** What a call made: a picture, a GIF or a video, from Zwans's pictures folder. It's kept, so
+ * it shows in a session opened again too. */
+export function ResultMedia({ name }: { name: string }) {
+  const session = useContext(MediaSessionContext);
+  if (!session) return null;
+  const alt = name.endsWith(".mp4") ? "The video it made" : "The picture it made";
+  return (
+    <div className="result-images">
+      <ServerImage path={`/api/media/${encodeURIComponent(name)}`} alt={alt} className="result-image" />
+    </div>
   );
 }
 
