@@ -353,6 +353,25 @@ def test_search_with_a_searxng_server_of_your_own(ctx: ToolContext) -> None:
     assert (WebSearchTool.problem(config, {}), tool.host({})) == (None, "localhost")
 
 
+def test_a_search_server_that_is_off_is_named_with_how_to_start_it(ctx: ToolContext) -> None:
+    def off(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("All connection attempts failed")
+
+    local = WebSearchConfig(provider="searxng", url="http://localhost:8888")
+    tool = WebSearchTool(local, {}, httpx.MockTransport(off))
+    with pytest.raises(ToolError) as failed:
+        asyncio.run(tool.run(WebSearchInput(query="x"), ctx))
+    said = str(failed.value)
+    assert "nothing is answering at http://localhost:8888" in said
+    assert "SearXNG" in said and "docker start searxng" in said
+
+    brave = WebSearchTool(
+        WebSearchConfig(provider="brave"), {"BRAVE_API_KEY": "k"}, httpx.MockTransport(off)
+    )
+    with pytest.raises(ToolError, match="Brave Search couldn't be reached"):
+        asyncio.run(brave.run(WebSearchInput(query="x"), ctx))
+
+
 def test_search_that_fails_or_finds_nothing(ctx: ToolContext) -> None:
     config = WebSearchConfig(provider="brave")
 

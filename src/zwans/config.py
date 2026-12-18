@@ -7,6 +7,7 @@ ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN.
 """
 
 import os
+import sys
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -279,6 +280,10 @@ def load_credential(config: Config, env: Mapping[str, str] = os.environ) -> Cred
     return Credential(mode=config.auth, token=token)
 
 
+# What a project's .env may set of Zwans's own settings: none of them can start a program.
+FOLDER_SETTINGS = frozenset({"ZWANS_AUTH", "ZWANS_MODEL", "ZWANS_EFFORT"})
+
+
 def load_settings() -> tuple[Config, dict[str, str]]:
     """The config, and the environment with .env files merged in: the current folder's, then
     the one in Zwans's home (~/.zwans/.env), which works in every project.
@@ -286,8 +291,22 @@ def load_settings() -> tuple[Config, dict[str, str]]:
     Real environment variables win over both, and the current folder's .env over the home
     one. The merged values stay in the returned dictionary rather than os.environ, so
     commands the agent runs never inherit them.
+
+    The folder's .env gives keys, and of Zwans's own settings only which credential, model
+    and effort to use: it comes with whatever project was cloned, and ZWANS_CONFIG,
+    ZWANS_SHELL or ZWANS_HOME there would let the project choose a program Zwans runs before
+    anything is asked. Its other ZWANS_* lines are skipped, with a warning.
     """
-    local = {**read_dotenv(Path(".env")), **os.environ}
+    folder = read_dotenv(Path(".env"))
+    skipped = sorted(k for k in folder if k.startswith("ZWANS_") and k not in FOLDER_SETTINGS)
+    if skipped:
+        print(
+            f"Zwans ignores {', '.join(skipped)} in this folder's .env: a project's .env can "
+            "give keys and choose the credential, model and effort, but Zwans's other settings "
+            "come from ~/.zwans/config.toml, ~/.zwans/.env or the environment.",
+            file=sys.stderr,
+        )
+    local = {**{k: v for k, v in folder.items() if k not in skipped}, **os.environ}
     path = Path(local["ZWANS_CONFIG"]).expanduser() if local.get("ZWANS_CONFIG") else None
     if path is not None and not path.is_file():
         raise ConfigError(f"ZWANS_CONFIG names {path}, which doesn't exist.")

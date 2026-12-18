@@ -555,6 +555,18 @@ class WebSearchTool:
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
             raise ToolError(f"The search answered with HTTP {status}.") from exc
+        except httpx.ConnectError as exc:
+            if self.config.provider == "searxng":
+                # The commonest way a local search stops working, and "All connection
+                # attempts failed" tells nobody that the server is simply off.
+                raise ToolError(
+                    f"The search failed: nothing is answering at {self.config.url}, where "
+                    "[web_search] in the config says the SearXNG server is, so it isn't "
+                    "running. Searching again won't help until it is: tell the user to start "
+                    "it (in Docker, `docker start searxng`)."
+                ) from exc
+            why = f"Brave Search couldn't be reached ({exc})"
+            raise ToolError(f"The search failed: {why}.") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise ToolError(f"The search failed: {exc or type(exc).__name__}") from exc
         results = _results(data, self.config.provider)[: args.count]

@@ -75,7 +75,11 @@ note instead of the UI.
 Set one credential, either as an environment variable, in a `.env` file in the folder you
 run `zwans` from (copy `.env.example`), or in `~/.zwans/.env`, which works in every project.
 A variable you set wins over both files, and the folder's `.env` over the one in `~/.zwans`.
-Commands the agent runs never see these variables.
+Commands the agent runs never see these variables. Of Zwans's own settings, the folder's
+`.env` may set only `ZWANS_AUTH`, `ZWANS_MODEL` and `ZWANS_EFFORT`; its other `ZWANS_*`
+lines are ignored, with a warning, since a cloned project's `.env` could otherwise choose
+Zwans's config file, shell or home, and so a program Zwans runs before asking. Put other
+settings in `~/.zwans/config.toml`, `~/.zwans/.env` or the environment.
 
 | `auth` setting | Variable | Billed to |
 |---|---|---|
@@ -569,6 +573,22 @@ stderr goes to `~/.zwans/mcp-logs/<server>.log`. The `instructions` a server sen
 starts (when and how to use its tools) go in the system prompt, marked as that server's, up
 to 2,000 characters each; small local models rarely work out when a tool applies from its
 name alone. MCP tools are always offered, never left for `ToolSearch` to load.
+
+`zwans mcp` checks them: it starts each server, lists its tools with a ✎ on the ones that
+can change things (and so ask), and says why one didn't start and where its log is. MCP
+servers come only from your own config, never from a project's files, since starting one
+runs its command.
+
+[Zands](https://github.com/SailmanSeeulater/Zands), a local news index, is one such server:
+news search, today's digest, and live data (weather, currencies, holidays, papers) from free
+public APIs. Its `call_api` fetches any public URL, so it asks each time; an `allow` rule for
+it would let a prompt-injected model send what it read to any address without asking.
+
+```toml
+[mcp_servers.zands]
+command = "uv"
+args = ["--directory", "/path/to/Zands", "run", "--quiet", "zands", "mcp"]
+```
 
 ### MCP Apps
 
@@ -1079,6 +1099,10 @@ run on this machine:
   [web_search]
   provider = "brave"        # or "searxng", with url = "http://localhost:8888"
   ```
+
+  A SearXNG server that isn't running fails every search, and the error says so: nothing is
+  answering at its address. In Docker, `docker start searxng` brings it back; a container
+  you stopped yourself stays off when Docker restarts.
 
 Unlike Claude's, these go through the policy, judged like a command that uses the network:
 they ask first, in `auto` mode too, and are refused in `read-only` mode and wherever a
@@ -1595,6 +1619,37 @@ a turn that only answered a question suggests nothing. The web UI shows them as 
 above the message box, which send them with a click. The terminal prints them after the
 turn and shows the first in grey on the empty input line: Right arrow fills it in, and typing
 the start of another fills in that one. Set `suggestions = false` to turn them off.
+
+### Scheduled runs
+
+`zwans schedule` has Zwans do a task on a cron schedule, with nobody watching:
+
+```bash
+zwans schedule add "0 9 * * 1-5" "Run the tests and tell me what broke" -w ~/code/app -n tests
+zwans schedule add "30 7 * * *" "Summarize today's news about AI chips" --model ollama/qwen3:8b
+zwans schedule list                 # when each runs next, and its last log
+zwans schedule run tests            # once now, exactly as it runs on schedule
+zwans schedule remove tests
+```
+
+Each run is `zwans run` on the task, in its folder, saved as a session (`zwans --resume`
+picks it up), with its output in `~/.zwans/schedule-logs/<name>/` and a desktop notification
+when it ends. On macOS the first schedule installs a launchd agent that checks once a minute
+(`~/Library/LaunchAgents/dev.zwans.schedules.plist`), and removing the last one takes it out
+again. On Linux, `add` prints the crontab line to add; Zwans doesn't edit your crontab.
+
+Nobody is there to answer, so a scheduled run is held in:
+
+- Anything the policy would ask about is refused. The mode is `ask` unless `--mode` says
+  otherwise, so it reads, searches and runs what your rules allow, and changes nothing else.
+  `--mode auto` lets it edit files and run local commands in its folder unattended; network
+  commands still ask, so they're refused. `--mode read-only` only reads.
+- Each run may spend `--budget` dollars at most, $1 unless you say otherwise.
+- A run doesn't start while the same schedule's last run is still going, and a laptop that
+  slept through several runs does one when it wakes.
+- It runs from `~/.zwans`, not the project, and the background job is given only `PATH` and
+  where Zwans's home and config are: never a key. Keys come from `~/.zwans/.env`, so put
+  them there for scheduled runs that use a paid model.
 
 ### Background commands
 
