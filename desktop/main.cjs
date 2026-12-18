@@ -2,7 +2,8 @@
 //
 // It runs the Zwans installed from this checkout, on a free port, from the checkout's folder
 // (so the server finds its .env and eval reports), and stops it on quit. Everything you see
-// is the web UI in web/out; the one native thing it adds is a folder picker (preload.cjs).
+// is the web UI in web/out; what it adds is in preload.cjs: a folder picker, and keeping the
+// window's buttons and the page's top strip in step when the page is zoomed.
 
 const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
@@ -23,6 +24,11 @@ const LOG_CHARS = 4_000; // of the server's output, kept to show if it fails
 const SHOWING_PX = 100; // how much of a restored window must be on a screen to grab it
 const SNAP_PX = 6; // how near a screen's side the pointer must be to snap the window there
 const SETTLE_MS = 250; // how long the window must stay still at a side before it snaps
+const BUTTONS_X = 22; // the window's buttons, from its left
+const BAR_PX = 60; // the strip they sit in, at the top of the web UI
+// How tall macOS draws them: 14px since macOS 26 (Darwin 25), 12 before.
+const BUTTON_PX = Number(os.release().split(".")[0]) >= 25 ? 14 : 12;
+const buttonsAt = (bar) => ({ x: BUTTONS_X, y: Math.round((bar - BUTTON_PX) / 2) });
 
 let window = null;
 let server = null;
@@ -298,7 +304,7 @@ function createWindow() {
     // behind the page (the web UI leaves room for the buttons when it sees the app).
     ...(mac && {
       titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 22, y: 24 },
+      trafficLightPosition: buttonsAt(BAR_PX),
       vibrancy: "under-window",
       visualEffectState: "followWindow",
       backgroundColor: "#00000000",
@@ -319,6 +325,13 @@ function createWindow() {
   });
   open();
 }
+
+// The strip gets taller on screen when the page is zoomed in; the buttons stay centred in it.
+ipcMain.on("bar-height", (event, height) => {
+  if (process.platform !== "darwin" || !window || event.sender !== window.webContents) return;
+  if (typeof height !== "number" || !(height >= BAR_PX && height <= 400)) return;
+  window.setWindowButtonPosition(buttonsAt(height));
+});
 
 ipcMain.handle("pick-folder", async (event) => {
   if (!origin || new URL(event.senderFrame.url).origin !== origin) return null;

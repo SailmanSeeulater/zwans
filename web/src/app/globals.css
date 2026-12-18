@@ -563,9 +563,13 @@ pre,
   --bar: 52px;
   --corner: 12px; /* where the sidebar's button starts, from the window's left */
 }
+/* The window's buttons keep their size and place on screen whatever the page's zoom, so what's
+   measured from them is divided by it: --zoom is set by lib/zoom.ts, where the 60 and 52 are
+   too. The strip is 60px on screen, with the buttons centred in it, until the page is zoomed
+   in so far that 52 of its own pixels are more; the app then moves its buttons down. */
 html[data-desktop] {
-  --bar: 60px; /* the window's buttons are 12px tall, 24px from the top: centred in 60 */
-  --corner: 88px; /* past the window's three buttons */
+  --bar: max(52px, calc(60px / var(--zoom, 1)));
+  --corner: calc(88px / var(--zoom, 1)); /* past the window's three buttons */
 }
 html,
 body {
@@ -592,7 +596,8 @@ body {
 }
 
 .sidebar {
-  flex: 0 0 236px;
+  /* Zoomed far out, wide enough for the window's buttons, its own, and the name. */
+  flex: 0 0 max(236px, calc(var(--corner) + 110px));
   box-sizing: border-box;
   min-width: 0; /* a long title is cut short; it doesn't widen the column */
   min-height: 0;
@@ -704,14 +709,14 @@ html[data-sidebar="hidden"] .window-strip {
   height: var(--bar);
   pointer-events: none;
 }
-@media (min-width: 861px) {
+@media (min-width: 720px) {
   html[data-sidebar="hidden"] .sidebar {
     display: none;
   }
 }
-/* A narrow window (half a laptop's screen): the page has it all and the sidebar is a drawer
-   over it. The same width is NARROW in lib/sidebar.ts. */
-@media (max-width: 860px) {
+/* A window too narrow for both (less than half a laptop's screen): the page has it all and
+   the sidebar is a drawer over it. The same width is NARROW in lib/sidebar.ts. */
+@media (max-width: 719px) {
   :root {
     --lead: calc(var(--corner) + 40px);
   }
@@ -1294,16 +1299,22 @@ html[data-desktop] .session-head a {
 }
 /* As the bar narrows it gives up what's shown elsewhere too: the mode is the composer's
    toggle, the folder is in the sidebar, and a session is forked from any of its turns. */
-@container head (max-width: 760px) {
+@container head (max-width: 900px) {
   .session-head .head-mode,
   .session-head .head-folder,
   .session-head .head-label {
     display: none;
   }
 }
-@container head (max-width: 460px) {
+/* Beside the sidebar in half a laptop's screen the bar is about 490px, where these two left
+   the title one letter. Sharing is in the command palette too. */
+@container head (max-width: 620px) {
   .session-head .head-fork,
-  .session-head .share-button,
+  .session-head .share-button {
+    display: none;
+  }
+}
+@container head (max-width: 460px) {
   .session-head .context-meter {
     display: none;
   }
@@ -1901,7 +1912,8 @@ button.media-link {
   color-scheme: normal;
   transition: height 160ms ease-out;
 }
-@media (max-width: 700px) {
+/* The page is this narrow in a small window, and beside the sidebar in a middling one. */
+@media (max-width: 700px), (min-width: 720px) and (max-width: 936px) {
   .app-view {
     margin-left: 0;
   }
@@ -3475,7 +3487,7 @@ td.wf-time {
     background: transparent;
   }
 }
-@media (max-width: 700px) {
+@media (max-width: 700px), (min-width: 720px) and (max-width: 936px) {
   .activity {
     display: none;
   }
@@ -4034,7 +4046,7 @@ td.wf-time {
 .settings-foot {
   margin: 26px 0 40px;
 }
-@media (max-width: 640px) {
+@media (max-width: 640px), (min-width: 720px) and (max-width: 876px) {
   .settings-row {
     flex-direction: column;
     align-items: stretch;
@@ -5165,7 +5177,7 @@ td.wf-time {
 .share-button[data-saved] {
   animation: mark-pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-@media (max-width: 640px) {
+@media (max-width: 640px), (min-width: 720px) and (max-width: 876px) {
   .trust-ask {
     flex-wrap: wrap;
   }
@@ -5366,7 +5378,7 @@ td.wf-time {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-@media (max-width: 560px) {
+@media (max-width: 560px), (min-width: 720px) and (max-width: 796px) {
   .mode-toggle button {
     padding: 4px 6px;
   }

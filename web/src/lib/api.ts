@@ -13,7 +13,7 @@ export const TOKEN_EVENT = "zwans:token";
 declare global {
   interface Window {
     /** Set only inside the desktop app (desktop/preload.cjs). */
-    zwansDesktop?: { pickFolder(): Promise<string | null> };
+    zwansDesktop?: { pickFolder(): Promise<string | null>; zoom?(): number; setBarHeight?(px: number): void };
   }
 }
 

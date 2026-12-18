@@ -1861,10 +1861,12 @@ zwans attach 20261102-2049                    # join one that's open in the brow
 The window is three columns that meet at a line, with nothing floating between them: the
 sidebar, the conversation with its header bar on top and the input box docked at the
 bottom, and the side pane. Only the sessions in the sidebar scroll; its top and its foot
-stay put. The button at the window's top left hides the sidebar, and so does ⌘B (Ctrl+B). In a
-narrow window, such as one tiled to half the screen, the sidebar and the side pane open over
-the page instead of beside it. In the desktop app the window's buttons sit in a strip at the
-top of the sidebar, which also drags the window.
+stay put. The button at the window's top left hides the sidebar, and so does ⌘B (Ctrl+B). A
+window tiled to half a laptop's screen (720px or more) still shows the sidebar beside the
+conversation; the side pane opens over the conversation there, and in a narrower window the
+sidebar opens over the page too. In the desktop app the window's buttons sit in a strip at the
+top of the sidebar, which also drags the window. They don't zoom with the page (⌘+ and ⌘−), so
+the room left for them follows the zoom, and they stay centred in the strip.
 
 The link carries a token after `#`, which the browser keeps; every API call and WebSocket
 needs it, and the server listens on 127.0.0.1 only. The server also leaves its address and

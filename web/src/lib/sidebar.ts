@@ -1,12 +1,14 @@
 /**
- * Whether the sidebar shows. In a wide window it sits beside the page, and hiding it is
- * remembered. In a narrow one, such as a window tiled to half the screen, it's a drawer over
- * the page: closed until asked for, and closed again once something in it is chosen.
+ * Whether the sidebar shows. It sits beside the page, and hiding it is remembered, in any
+ * window with room for both: one tiled to half a laptop's screen has it (half of 1440 is 720,
+ * which leaves the page 484px, about what the smallest window gives it). In a narrower window
+ * it's a drawer over the page: closed until asked for, and closed again once something in it
+ * is chosen.
  *
  * Both live on <html> as data attributes (data-sidebar="hidden", data-drawer="open"), which
  * the stylesheet reads: the first is there before anything paints, so nothing jumps.
  */
-export const NARROW = 860; // px; the stylesheet's drawer rules use the same width
+export const NARROW = 719; // px; the stylesheet's drawer rules use the same width
 const KEY = "zwans-sidebar";
 export const EVENT = "zwans:sidebar";
 

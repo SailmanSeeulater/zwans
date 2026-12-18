@@ -7,6 +7,7 @@ import { Sidebar, SidebarToggle } from "@/components/Sidebar";
 import { PREFS_SCRIPT } from "@/lib/prefs";
 import { SIDEBAR_SCRIPT } from "@/lib/sidebar";
 import { THEME_SCRIPT } from "@/lib/theme";
+import { ZOOM_SCRIPT } from "@/lib/zoom";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // The theme script sets data-theme before React hydrates.
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT + PREFS_SCRIPT + SIDEBAR_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT + PREFS_SCRIPT + SIDEBAR_SCRIPT + ZOOM_SCRIPT }} />
       </head>
       <body>
         <div className="wallpaper" aria-hidden="true" />
