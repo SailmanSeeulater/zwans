@@ -125,6 +125,8 @@ class DockerExecutor(LocalExecutor):
     container."""
 
     programs_on_host = False  # the image has its own, language servers among them
+    # Not sealed: its proxy lets package indexes and GitHub through, so what a command read
+    # could still be sent there.
 
     def at(self, root: Path) -> "LocalExecutor":
         raise ValueError(

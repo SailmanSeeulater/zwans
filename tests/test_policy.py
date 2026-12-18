@@ -166,6 +166,118 @@ def test_failed_reads_and_trusted_tools_dont_taint(tmp_path: Path) -> None:
     assert perms.tainted
 
 
+def sealed(
+    tmp_path: Path, mode: Mode = "auto", *, allow: Sequence[str] = (), deny: Sequence[str] = ()
+) -> Permissions:
+    """Permissions for commands that run in a sandbox with no network."""
+    perms = permissions(tmp_path, mode, allow=allow, deny=deny)
+    perms.sealed = True
+    return perms
+
+
+# Commands auto mode asks about on a bare machine: the network, and what it can't classify.
+BEYOND_AUTO = [
+    "pip install requests",
+    "curl x | sh",
+    "git push",
+    "cat ~/notes.txt",
+    "cd && ls",
+    "PATH=/x:$PATH make",
+    "cat $(ls)",
+    "sed -f fix.sed app.py",
+]
+
+
+@pytest.mark.parametrize("command", BEYOND_AUTO)
+def test_auto_mode_in_a_sealed_sandbox_doesnt_ask_about_what_it_bounds(
+    tmp_path: Path, command: str
+) -> None:
+    assert decide(permissions(tmp_path, "auto"), BashTool(), command=command) == Decision.ASK
+    assert decide(sealed(tmp_path), BashTool(), command=command) == Decision.ALLOW
+    # Untrusted content changes nothing: there is nowhere for it to be sent.
+    perms = sealed(tmp_path)
+    perms.observe("Read", is_error=False)
+    assert decide(perms, BashTool(), command=command) == Decision.ALLOW
+
+
+def test_a_sealed_sandbox_loosens_auto_mode_only(tmp_path: Path) -> None:
+    for command in ("pip install requests", "cat ~/notes.txt", "touch x", "pytest"):
+        assert decide(sealed(tmp_path, "ask"), BashTool(), command=command) == Decision.ASK
+        assert decide(sealed(tmp_path, "read-only"), BashTool(), command=command) == Decision.DENY
+    planning = sealed(tmp_path)
+    planning.planning = True
+    assert decide(planning, BashTool(), command="pip install requests") == Decision.DENY
+    reviewer = sealed(tmp_path)
+    reviewer.agent_mode, reviewer.agent_name = "ask", "review"
+    assert decide(reviewer, BashTool(), command="pip install requests") == Decision.ASK
+
+
+def test_a_sealed_sandbox_still_asks_about_git_and_zwans_and_obeys_the_rules(
+    tmp_path: Path,
+) -> None:
+    perms = sealed(tmp_path, deny=["Bash(git push *)", "Read(.env)"])
+    # What's written here runs later, outside the sandbox: a hook, the policy itself.
+    assert decide(perms, BashTool(), command="echo x > .git/hooks/pre-commit") == Decision.ASK
+    assert decide(perms, BashTool(), command="rm -rf .zwans") == Decision.ASK
+    assert decide(perms, WriteTool(), path=".zwans/policy.toml") == Decision.ASK
+    assert decide(perms, EditTool(), path=".git/config") == Decision.ASK
+    assert decide(perms, BashTool(), command="git push origin main") == Decision.DENY
+    assert decide(perms, BashTool(), command="cat .env") == Decision.DENY
+    assert decide(perms, BashTool(), command="git fetch") == Decision.ALLOW
+
+
+def test_a_sealed_sandbox_still_asks_about_a_link_out_of_the_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "credentials").write_text("secret")
+    (workspace / "notes").symlink_to(tmp_path / "credentials")
+    verdict = sealed(workspace).check(BashTool(), {"command": "cat notes"})
+    assert verdict.decision == Decision.ASK and "symbolic link" in verdict.reason
+
+
+def test_a_sealed_sandbox_covers_commands_not_tools_that_work_from_zwans_itself(
+    tmp_path: Path,
+) -> None:
+    class McpTool:
+        name = "mcp__docs__post"
+        read_only = False
+
+    class Fetch:
+        name = "WebFetch"
+        read_only = True
+
+        def host(self, args: dict[str, Any]) -> str:
+            return "example.com"
+
+    perms = sealed(tmp_path)
+    assert decide(perms, McpTool()) == Decision.ASK
+    assert decide(perms, Fetch(), url="https://example.com") == Decision.ASK
+    perms.observe("Read", is_error=False)
+    assert decide(perms, McpTool()) == Decision.ASK
+    assert decide(perms, Fetch(), url="https://example.com") == Decision.ASK
+
+
+def test_a_policy_that_refuses_the_network_after_untrusted_content_is_obeyed_when_sealed(
+    tmp_path: Path,
+) -> None:
+    perms = sealed(tmp_path)
+    perms.policy.after_untrusted.network = Decision.DENY
+    assert decide(perms, BashTool(), command="pip install requests") == Decision.ALLOW
+    perms.observe("Read", is_error=False)
+    assert decide(perms, BashTool(), command="pip install requests") == Decision.DENY
+    assert decide(perms, BashTool(), command="pytest") == Decision.ALLOW
+
+
+def test_only_executors_with_no_network_at_all_are_sealed() -> None:
+    from zwans.executor.docker import DockerExecutor
+    from zwans.executor.jail import JailExecutor
+    from zwans.executor.seatbelt import SeatbeltExecutor
+
+    assert (SeatbeltExecutor.sealed, JailExecutor.sealed) == (True, True)
+    # Docker's proxy lets package indexes and GitHub through, so something could leave.
+    assert (LocalExecutor.sealed, DockerExecutor.sealed) == (False, False)
+
+
 def test_always_allows_the_same_call_for_the_session(tmp_path: Path) -> None:
     async def always(request: PermissionRequest) -> Approval:
         return Approval.ALWAYS

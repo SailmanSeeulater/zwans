@@ -137,6 +137,14 @@ class Permissions:
     # looked up, and only their text is judged.
     root: Path | None = None
     tainted: bool = False  # untrusted content has been read in this session
+    # Commands run in a sandbox with no network that can write only inside the workspace and
+    # the temporary folders (the executor's `sealed`). What a command could reach is then
+    # bounded whatever it turns out to do, so auto mode doesn't ask about the ones it can't
+    # classify or that use the network: the first can do no more than the code auto mode
+    # already runs, and the second simply fail. Rules still apply, as do the questions about
+    # .git/ and .zwans/, whose contents run later, outside the sandbox. It covers commands
+    # only: a tool that works from Zwans's own process (WebFetch, an MCP server) isn't in it.
+    sealed: bool = False
     session_rules: list[Rule] = field(default_factory=list)  # added by "always"
     # Plan mode (planning.py): judged as read-only mode, and no allow rule widens it.
     planning: bool = False
@@ -338,7 +346,10 @@ class Permissions:
     def _after_untrusted(self, kind: Kind) -> Decision | None:
         """What the policy says about this kind of command once untrusted content is read."""
         if kind == Kind.NETWORK:
-            return self.policy.after_untrusted.network
+            after = self.policy.after_untrusted.network
+            # Asking guards against what was read being sent out, and nothing leaves a
+            # sealed sandbox. A policy that refuses outright is still obeyed.
+            return None if self.sealed and after == Decision.ASK else after
         if kind == Kind.WRITE:
             return self.policy.after_untrusted.write
         return None
@@ -405,7 +416,7 @@ class Permissions:
         reason = f"{shown} {what}"
         if self.mode == "read-only":
             return Verdict(Decision.DENY, f"{reason}, and {self._strict}")
-        if self.mode == "auto" and action.kind in (Kind.WRITE, Kind.EXECUTE):
+        if self.mode == "auto" and (self.sealed or action.kind in (Kind.WRITE, Kind.EXECUTE)):
             return Verdict(Decision.ALLOW)
         return Verdict(Decision.ASK, reason)
 

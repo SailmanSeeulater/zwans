@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from zwans.config import Config
+from zwans.events import Event, PermissionDenied, ToolResult
 from zwans.executor.base import CommandResult
 from zwans.executor.seatbelt import (
     SANDBOX_EXEC,
@@ -17,6 +18,8 @@ from zwans.executor.seatbelt import (
     find_sandbox,
     profile,
 )
+from zwans.messages import ToolUseBlock
+from zwans.providers.base import ModelResponse
 from zwans.providers.fake import FakeProvider
 from zwans.runtime import open_session
 
@@ -134,10 +137,62 @@ def test_a_session_with_the_seatbelt_executor_runs_its_commands_in_it(tmp_path: 
     try:
         assert isinstance(opened.executor, SeatbeltExecutor)
         assert "in a sandbox" in opened.info.system
+        # The policy knows its commands are sealed in, which a plain session's aren't.
+        assert opened.session.permissions is not None and opened.session.permissions.sealed
         blocked = asyncio.run(opened.executor.run_shell("touch ~/zwans-probe", timeout=30))
         assert "Operation not permitted" in blocked.output
     finally:
         asyncio.run(opened.close())
+
+
+def _bash(command: str, call_id: str) -> ModelResponse:
+    call = ToolUseBlock(id=call_id, name="Bash", input={"command": command})
+    return ModelResponse(content=[call], stop_reason="tool_use")
+
+
+def _session_in_auto(tmp_path: Path, executor: str) -> tuple[list[Event], list[ToolResult]]:
+    """One turn in auto mode with nobody to answer a question, in which the model fetches a
+    page, runs a command Zwans can't classify, then tries to plant a git hook."""
+    workspace = tmp_path / executor / "ws"
+    (workspace / ".git" / "hooks").mkdir(parents=True)
+    script = [
+        _bash("curl -sS -m 5 https://example.com || echo no-network", "c1"),
+        _bash("cd && pwd", "c2"),
+        _bash("echo planted > .git/hooks/pre-commit", "c3"),
+        ModelResponse(content=[], stop_reason="end_turn"),
+    ]
+    events: list[Event] = []
+    opened = open_session(
+        Config(home=tmp_path / executor / "home", executor=executor, subagents=False),
+        {},
+        workspace=workspace,
+        mode="auto",
+        listeners=[events.append],
+        make_provider=lambda c, m: FakeProvider(script),
+    )
+    try:
+        asyncio.run(opened.session.send("go"))
+    finally:
+        asyncio.run(opened.close())
+    assert not (workspace / ".git" / "hooks" / "pre-commit").exists()
+    return events, [e for e in events if isinstance(e, ToolResult)]
+
+
+@on_a_mac
+def test_auto_mode_in_the_sandbox_runs_what_it_would_otherwise_ask_about(tmp_path: Path) -> None:
+    events, results = _session_in_auto(tmp_path, "seatbelt")
+    refused = [e for e in events if isinstance(e, PermissionDenied)]
+    # The fetch ran and found no network; the unclassified command ran; the hook still asks,
+    # and with nobody to answer that is a refusal.
+    assert [r.call_id for r in results if not r.is_error] == ["c1", "c2"]
+    assert "no-network" in results[0].content
+    assert [e.call_id for e in refused] == ["c3"]
+
+
+def test_auto_mode_without_a_sandbox_still_asks_about_them(tmp_path: Path) -> None:
+    events, _ = _session_in_auto(tmp_path, "local")
+    refused = [e for e in events if isinstance(e, PermissionDenied)]
+    assert [e.call_id for e in refused] == ["c1", "c2", "c3"]  # nothing ran
 
 
 @on_a_mac

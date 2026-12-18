@@ -58,6 +58,8 @@ def find_jail() -> str:
 
 
 class JailExecutor(LocalExecutor):
+    sealed = True
+
     def at(self, root: Path) -> "LocalExecutor":
         raise ValueError(
             "Isolated subagents can't run here: the jail sees only the workspace folder."

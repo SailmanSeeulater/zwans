@@ -339,6 +339,7 @@ def open_session(
         relative=executor.relative,
         approver=approver,
         root=executor.root,
+        sealed=executor.sealed,
     )
     tools: list[Tool[Any]] = []
     changes: ShowChangesTool | None = None

@@ -32,7 +32,18 @@ The classifier reads the command line, not what programs do. These are deliberat
 
 - **Running code is one decision.** `python script.py`, `pytest` and `make` are "execute":
   the code can do anything, including network calls. In `ask` mode they ask; in `auto` mode
-  they run. That's why `auto` belongs with the Docker executor, where "anything" is bounded.
+  they run. That's why `auto` belongs with a sandbox, where "anything" is bounded.
+- **In a sandbox with no network, `auto` asks about almost nothing.** The jail and Seatbelt
+  let a command write only inside the workspace and the temporary folders and give it no
+  network, so `auto` there runs commands it can't classify and ones that use the network
+  without asking: the first can do no more than code it already runs, and the second fail.
+  This rests on every command going through the sandbox, which Bash and the tools that run
+  programs (RunTests, Diagnostics, Python and the like) do. It does not cover tools that
+  work from Zwans's own process, such as WebFetch, Http, the browser and MCP servers, which
+  ask as before, nor the Docker executor, whose proxy reaches package indexes and GitHub.
+  Under Seatbelt the rest of the disk is readable, so a sandboxed command can read files
+  outside the workspace, credential folders excepted, and what it prints goes to the model.
+  With a model you don't run yourself, that is your files going to its provider.
 - **Config files can make "read" commands run programs.** A crafted `.git/config` can make
   `git status` run a program (`core.fsmonitor`), and git is treated as read-only for
   `status`, `diff` and `log`. Edits to `.git/` always ask, but a repository that arrives

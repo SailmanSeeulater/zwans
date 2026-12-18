@@ -229,6 +229,7 @@ class TaskTool:
                 inside=executor.contains,
                 relative=executor.relative,
                 root=executor.root,
+                sealed=getattr(executor, "sealed", False),
             )
         return made, context, moved, permissions
 

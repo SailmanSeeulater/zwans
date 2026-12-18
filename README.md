@@ -398,6 +398,18 @@ refused call goes back to the model as an error that says why.
 | `read-only` | Reading, and commands that only read (`ls`, `git status`, `grep`) | Nothing: everything else is refused, including what an `ask` rule covers |
 | `ask` (default) | The same | File changes and every other command |
 | `auto` | Also edits, and commands that change files or run code (`pytest`, `make`, `git commit`) | Commands that use the network (`curl`, `pip install`, `git push`) or that Zwans can't classify |
+| `auto`, in the jail or Seatbelt | Every command, whatever it does | Only what a rule or a link out of the workspace asks about, and changes to `.git/` and `.zwans/` |
+
+The last row is what a sandbox with no network buys. A command there can write only inside
+the workspace and the temporary folders and can reach nothing, so a command Zwans can't
+classify can do no more than the code `auto` already runs, and one that uses the network
+just fails. Asking about either would protect nothing. It still asks before a command
+changes `.git/` or `.zwans/`, since a hook or a policy written there runs later, outside the
+sandbox, and your deny and ask rules apply as before. It covers commands only: `WebFetch`,
+`Http`, the browser and MCP tools work from Zwans's own process, not the sandbox, so they
+ask as they always do. The Docker executor isn't included, because its proxy lets package
+indexes and GitHub through and something read could be sent there. In `ask` mode nothing
+changes.
 
 The question shows what the call would do: an Edit's change as a diff of the file, a Write's
 diff with a line saying whether it makes a new file or replaces one (and how many lines it
@@ -510,6 +522,8 @@ docker build -t zwans-proxy:0.1 sandbox-image/proxy
 
 `auto` mode lets code run without asking, and running code can do anything you can, so use
 `auto` together with a sandbox: the Docker executor, the jail on Linux, or Seatbelt on a Mac.
+In the jail and Seatbelt, which have no network, `auto` also stops asking about commands it
+can't classify or that use the network (see "Permissions").
 
 ### The jail (Linux)
 
@@ -534,7 +548,8 @@ command, and anything it starts:
 
 It is narrower than the jail, which shows a command nothing but the workspace and system
 folders: here the rest of the disk stays readable, because macOS programs read from all
-over it. Tests that open a network port fail in it, as they do in the jail. In a git
+over it. So in `auto` mode a command may read a file outside the workspace without a
+question, the credential folders excepted; a `Read` deny rule for a path still refuses it. Tests that open a network port fail in it, as they do in the jail. In a git
 worktree, `git commit` fails too, because a worktree keeps its git data in the main
 checkout, outside the workspace. Apple marks the `sandbox-exec` command as deprecated but
 still ships it; if a macOS release removes it, Zwans says so when a session starts.

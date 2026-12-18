@@ -34,6 +34,11 @@ class LocalExecutor:
     # Whether the programs its commands run are the ones on this machine's PATH, so a
     # language server can be looked for here. Not so in a container, which has its own.
     programs_on_host = True
+    # Whether a command it runs has no network at all and can write only inside the workspace
+    # and the temporary folders, so the policy needn't ask about what such a command might
+    # reach (policy/engine.py). Every command goes through `_spawn`, which is what makes it
+    # true; an executor that lets any network through, however narrow, leaves it False.
+    sealed = False
 
     def __init__(
         self,

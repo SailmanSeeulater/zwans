@@ -74,6 +74,8 @@ def find_sandbox() -> str:
 
 
 class SeatbeltExecutor(LocalExecutor):
+    sealed = True
+
     def __init__(
         self,
         root: Path,
