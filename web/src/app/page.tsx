@@ -4,7 +4,6 @@ import { ArrowUp, ChevronUp, Cpu, Folder, FolderOpen, MessageCircle, Play, Plus,
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Reveal } from "@/components/Fold";
 import { ModelMenu } from "@/components/ModelPicker";
 import { Ticks } from "@/components/Ticks";
 import { TokenMissing, useApi, useHasToken } from "@/components/useApi";
@@ -34,8 +33,8 @@ type Tray = "folder" | "model" | "key" | null;
 
 /** Start a task, a chat or the demo. It's draft 08 ("Docked") of docs/design/landing: the page
  * is an empty session. The box sits at the foot, where it stays once the session starts, the
- * folder and the model are two chips above it whose trays open upward, and the middle holds
- * a few ways to begin. */
+ * folder and the model are two chips above it whose trays slide up over the page, and the
+ * middle holds a few ways to begin. */
 export default function HomePage() {
   const hasToken = useHasToken();
   const router = useRouter();
@@ -61,6 +60,9 @@ export default function HomePage() {
     // Only the desktop app can open a folder dialog, and only the browser can tell.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setCanPick(Boolean(window.zwansDesktop));
+    // The box is what the page is for. The autofocus attribute alone is skipped when the
+    // page arrives while its window isn't the one in front.
+    if (document.activeElement === document.body) box.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -77,8 +79,16 @@ export default function HomePage() {
       setTray(null);
       box.current?.focus();
     };
+    // A tray lies over the page, so a press anywhere off the dock puts it away.
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest(".home-dock")) setTray(null);
+    };
     document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("pointerdown", outside);
+    };
   }, [tray]);
 
   // A failed attempt from the latest run that had one: a real transcript to read.
@@ -246,57 +256,62 @@ export default function HomePage() {
 
       <form className="composer glass home-dock" onSubmit={start}>
         {problem && <div className="notice notice-bad">{problem}</div>}
+        {/* The trays open over the page from here, so nothing below or above them moves. */}
+        <div className="dock-anchor">
         {demo?.credential_problem && (
-          <Reveal id="dock-key" open={tray === "key"}>
-            <p className="dock-tray dock-help">
-              <Ticks text={demo.credential_problem} /> Then restart <code>zwans serve</code>. A local model and the demo need no key.
-            </p>
-          </Reveal>
+          <div id="dock-key" className="dock-tray dock-help" data-open={tray === "key" || undefined} inert={tray !== "key"}>
+            <Ticks text={demo.credential_problem} /> Then restart <code>zwans serve</code>. A local model and the demo need no key.
+          </div>
         )}
-        <Reveal id="dock-folder" open={tray === "folder" && !chat}>
-          <div className="dock-tray" role="radiogroup" aria-label="Folder to work in">
-            {folder && !listed && !typed && folderRow(folder, "The folder you chose", "")}
-            {folders.map((f) => folderRow(f.path, f.title, dayLabel(f.when)))}
-            {typed ? (
-              <label className="dock-pick dock-typed">
-                <span className="dock-dot" data-on={(Boolean(folder) && !listed) || undefined} aria-hidden="true" />
-                <input
-                  className="mono"
-                  placeholder="/path/to/project"
-                  aria-label="Folder to work in"
-                  autoFocus={typing}
-                  value={listed ? "" : (workspace ?? "")}
-                  onChange={(e) => setWorkspace(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    e.preventDefault(); // Return takes the path; it doesn't start the session
-                    shut();
-                  }}
-                />
-              </label>
-            ) : (
-              <button type="button" className="dock-pick dock-other" onClick={() => void anotherFolder()}>
-                <Plus size={14} aria-hidden="true" />
-                <span>{canPick ? "Choose a folder…" : "Another folder"}</span>
-              </button>
-            )}
-          </div>
-        </Reveal>
-        <Reveal id="dock-model" open={tray === "model"}>
-          <div className="dock-tray dock-models">
-            {tray === "model" && (
-              <ModelMenu
-                model={model}
-                onChoose={(name) => {
-                  setPicked(name);
-                  savePrefs({ newModel: name === demo?.model ? "" : name });
+        <div
+          id="dock-folder"
+          className="dock-tray"
+          role="radiogroup"
+          aria-label="Folder to work in"
+          data-open={(tray === "folder" && !chat) || undefined}
+          inert={tray !== "folder" || chat}
+        >
+          {folder && !listed && !typed && folderRow(folder, "The folder you chose", "")}
+          {folders.map((f) => folderRow(f.path, f.title, dayLabel(f.when)))}
+          {typed ? (
+            <label className="dock-pick dock-typed">
+              <span className="dock-dot" data-on={(Boolean(folder) && !listed) || undefined} aria-hidden="true" />
+              <input
+                className="mono"
+                placeholder="/path/to/project"
+                aria-label="Folder to work in"
+                autoFocus={typing}
+                value={listed ? "" : (workspace ?? "")}
+                onChange={(e) => setWorkspace(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault(); // Return takes the path; it doesn't start the session
+                  shut();
                 }}
-                onError={setProblem}
-                onDone={shut}
               />
-            )}
-          </div>
-        </Reveal>
+            </label>
+          ) : (
+            <button type="button" className="dock-pick dock-other" onClick={() => void anotherFolder()}>
+              <Plus size={14} aria-hidden="true" />
+              <span>{canPick ? "Choose a folder…" : "Another folder"}</span>
+            </button>
+          )}
+        </div>
+        {/* Always there, so its list is ready before the tray opens and nothing jumps. */}
+        <div id="dock-model" className="dock-tray dock-models" data-open={tray === "model" || undefined} inert={tray !== "model"}>
+          <ModelMenu
+            model={model}
+            open={tray === "model"}
+            onChoose={(name) => {
+              setPicked(name);
+              savePrefs({ newModel: name === demo?.model ? "" : name });
+            }}
+            onError={setProblem}
+            onDone={shut}
+          />
+        </div>
+
+        </div>
 
         <div className="dock-chips">
           {!chat && (

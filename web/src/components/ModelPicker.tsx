@@ -66,18 +66,27 @@ export function ModelPicker({ model, disabled = false, onChoose, onError }: Prop
 interface MenuProps extends Omit<Props, "disabled"> {
   /** After a model was picked, or the current one picked again. */
   onDone: () => void;
+  /** Whether it's showing. Something that keeps it mounted while hidden passes this, so the
+   * list is asked for ahead of time, and again each time it's shown. */
+  open?: boolean;
 }
 
 /** The models to pick from: Claude, the models on local servers, or any provider's model
  * typed as provider/model. A local model carries what it is (coder, vision, thinking…) and,
  * when it wouldn't run well on this machine, says so. The session's menu shows it, and the
  * home screen opens it in place. */
-export function ModelMenu({ model, onChoose, onError, onDone }: MenuProps) {
+export function ModelMenu({ model, onChoose, onError, onDone, open = true }: MenuProps) {
   const [found, setFound] = useState<ModelList | null>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
+  const asked = useRef(false);
+  const field = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    if (open) field.current?.focus({ preventScroll: true });
+    // Once ahead of time, then whenever it's shown: what was listed before stays up meanwhile.
+    if (!open && asked.current) return;
+    asked.current = true;
     let current = true;
     api<ModelList>("/api/models")
       .then((list) => current && setFound(list))
@@ -85,7 +94,7 @@ export function ModelMenu({ model, onChoose, onError, onDone }: MenuProps) {
     return () => {
       current = false;
     };
-  }, [onError]);
+  }, [onError, open]);
 
   const choose = async (name: string) => {
     if (!name.trim() || name === model) return onDone();
@@ -149,8 +158,8 @@ export function ModelMenu({ model, onChoose, onError, onDone }: MenuProps) {
     <>
       {/* Not a form of its own: on the home screen it sits inside one. */}
       <input
+        ref={field}
         className="input mono"
-        autoFocus
         placeholder="provider/model, as ollama/qwen3:8b"
         aria-label="Model name"
         value={typed}
