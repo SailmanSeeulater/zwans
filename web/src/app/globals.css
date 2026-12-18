@@ -2939,8 +2939,277 @@ td.wf-time {
 
 /* -- home */
 
-.home {
-  padding-top: max(40px, 8vh);
+/* -- home: the box to type in, the folders you work in, and a foot of one-line folds.
+   Draft 07 ("Resume") of docs/design/landing. Nothing here is a card: the box is the one
+   thing with an edge, and the rest is lines that open where they are. */
+.page.home,
+html[data-desktop] .page.home {
+  padding-top: max(40px, 10vh);
+}
+.start {
+  width: min(600px, 100%);
+  margin: 0 auto;
+}
+.start-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--code);
+  transition: border-color 0.15s;
+}
+.start-box:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--edge));
+}
+.start-task {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  outline: none;
+  resize: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+  field-sizing: content; /* it grows with what's typed */
+}
+.start-task::placeholder {
+  color: var(--ink-2);
+}
+.start-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+.start-send:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.start-send:active:not(:disabled) {
+  transform: scale(0.95);
+}
+.start-send:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.start .notice {
+  margin-top: 10px;
+}
+.start-head {
+  margin: 26px 4px 4px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+/* A folder: whether it's the one picked, its path, the latest session there, and when. */
+.start-pick {
+  display: grid;
+  grid-template-columns: 14px fit-content(60%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.start-pick:hover,
+.start-typed:focus-within {
+  background: var(--code);
+}
+.start-dot {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-2);
+  transition: border-width 0.12s;
+}
+[aria-checked="true"] > .start-dot,
+.start-dot[data-on] {
+  border: 4.5px solid var(--accent);
+}
+.start-path,
+.start-last,
+.start-when {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A path too long for its share loses its start, not the folder's own name at its end. */
+.start-path {
+  direction: rtl;
+  text-align: left;
+}
+.start-last,
+.start-when {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.start-other {
+  color: var(--ink-2);
+}
+.start-other:hover {
+  color: var(--ink);
+}
+.start-other > span,
+.start-typed > input {
+  grid-column: 2 / -1;
+}
+.start-typed {
+  cursor: text;
+}
+.start-typed > input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--ink);
+}
+.start-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+}
+/* The model's menu keeps its own button; here it reads as one more line of the foot. */
+.start-foot .model-button {
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.start-foot .model-button:hover,
+.start-foot .model-button[aria-expanded="true"] {
+  color: var(--ink);
+}
+.start-opts {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+}
+.start-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.start-opt:hover:not(:disabled) {
+  background: var(--code);
+}
+.start-opt:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.start-opt > svg:first-child {
+  flex: none;
+  color: var(--ink-2);
+}
+.start-opt > span:not(.start-hint) {
+  white-space: nowrap;
+}
+.start-hint {
+  margin-left: auto;
+  min-width: 0;
+  flex-shrink: 60; /* the hint gives way before the name does */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12.5px;
+}
+.start-tick {
+  flex: none;
+  color: var(--accent);
+  visibility: hidden;
+}
+[aria-checked="true"] > .start-tick {
+  visibility: visible;
+}
+.start-help {
+  max-width: 62ch;
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--ink-2);
+}
+
+/* A line that opens what it's about, in place (components/Fold.tsx). */
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.fold:hover,
+.fold[aria-expanded="true"] {
+  color: var(--ink);
+}
+.fold-warn,
+.fold-warn:hover,
+.fold-warn[aria-expanded="true"] {
+  color: var(--warn);
+}
+.fold-chev {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.fold[aria-expanded="true"] > .fold-chev {
+  transform: rotate(180deg);
+}
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reveal[data-open] {
+  grid-template-rows: 1fr;
+}
+.reveal > .reveal-in {
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition: visibility 0s 0.22s;
+}
+.reveal[data-open] > .reveal-in {
+  visibility: visible;
+  transition: none;
 }
 .home-start {
   position: relative;
@@ -2984,18 +3253,6 @@ td.wf-time {
   color: var(--ink);
   outline: none;
 }
-.home-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 10px;
-  margin-top: 10px;
-}
-@media (max-width: 900px) {
-  .home-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.demo-option,
 .folder-row {
   display: flex;
   align-items: center;
@@ -3016,17 +3273,8 @@ td.wf-time {
     border-color 0.15s ease,
     transform 0.15s ease;
 }
-.demo-option:hover,
 .folder-row:hover {
   border-color: var(--accent);
-}
-.demo-option:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.demo-title {
-  display: block;
-  font-weight: 600;
 }
 .folder-row {
   justify-content: space-between;

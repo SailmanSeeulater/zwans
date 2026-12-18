@@ -1,12 +1,11 @@
 "use client";
 
-import { FolderOpen, MessageCircle, Play, ScrollText } from "lucide-react";
+import { ArrowUp, Check, FolderOpen, MessageCircle, Play, Plus, ScrollText, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { Fold, Reveal } from "@/components/Fold";
 import { ModelPicker } from "@/components/ModelPicker";
-import { savePrefs } from "@/lib/prefs";
-import { usePrefs } from "@/lib/usePrefs";
 import { Ticks } from "@/components/Ticks";
 import { TokenMissing, useApi, useHasToken } from "@/components/useApi";
 import {
@@ -19,42 +18,44 @@ import {
   type SessionList,
   type SessionStatus,
 } from "@/lib/api";
-import { useIsMac } from "@/lib/platform";
+import { dayLabel, leaf, recentFolders, tilde, type RecentFolder } from "@/lib/home";
+import { savePrefs } from "@/lib/prefs";
+import { usePrefs } from "@/lib/usePrefs";
 
 const MODES: { id: Mode; label: string; about: string }[] = [
   { id: "read-only", label: "Read-only", about: "Reads and searches; changes nothing" },
   { id: "ask", label: "Ask", about: "Asks before each edit or command" },
   { id: "auto", label: "Auto", about: "Edits and local commands run without asking" },
 ];
+const CHAT_ABOUT = "A chat has no folder, and no file or command tools: only a conversation.";
+const SHOWN = 3; // folders listed before "more"
 
-type Kind = "folder" | "chat";
+/** What opens under the foot's line, one at a time. */
+type Open = "mode" | "demo" | "key" | null;
 
-const KINDS = [
-  { id: "folder", label: "Work in a folder", icon: FolderOpen, about: "Zwans reads and changes a project with its tools" },
-  { id: "chat", label: "Just chat", icon: MessageCircle, about: "No folder, and no file or command tools: only a conversation" },
-] as const satisfies readonly { id: Kind; label: string; icon: typeof FolderOpen; about: string }[];
-
-/** Draft 19: start a task or a chat, or watch the demo with no key at all. */
+/** Start a task, a chat or the demo. It's draft 07 ("Resume") of docs/design/landing: the box
+ * to type in, the folders you work in with the latest picked, and everything else as one
+ * line that opens where it is. */
 export default function HomePage() {
   const hasToken = useHasToken();
-  const mac = useIsMac();
   const router = useRouter();
   const { data: sessions } = useApi<SessionList>(hasToken ? "/api/sessions" : null);
   const { data: demo } = useApi<DemoInfo>(hasToken ? "/api/demo" : null);
   const { data: runs } = useApi<RunListing[]>(hasToken ? "/api/evals" : null);
   const [task, setTask] = useState("");
-  const [workspace, setWorkspace] = useState("");
+  const [workspace, setWorkspace] = useState<string | null>(null); // null: the latest folder
+  const [typing, setTyping] = useState(false); // a path typed by hand
+  const [chat, setChat] = useState(false);
+  const [open, setOpen] = useState<Open>(null);
+  const [rest, setRest] = useState(false); // the folders after the first few
   const prefs = usePrefs();
   const [chosenMode, setMode] = useState<Mode | null>(null);
   const mode: Mode = chosenMode ?? prefs.newMode;
   const [busy, setBusy] = useState<"start" | "demo" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [canPick, setCanPick] = useState(false);
-  const [kind, setKind] = useState<Kind>("folder");
   const [picked, setPicked] = useState<string | null>(null); // a model other than the config's
   const model = picked ?? (prefs.newModel || demo?.model) ?? "";
-  const chat = kind === "chat";
-  const ready = chat || Boolean(workspace.trim());
 
   useEffect(() => {
     // Only the desktop app can open a folder dialog, and only the browser can tell.
@@ -67,26 +68,26 @@ export default function HomePage() {
   const { data: failedReport } = useApi<Report>(failedRun ? `/api/evals/${encodeURIComponent(failedRun.name)}` : null);
   const failed = failedReport?.attempts.find((a) => a.status === "failed" && a.transcript);
 
-  const folders = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const s of sessions?.saved ?? []) {
-      if (s.chat || s.workspace.includes("zwans-demo-") || seen.has(s.workspace)) continue;
-      seen.set(s.workspace, s.updated_at);
-    }
-    return [...seen].slice(0, 5);
-  }, [sessions]);
+  const folders = useMemo(() => recentFolders(sessions?.saved), [sessions]);
+  const folder = (workspace ?? folders[0]?.path ?? "").trim();
+  const listed = folders.some((f) => f.path === folder);
+  const ready = chat || Boolean(folder);
+  // With nothing to list and no dialog to open, the place to type a path is already there.
+  const typed = typing || (sessions !== undefined && folders.length === 0 && !canPick);
+  const more = Math.max(0, folders.length - SHOWN);
 
   const go = (id: string) => router.push(`/session/?id=${encodeURIComponent(id)}`);
 
-  const start = async (event: React.FormEvent) => {
+  const start = async (event: React.SyntheticEvent) => {
     event.preventDefault();
+    if (!ready || busy !== null) return;
     setBusy("start");
     setProblem(null);
     try {
       const status = await api<SessionStatus>("/api/sessions", {
         method: "POST",
         // Without a pick, the server uses the config's model, as it always has.
-        body: JSON.stringify({ ...(chat ? { chat: true } : { workspace, mode }), ...(picked ? { model: picked } : {}) }),
+        body: JSON.stringify({ ...(chat ? { chat: true } : { workspace: folder, mode }), ...(picked ? { model: picked } : {}) }),
       });
       if (task.trim()) rememberFirstPrompt(status.id, task.trim());
       go(status.id);
@@ -112,6 +113,15 @@ export default function HomePage() {
     }
   };
 
+  const anotherFolder = async () => {
+    if (!canPick) {
+      setWorkspace("");
+      return setTyping(true);
+    }
+    const chosen = await window.zwansDesktop?.pickFolder();
+    if (chosen) setWorkspace(chosen);
+  };
+
   if (hasToken === false) {
     return (
       <main className="page">
@@ -121,85 +131,111 @@ export default function HomePage() {
     );
   }
 
+  const row = (f: RecentFolder) => (
+    <button
+      key={f.path}
+      type="button"
+      role="radio"
+      aria-checked={folder === f.path}
+      className="start-pick"
+      title={f.path}
+      onClick={() => {
+        setWorkspace(f.path);
+        setTyping(false);
+      }}
+    >
+      <span className="start-dot" aria-hidden="true" />
+      <span className="start-path mono">
+        <bdi>{tilde(f.path)}</bdi>
+      </span>
+      <span className="start-last">{f.title}</span>
+      <span className="start-when">{dayLabel(f.when)}</span>
+    </button>
+  );
+  const toggle = (what: Exclude<Open, null>) => setOpen(open === what ? null : what);
+
   return (
     <main className="page home">
-      {demo?.credential_problem && (
-        <div className="callout callout-warn">
-          <div className="callout-title">Zwans can&apos;t reach a model yet</div>
-          <Ticks text={demo.credential_problem} /> Then restart <code>zwans serve</code>. The demo below needs no key.
+      <form className="start" onSubmit={start}>
+        <h1 className="sr-only">{chat ? "What do you want to ask?" : "What should Zwans work on?"}</h1>
+        <div className="start-box">
+          <textarea
+            className="start-task"
+            rows={1}
+            autoFocus
+            placeholder={chat ? "Ask anything" : folder ? `New task in ${leaf(folder)}` : "Pick a folder, then describe the task"}
+            aria-label={chat ? "Message" : "Task"}
+            value={task}
+            onChange={(e) => setTask(e.target.value)}
+            onKeyDown={(e) => {
+              // Return starts, as it sends in a session; Shift+Return adds a line.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) void start(e);
+            }}
+          />
+          <button
+            className="start-send"
+            disabled={busy !== null || !ready}
+            aria-label={busy === "start" ? "Starting" : chat ? "Start chat" : "Start"}
+            title={ready ? "Start (Return)" : "Pick a folder to work in first"}
+          >
+            <ArrowUp size={16} strokeWidth={2.4} aria-hidden="true" />
+          </button>
         </div>
-      )}
+        {problem && <div className="notice notice-bad">{problem}</div>}
 
-      <form className="panel glass home-start" onSubmit={start}>
-        <div className="segmented" role="radiogroup" aria-label="What to start" style={{ alignSelf: "flex-start" }}>
-          {KINDS.map((k) => (
-            <button key={k.id} type="button" role="radio" aria-checked={kind === k.id} title={k.about} onClick={() => setKind(k.id)}>
-              <k.icon size={14} aria-hidden="true" />
-              {k.label}
-            </button>
-          ))}
-        </div>
-        <h1>{chat ? "What do you want to ask?" : "What should Zwans work on?"}</h1>
-        <textarea
-          className="textarea home-task"
-          placeholder={
-            chat
-              ? "Ask anything. A chat has no project, so Zwans can't read your files or run commands in it."
-              : "Describe the task. Zwans reads the code, makes the change, and runs the checks."
-          }
-          aria-label={chat ? "Message" : "Task"}
-          value={task}
-          rows={3}
-          onChange={(e) => setTask(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) void start(e);
-          }}
-        />
-        <div className="row">
-          {chat ? (
-            <span style={{ flex: 1 }} />
-          ) : (
-            <>
-              <div className="folder-field">
-                <FolderOpen size={15} aria-hidden="true" />
-                <input
-                  className="mono"
-                  placeholder="/path/to/project"
-                  aria-label="Folder to work in"
-                  value={workspace}
-                  onChange={(e) => setWorkspace(e.target.value)}
-                  list="recent-folders"
-                  required
-                />
-                {canPick && (
-                  <button
-                    type="button"
-                    className="button button-quiet"
-                    onClick={async () => {
-                      const folder = await window.zwansDesktop?.pickFolder();
-                      if (folder) setWorkspace(folder);
-                    }}
-                  >
-                    Choose…
-                  </button>
-                )}
-              </div>
-              <div className="segmented" role="radiogroup" aria-label="Permission mode">
-                {MODES.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === m.id}
-                    aria-current={mode === m.id ? "page" : undefined}
-                    title={m.about}
-                    onClick={() => setMode(m.id)}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </>
+        {chat ? (
+          <p className="start-head">{CHAT_ABOUT}</p>
+        ) : (
+          <>
+            <p className="start-head" id="start-in">
+              Start in
+            </p>
+            <div role="radiogroup" aria-labelledby="start-in">
+              {folder && !listed && !typed && (
+                <button type="button" role="radio" aria-checked="true" className="start-pick" title={folder}>
+                  <span className="start-dot" aria-hidden="true" />
+                  <span className="start-path mono">
+                    <bdi>{tilde(folder)}</bdi>
+                  </span>
+                  <span className="start-last">The folder you chose</span>
+                </button>
+              )}
+              {folders.slice(0, SHOWN).map(row)}
+              <Reveal id="start-rest" open={rest}>
+                {folders.slice(SHOWN).map(row)}
+              </Reveal>
+              {typed ? (
+                <label className="start-pick start-typed">
+                  <span className="start-dot" data-on={(Boolean(folder) && !listed) || undefined} aria-hidden="true" />
+                  <input
+                    className="mono"
+                    placeholder="/path/to/project"
+                    aria-label="Folder to work in"
+                    autoFocus={typing}
+                    value={listed ? "" : (workspace ?? "")}
+                    onChange={(e) => setWorkspace(e.target.value)}
+                  />
+                </label>
+              ) : (
+                <button type="button" className="start-pick start-other" onClick={() => void anotherFolder()}>
+                  <Plus size={14} aria-hidden="true" />
+                  <span>{canPick ? "Choose a folder…" : "Another folder"}</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        <div className="start-foot">
+          {!chat && more > 0 && (
+            <Fold open={rest} onToggle={() => setRest(!rest)} controls="start-rest">
+              {rest ? "Fewer" : `${more} more`}
+            </Fold>
+          )}
+          {!chat && (
+            <Fold open={open === "mode"} onToggle={() => toggle("mode")} controls="start-mode">
+              {MODES.find((m) => m.id === mode)?.label}
+            </Fold>
           )}
           {model && (
             <ModelPicker
@@ -211,68 +247,79 @@ export default function HomePage() {
               onError={setProblem}
             />
           )}
+          <Fold open={open === "demo"} onToggle={() => toggle("demo")} controls="start-demo">
+            Demo
+          </Fold>
           <button
-            className="button button-primary"
-            disabled={busy !== null || !ready}
-            title={ready ? undefined : "Give it a folder to work in first"}
+            type="button"
+            className="fold"
+            title={chat ? "Zwans reads and changes a project with its tools" : CHAT_ABOUT}
+            onClick={() => {
+              setChat(!chat);
+              if (open === "mode") setOpen(null);
+            }}
           >
-            {busy === "start" ? "Starting…" : chat ? "Start chat" : "Start"}
+            {chat ? <FolderOpen size={13} aria-hidden="true" /> : <MessageCircle size={13} aria-hidden="true" />}
+            {chat ? "Work in a folder" : "Just chat"}
           </button>
+          {demo?.credential_problem && (
+            <Fold open={open === "key"} onToggle={() => toggle("key")} controls="start-key" className="fold-warn">
+              <TriangleAlert size={13} aria-hidden="true" />
+              Can&apos;t reach a model
+            </Fold>
+          )}
         </div>
-        <p className="muted small">
-          {chat ? KINDS[1].about : MODES.find((m) => m.id === mode)?.about}. {mac ? "⌘↵" : "Ctrl+Enter"} starts.
-        </p>
-        <datalist id="recent-folders">
-          {folders.map(([path]) => (
-            <option key={path} value={path} />
-          ))}
-        </datalist>
-      </form>
-      {problem && <div className="notice notice-bad">{problem}</div>}
 
-      <div className="home-grid">
-        <section className="panel glass">
-          <h2 style={{ marginTop: 0 }}>Demo, no key needed</h2>
-          <p className="muted">
-            A scripted model drives the real harness: the tools run in a copy of a small project, you approve the edits,
-            and the under-the-hood panel fills in as it goes. It compacts on the second task so you can see one.
-          </p>
-          <button className="demo-option" onClick={() => void startDemo()} disabled={busy !== null}>
-            <Play size={16} aria-hidden="true" />
-            <span style={{ flex: 1 }}>
-              <span className="demo-title">{busy === "demo" ? "Starting…" : "Fix a failing test"}</span>
-              <span className="muted small">{demo?.prompts[0] ?? "calc: one test fails on purpose"}</span>
-            </span>
-            <span className="pill pill-quiet">scripted model</span>
-          </button>
-          {failed && failedRun && (
-            <Link
-              className="demo-option"
-              href={`/evals/transcript/?run=${encodeURIComponent(failedRun.name)}&file=${encodeURIComponent(failed.transcript)}`}
-            >
-              <ScrollText size={16} aria-hidden="true" />
-              <span style={{ flex: 1 }}>
-                <span className="demo-title">
+        <Reveal id="start-mode" open={open === "mode" && !chat}>
+          <div className="start-opts" role="radiogroup" aria-label="Permission mode">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={mode === m.id}
+                className="start-opt"
+                onClick={() => {
+                  setMode(m.id);
+                  setOpen(null);
+                }}
+              >
+                <span>{m.label}</span>
+                <span className="start-hint">{m.about}</span>
+                <Check size={14} className="start-tick" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </Reveal>
+        <Reveal id="start-demo" open={open === "demo"}>
+          <div className="start-opts">
+            <button type="button" className="start-opt" onClick={() => void startDemo()} disabled={busy !== null}>
+              <Play size={15} aria-hidden="true" />
+              <span>{busy === "demo" ? "Starting…" : "Fix a failing test"}</span>
+              <span className="start-hint">a scripted model, the real tools, no key</span>
+            </button>
+            {failed && failedRun && (
+              <Link
+                className="start-opt"
+                href={`/evals/transcript/?run=${encodeURIComponent(failedRun.name)}&file=${encodeURIComponent(failed.transcript)}`}
+              >
+                <ScrollText size={15} aria-hidden="true" />
+                <span>
                   {failed.task}, attempt {failed.repeat}
                 </span>
-                <span className="muted small">A failed attempt from {failedRun.name}</span>
-              </span>
-              <span className="pill pill-quiet">real eval transcript</span>
-            </Link>
-          )}
-        </section>
-
-        <section className="panel glass">
-          <h2 style={{ marginTop: 0 }}>Recent folders</h2>
-          {folders.length === 0 && <p className="muted">None yet.</p>}
-          {folders.map(([path, when]) => (
-            <button key={path} className="folder-row" onClick={() => setWorkspace(path)} title="Use this folder">
-              <span className="mono">{path.replace(/^\/Users\/[^/]+/, "~")}</span>
-              <span className="muted small" style={{ whiteSpace: "nowrap" }}>{when.replace("T", " ").slice(0, 10)}</span>
-            </button>
-          ))}
-        </section>
-      </div>
+                <span className="start-hint">a failed eval attempt, to read</span>
+              </Link>
+            )}
+          </div>
+        </Reveal>
+        {demo?.credential_problem && (
+          <Reveal id="start-key" open={open === "key"}>
+            <p className="start-help">
+              <Ticks text={demo.credential_problem} /> Then restart <code>zwans serve</code>. The demo needs no key.
+            </p>
+          </Reveal>
+        )}
+      </form>
     </main>
   );
 }

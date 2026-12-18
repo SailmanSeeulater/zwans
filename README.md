@@ -137,8 +137,8 @@ zwans --model openrouter/qwen/qwen3-coder      # a hosted open model
 
 In a session, `/model ollama/qwen2.5-coder:7b` switches to it, and `/model claude-opus-5-5`
 switches back; the conversation carries over both ways. In the web UI, the model name in a
-session's header opens a menu that does the same, and the same menu on the home screen
-chooses the model before a session or chat starts. It lists Claude's models, whatever your
+session's header opens a menu that does the same, and the same menu at the foot of the home
+screen chooses the model before a session or chat starts. It lists Claude's models, whatever your
 local servers have, and takes any `<provider>/<model ID>` you type.
 
 | Provider | Where | Key |
@@ -1857,6 +1857,13 @@ zwans serve                                   # prints a link: open it
 zwans attach                                  # a new session, from the terminal
 zwans attach 20261102-2049                    # join one that's open in the browser
 ```
+
+The home screen is a box to type the task in and, under it, the folders you've worked in, one
+line each: its path, the latest session there, and when. The latest is already picked, so
+typing and pressing Return starts a session there (Shift+Return adds a line). *Another folder*
+takes a path, or opens a folder dialog in the desktop app. A line at the foot holds the rest,
+each opening where it is: the folders past the first three, the permission mode, the model,
+the demo, *Just chat*, and what's wrong when no model can be reached.
 
 The window is three columns that meet at a line, with nothing floating between them: the
 sidebar, the conversation with its header bar on top and the input box docked at the
