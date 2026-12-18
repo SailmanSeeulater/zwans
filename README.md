@@ -865,6 +865,61 @@ terminal race can't ask anything, so permission questions are refused: use `--mo
 let edits and local commands run. The race is saved like the web UI's, so Races lists it and
 Keep this result works there.
 
+### In a LangGraph workflow
+
+[LangGraph](https://docs.langchain.com/oss/python/langgraph/overview) is a runtime for
+long-running workflows: a graph of steps over shared state, saved after each step, so a run
+can pause for a person and resume after a restart. Zwans has its own loop and doesn't run on
+it, but a workflow built there can hand a step to Zwans. It's optional:
+`pip install 'zwans[langgraph]'`.
+
+```python
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from zwans.graphs import ZwansState, node
+
+
+def approval(state: ZwansState) -> dict:
+    if not interrupt({"approve": state["messages"][-1].text}):  # pauses the run here
+        raise RuntimeError("Not approved.")
+    return {}
+
+
+builder = StateGraph(ZwansState)
+builder.add_node("approval", approval)
+builder.add_node("code", node("path/to/project", mode="auto"))  # one Zwans turn
+builder.add_edge(START, "approval")
+builder.add_edge("approval", "code")
+builder.add_edge("code", END)
+graph = builder.compile(checkpointer=InMemorySaver())
+
+thread = {"configurable": {"thread_id": "fix-dates"}}
+await graph.ainvoke({"messages": [{"role": "user", "content": "Fix the date parsing."}]}, thread)
+done = await graph.ainvoke(Command(resume=True), thread)  # approved: Zwans does the work
+print(done["messages"][-1].content)
+```
+
+`node(workspace)` sends the state's last message to Zwans as the prompt (or what
+`prompt=lambda state: ...` builds) and adds the reply to the messages. `agent(workspace)` is
+the same turn as a workflow of its own, from LangGraph's functional API:
+`await agent("path/to/project", checkpointer=...).ainvoke("Fix the date parsing.", thread)`
+returns the reply. Both run async only (`ainvoke`, `astream`).
+
+Each turn is an ordinary Zwans turn, with your config, policy, sandbox and tools, saved as a
+session you can open with `zwans --resume`. A LangGraph thread keeps to one Zwans session, so
+its next step carries on with what Zwans already did; its id is in the state as
+`zwans_session` (give two nodes a `key` each for a session apiece). Zwans's events go to the
+custom stream, as `{"zwans": {...}}` with `stream_mode="custom"`, and the reply message's
+`response_metadata` says why the turn stopped and what it cost.
+
+Two limits. Nobody is there to approve a tool call, so what the policy would ask about is
+refused unless you pass `mode="auto"`; pause the graph before the node, as above, to approve
+the step as a whole. And a turn isn't split into LangGraph steps: if the process dies during
+one, LangGraph runs the node again and its prompt is sent again, to the same Zwans session
+when the thread already had one.
+
 ### Your own commands
 
 A Markdown file in `.zwans/commands/` becomes a slash command in that project, and one in
