@@ -32,6 +32,7 @@ MOST_PICTURES = 60
 MOST_SECONDS: dict[Format, float] = {"gif": 30.0, "mp4": 180.0}  # a GIF is big for its length
 FPS: dict[Format, int] = {"gif": 15, "mp4": 30}
 TALLEST = 1920  # pixels
+WIDTH: dict[Format, int] = {"gif": 480, "mp4": 960}  # a GIF is ten times the size of an MP4
 FADE = 0.6  # seconds from one picture to the next, or less when they're short
 ZOOM = 0.12  # how much closer a picture gets while it's held
 MAX_SOURCE_BYTES = 40_000_000
@@ -69,7 +70,12 @@ class MakeVideoInput(BaseModel):
     format: Format = Field(
         default="gif", description="gif loops and has no sound. mp4 is sharper and smaller."
     )
-    width: int = Field(default=640, ge=64, le=1920, description="Pixels wide.")
+    width: int | None = Field(
+        default=None,
+        ge=64,
+        le=1920,
+        description="Pixels wide. 480 for a gif and 960 for an mp4 when left out.",
+    )
 
     @field_validator("images", mode="before")
     @classmethod
@@ -185,7 +191,7 @@ class MakeVideoTool:
                 if size is None:
                     info = await probe(ctx, source)
                     size = (info.width, info.height)
-                size = _fit(size, args.width)
+                size = _fit(size, args.width or WIDTH[args.format])
             # A slideshow's pictures fill the frame, at twice its size so a slow zoom is
             # smooth; an animation's are shown whole.
             width, height = (2 * size[0], 2 * size[1]) if slideshow else size
@@ -229,7 +235,9 @@ class MakeVideoTool:
                 f"{clock(info.duration)} long."
             )
         _check_length(end - start, args.format)
-        width, height = _fit((info.width, info.height), min(args.width, info.width))
+        width, height = _fit(
+            (info.width, info.height), min(args.width or WIDTH[args.format], info.width)
+        )
         fps = min(info.fps or FPS[args.format], FPS[args.format])
         inputs = ["-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", f"file:{source}"]
         graph = f"[0:v]fps={fps:.3f},scale={width}:{height}:flags=lanczos,setsar=1[made]"

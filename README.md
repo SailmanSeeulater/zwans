@@ -1197,7 +1197,7 @@ each picture.
 
 "Make a GIF of a lighthouse at dawn, noon and night" is three pictures and then one of these.
 It moves pictures you have; it doesn't generate motion, as a video model does. A GIF can be 30
-seconds and an MP4 three minutes.
+seconds and an MP4 three minutes; the MP4 is sharper and about a tenth of the size.
 
 It needs `ffmpeg`, as `Video` does, and is left out with it by `video = false`. ffmpeg runs where
 commands do, in the sandbox if there is one, on copies in a scratch folder that goes when the
