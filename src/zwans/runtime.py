@@ -79,6 +79,7 @@ from zwans.tools.grep import GrepTool
 from zwans.tools.history import HistoryTool
 from zwans.tools.http import HttpTool
 from zwans.tools.image_diff import ImageDiffTool
+from zwans.tools.image_search import ImageSearchTool
 from zwans.tools.imports import ImportsTool
 from zwans.tools.logs import LogsTool
 from zwans.tools.lsp import LspTool
@@ -420,6 +421,8 @@ def open_session(
         search = config.web_search
         if search is not None and WebSearchTool.problem(search, env) is None:
             tools.append(WebSearchTool(search, env))
+            # For Claude models too: their own web search finds pages, not pictures.
+            tools.append(ImageSearchTool(search, env))
     if chat:
         # A chat can run Python only where there's a sandbox to hold it: on a Mac.
         with contextlib.suppress(SeatbeltError):

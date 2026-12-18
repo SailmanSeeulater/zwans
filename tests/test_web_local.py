@@ -554,4 +554,5 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
         home=home, subagents=False, todos=False,
         web_search=WebSearchConfig(provider="searxng", url="http://localhost:8888"),
     )  # fmt: skip
-    assert names(searching)[-4:] == ["WebFetch", "Packages", "WebSearch", "ToolSearch"]
+    last = ["WebFetch", "Packages", "WebSearch", "ImageSearch", "ToolSearch"]
+    assert names(searching)[-5:] == last

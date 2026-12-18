@@ -109,6 +109,7 @@ TOOL_NAMES = frozenset(
         "Goal",
         "WebFetch",
         "WebSearch",
+        "ImageSearch",
         "Glob",
         "Grep",
         "Skill",

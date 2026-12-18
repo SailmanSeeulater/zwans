@@ -56,6 +56,7 @@ const VERBS: Record<string, string> = {
   CI: "Reading CI logs",
   Notify: "Notifying",
   WebSearch: "Searching the web",
+  ImageSearch: "Finding pictures",
   AskUser: "Asking you",
 };
 

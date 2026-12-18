@@ -541,34 +541,9 @@ class WebSearchTool:
 
     async def run(self, args: WebSearchInput, ctx: ToolContext) -> ToolOutput:
         params: dict[str, str | int] = {"q": args.query}
-        headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         if self.config.provider == "brave":
             params["count"] = args.count
-            headers["X-Subscription-Token"] = self.key
-        else:
-            params["format"] = "json"
-        try:
-            async with httpx.AsyncClient(transport=self.transport, timeout=TIMEOUT) as client:
-                reply = await client.get(self.endpoint, params=params, headers=headers)
-            reply.raise_for_status()
-            data = reply.json()
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            raise ToolError(f"The search answered with HTTP {status}.") from exc
-        except httpx.ConnectError as exc:
-            if self.config.provider == "searxng":
-                # The commonest way a local search stops working, and "All connection
-                # attempts failed" tells nobody that the server is simply off.
-                raise ToolError(
-                    f"The search failed: nothing is answering at {self.config.url}, where "
-                    "[web_search] in the config says the SearXNG server is, so it isn't "
-                    "running. Searching again won't help until it is: tell the user to start "
-                    "it (in Docker, `docker start searxng`)."
-                ) from exc
-            why = f"Brave Search couldn't be reached ({exc})"
-            raise ToolError(f"The search failed: {why}.") from exc
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ToolError(f"The search failed: {exc or type(exc).__name__}") from exc
+        data = await ask_search(self.config, self.key, self.endpoint, params, self.transport)
         results = _results(data, self.config.provider)[: args.count]
         if not results:
             return ToolOutput(content=f"No results for {args.query!r}.")
@@ -577,6 +552,46 @@ class WebSearchTool:
             for n, (title, url, about) in enumerate(results, 1)
         ]
         return ToolOutput(content="\n".join(lines))
+
+
+async def ask_search(
+    config: WebSearchConfig,
+    key: str,
+    endpoint: str,
+    params: Mapping[str, str | int],
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Any:
+    """One request to the search service the config names, for its JSON answer. `params`
+    hold the query; what each service needs to answer in JSON, and Brave's key, are added.
+    Raises ToolError, saying what the model or the user can do about it."""
+    sent = dict(params)
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    if config.provider == "brave":
+        headers["X-Subscription-Token"] = key
+    else:
+        sent["format"] = "json"
+    try:
+        async with httpx.AsyncClient(transport=transport, timeout=TIMEOUT) as client:
+            reply = await client.get(endpoint, params=sent, headers=headers)
+        reply.raise_for_status()
+        return reply.json()
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        raise ToolError(f"The search answered with HTTP {status}.") from exc
+    except httpx.ConnectError as exc:
+        if config.provider == "searxng":
+            # The commonest way a local search stops working, and "All connection
+            # attempts failed" tells nobody that the server is simply off.
+            raise ToolError(
+                f"The search failed: nothing is answering at {config.url}, where "
+                "[web_search] in the config says the SearXNG server is, so it isn't "
+                "running. Searching again won't help until it is: tell the user to start "
+                "it (in Docker, `docker start searxng`)."
+            ) from exc
+        why = f"Brave Search couldn't be reached ({exc})"
+        raise ToolError(f"The search failed: {why}.") from exc
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ToolError(f"The search failed: {exc or type(exc).__name__}") from exc
 
 
 def _results(data: object, provider: str) -> list[tuple[str, str, str]]:

@@ -13,7 +13,7 @@ API, local ones included. Hooks, skills, MCP servers (with their interactive vie
 subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
 measure it against Claude Code and Codex.
 
-**Recently added:** 53 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
+**Recently added:** 54 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
 containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact` and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
@@ -1110,6 +1110,33 @@ network command would be after untrusted content. Their rules name hosts, as
 `WebFetch(docs.python.org)`, `WebFetch(*.python.org)` or `WebFetch` for every host. A chat
 gets them too. With a Claude model and `web = true`, Claude's own are used and these are left
 out.
+
+### Pictures from the web
+
+Ask to see something, as "show me a picture of xQc" or "what does a grey heron look like",
+and the model calls `ImageSearch`: it asks the search service under `[web_search]` for
+pictures, downloads the first that can be had, and shows them in the chat, up to four in one
+call. When it doesn't know who or what you mean, it searches the web first and then searches
+pictures by the exact name.
+
+- The web UI and the desktop app show the pictures under the call, each listed with the page
+  it's on. The terminal can't draw them, so there you get their addresses.
+- A model that reads images sees the pictures too, and can say what's in them. One that
+  doesn't still shows them to you.
+- Search services list pictures that can't be fetched: the host refuses programs, the link is
+  dead, or the format is one a model's API doesn't take (AVIF, SVG). So three are tried for
+  each one wanted, each by its own address and then by the search service's thumbnail of it.
+- Pictures are fetched only from public addresses, as `WebFetch` fetches pages, and can be at
+  most 3.75 MB each.
+
+It's offered whenever `[web_search]` is set, to Claude models too, whose own web search finds
+pages and not pictures. The policy judges it by the search service's host, so it asks first;
+to stop it asking, allow that host: `ImageSearch(localhost)` for a SearXNG server on this
+machine, `ImageSearch(api.search.brave.com)` for Brave. What it brings in counts as
+untrusted, as a page does.
+
+A search can return a picture of the wrong person or thing, and the pictures belong to
+whoever published them: the page each came from is listed so you can check both.
 
 ### Several edits at once
 

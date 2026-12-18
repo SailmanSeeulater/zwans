@@ -65,6 +65,7 @@ UNTRUSTED_OUTPUT = frozenset(
         "web_fetch",
         "WebSearch",
         "WebFetch",
+        "ImageSearch",
         "Skill",
         "Task",
     }

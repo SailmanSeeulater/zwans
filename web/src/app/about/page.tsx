@@ -56,7 +56,7 @@ const PARTS: { name: string; about: string }[] = [
   },
 ];
 
-/** The 53 built-in tools the model can call, grouped by what they're for. */
+/** The 54 built-in tools the model can call, grouped by what they're for. */
 const TOOLS: { group: string; tools: [string, string][] }[] = [
   {
     group: "Files",
@@ -134,6 +134,7 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
     group: "The web",
     tools: [
       ["WebSearch", "Search the web"],
+      ["ImageSearch", "Find pictures on the web and show them in the chat"],
       ["WebFetch", "Fetch a page's content, or just the answer to a question about it"],
       ["Packages", "A package's latest versions, release notes and known vulnerabilities"],
       ["Audit", "Every locked dependency checked for known vulnerabilities"],
