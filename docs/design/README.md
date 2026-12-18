@@ -166,3 +166,34 @@ with sync_playwright() as p:
         page.goto(html.resolve().as_uri())
         page.screenshot(path=str(html.with_suffix(".png")))
 ```
+
+## Ten drafts for the landing page
+
+`landing/index.html` holds ten drafts of the page you land on (`web/src/app/page.tsx`), in one
+file you can open in a browser. Unlike the seven above they respond: the folds open, the
+choices change what the page says, and Start only tells you what it would do. Keys: 1 to 0 or
+the arrows pick a draft, A shows all ten, H narrows the window to half a laptop's screen, T
+switches between the Graphite and Paper themes.
+
+Every draft follows the same three rules, taken from [impeccable](https://github.com/pbakaus/impeccable)'s
+notes on stripping a design down:
+
+- **One thing to do:** type the task and start. Nothing else is the size of that.
+- **Everything else is one line that opens in place:** the folder, the permissions, the
+  model, the demo and the missing-key warning each show their current value and a chevron,
+  and unfold where they are. No menus over the page, no cards.
+- **No prose until you ask for it:** the paragraph about the demo and the three lines about
+  the API key are behind their folds. The key warning is four words until opened.
+
+| | Draft | After | The idea |
+|---|---|---|---|
+| 01 | Hearth | Claude | One composer; folder, permissions and model are chips inside it |
+| 02 | Prompt | OpenCode | A terminal's page: a prompt, a status line you can click, folded lines |
+| 03 | Pills | DeepSeek | Toggles inside the box; folders and the demo are one tap each under it |
+| 04 | Sentence | a form that reads as prose | The settings are a sentence whose underlined words open |
+| 05 | Rows | a settings pane | A prompt, then one-line rows that open under themselves |
+| 06 | Bar | a command bar | Type and press Return; the other things it can do are listed with keys |
+| 07 | Resume | Zed's welcome page | Your folders first, one line each; a task starts in the one picked |
+| 08 | Docked | an empty session | The box is where it stays once you start; its tray opens upward |
+| 09 | Doors | a choice of two | Folder and chat side by side; the unused one folds to a strip |
+| 10 | Line | a blank page | No box: one large line to type on and a shelf at the foot |
