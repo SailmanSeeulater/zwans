@@ -30,6 +30,7 @@ from zwans.cli.mcp_check import check_servers
 from zwans.cli.race import race
 from zwans.cli.render import Renderer
 from zwans.cli.room import room
+from zwans.cli.schedule import schedule_app
 from zwans.cli.serve import read_server_file, serve
 from zwans.cli.terminal_text import printable
 from zwans.command_runs import command_turn
@@ -51,6 +52,7 @@ from zwans.store import SessionError, SessionStore
 app = typer.Typer(add_completion=False)
 app.add_typer(eval_app, name="eval")
 app.add_typer(session_app, name="session")
+app.add_typer(schedule_app, name="schedule")
 app.command()(serve)
 app.command()(room)
 app.command()(race)

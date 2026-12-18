@@ -1561,6 +1561,37 @@ above the message box, which send them with a click. The terminal prints them af
 turn and shows the first in grey on the empty input line: Right arrow fills it in, and typing
 the start of another fills in that one. Set `suggestions = false` to turn them off.
 
+### Scheduled runs
+
+`zwans schedule` has Zwans do a task on a cron schedule, with nobody watching:
+
+```bash
+zwans schedule add "0 9 * * 1-5" "Run the tests and tell me what broke" -w ~/code/app -n tests
+zwans schedule add "30 7 * * *" "Summarize today's news about AI chips" --model ollama/qwen3:8b
+zwans schedule list                 # when each runs next, and its last log
+zwans schedule run tests            # once now, exactly as it runs on schedule
+zwans schedule remove tests
+```
+
+Each run is `zwans run` on the task, in its folder, saved as a session (`zwans --resume`
+picks it up), with its output in `~/.zwans/schedule-logs/<name>/` and a desktop notification
+when it ends. On macOS the first schedule installs a launchd agent that checks once a minute
+(`~/Library/LaunchAgents/dev.zwans.schedules.plist`), and removing the last one takes it out
+again. On Linux, `add` prints the crontab line to add; Zwans doesn't edit your crontab.
+
+Nobody is there to answer, so a scheduled run is held in:
+
+- Anything the policy would ask about is refused. The mode is `ask` unless `--mode` says
+  otherwise, so it reads, searches and runs what your rules allow, and changes nothing else.
+  `--mode auto` lets it edit files and run local commands in its folder unattended; network
+  commands still ask, so they're refused. `--mode read-only` only reads.
+- Each run may spend `--budget` dollars at most, $1 unless you say otherwise.
+- A run doesn't start while the same schedule's last run is still going, and a laptop that
+  slept through several runs does one when it wakes.
+- It runs from `~/.zwans`, not the project, and the background job is given only `PATH` and
+  where Zwans's home and config are: never a key. Keys come from `~/.zwans/.env`, so put
+  them there for scheduled runs that use a paid model.
+
 ### Background commands
 
 For a command that keeps running, such as a dev server or a watcher, the model sets

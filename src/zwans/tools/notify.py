@@ -49,26 +49,32 @@ class NotifyTool:
     read_only = True  # it changes nothing, so it never needs asking
 
     async def run(self, args: NotifyInput, ctx: ToolContext) -> ToolOutput:
-        message = " ".join(args.message.split())
-        title = " ".join(args.title.split()) or "Zwans"
-        if not message:
-            raise ToolError("message is empty.")
-        osascript = shutil.which("osascript")
-        notify_send = shutil.which("notify-send")
-        if osascript:
-            argv = [osascript, *APPLESCRIPT, "--", message, title]
-        elif notify_send:
-            argv = [notify_send, "--app-name=Zwans", "--", title, message]
-        else:
-            raise ToolError(
-                "Desktop notifications aren't supported here: neither osascript (macOS) nor "
-                "notify-send (Linux) is installed."
-            )
-        ran = await run_program(argv, None, TIMEOUT)
-        if ran.exit_code != 0:
-            said = (ran.stderr.strip() or f"exit code {ran.exit_code}")[:300]
-            raise ToolError(f"The notification couldn't be shown: {said}")
+        title, message = await notify(args.title, args.message)
         return ToolOutput(content=f"Notified: {title}: {message}")
+
+
+async def notify(title: str, message: str) -> tuple[str, str]:
+    """Show it on the desktop; returns the title and message as shown. Raises ToolError."""
+    message = " ".join(message.split())
+    title = " ".join(title.split()) or "Zwans"
+    if not message:
+        raise ToolError("message is empty.")
+    osascript = shutil.which("osascript")
+    notify_send = shutil.which("notify-send")
+    if osascript:
+        argv = [osascript, *APPLESCRIPT, "--", message, title]
+    elif notify_send:
+        argv = [notify_send, "--app-name=Zwans", "--", title, message]
+    else:
+        raise ToolError(
+            "Desktop notifications aren't supported here: neither osascript (macOS) nor "
+            "notify-send (Linux) is installed."
+        )
+    ran = await run_program(argv, None, TIMEOUT)
+    if ran.exit_code != 0:
+        said = (ran.stderr.strip() or f"exit code {ran.exit_code}")[:300]
+        raise ToolError(f"The notification couldn't be shown: {said}")
+    return title, message
 
 
 def available() -> bool:
