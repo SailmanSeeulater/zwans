@@ -1045,6 +1045,10 @@ run on this machine:
   provider = "brave"        # or "searxng", with url = "http://localhost:8888"
   ```
 
+  A SearXNG server that isn't running fails every search, and the error says so: nothing is
+  answering at its address. In Docker, `docker start searxng` brings it back; a container
+  you stopped yourself stays off when Docker restarts.
+
 Unlike Claude's, these go through the policy, judged like a command that uses the network:
 they ask first, in `auto` mode too, and are refused in `read-only` mode and wherever a
 network command would be after untrusted content. Their rules name hosts, as
