@@ -98,6 +98,26 @@ class WebSearchConfig(BaseModel):
         return self
 
 
+class ImageGenerationConfig(BaseModel):
+    """The program the GenerateImage tool runs to make a picture (see
+    tools/image_generation.py). Zwans generates nothing itself, and neither does Claude."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # The program and its arguments, one to an item. {prompt}, {width}, {height}, {seed} and
+    # {output} are filled in for each picture; {output} is where it must write a PNG, JPEG or
+    # WebP file. No shell reads it, so the prompt is always one argument.
+    command: list[str] = Field(min_length=1)
+    timeout: float = Field(default=600.0, gt=0)  # seconds one picture may take
+
+    @model_validator(mode="after")
+    def _command_takes_a_prompt_and_says_where_to_write(self) -> Self:
+        for needed in ("{prompt}", "{output}"):
+            if not any(needed in part for part in self.command):
+                raise ValueError(f"command needs {needed} among its arguments")
+        return self
+
+
 class LspServerConfig(BaseModel):
     """A language server to use, or a change to a built-in one of the same name; see
     lsp/servers.py."""
@@ -144,6 +164,8 @@ class Config(BaseModel):
     # WebFetch, and WebSearch when web_search says where to search (see tools/web_local.py).
     web: bool = True
     web_search: WebSearchConfig | None = None
+    # Offer GenerateImage, which makes a picture with the program this names. None doesn't.
+    image_generation: ImageGenerationConfig | None = None
     multi_edit: bool = True  # offer MultiEdit, several replacements in one call
     video: bool = True  # offer Video, frames and a transcript, when ffmpeg is installed
     browser: bool = True  # offer Browser when Playwright is installed (zwans[browser])

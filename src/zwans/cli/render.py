@@ -40,6 +40,7 @@ KEY_ARGS = (
     "command", "pattern", "symbol", "path", "query", "url", "question", "description",
     "name", "job_id", "ticket", "code", "target", "ref", "action", "text", "test",
     "container", "expression", "source", "message", "run", "branch", "before", "title",
+    "prompt",
 )  # fmt: skip
 TODO_MARKS = {"completed": "✓", "in_progress": "▸", "pending": "○"}
 SHELL_TOOLS = frozenset({"Bash", "BashOutput"})

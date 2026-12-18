@@ -13,7 +13,7 @@ API, local ones included. Hooks, skills, MCP servers (with their interactive vie
 subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
 measure it against Claude Code and Codex.
 
-**Recently added:** 54 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
+**Recently added:** 55 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
 containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact` and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
@@ -1138,6 +1138,52 @@ untrusted, as a page does.
 A search can return a picture of the wrong person or thing, and the pictures belong to
 whoever published them: the page each came from is listed so you can check both.
 
+### Generated pictures
+
+Ask for a picture that doesn't exist yet, as "generate an image of a lighthouse at dusk", and
+the model calls `GenerateImage`. Zwans draws nothing itself and neither does any model it
+talks to (Claude writes and reads; it doesn't draw), so the tool runs an image generator you
+have installed and name in the config:
+
+```toml
+[image_generation]
+command = [
+  "mflux-generate-z-image-turbo",
+  "--model", "filipstrand/Z-Image-Turbo-mflux-4bit",
+  "--prompt", "{prompt}",
+  "--width", "{width}", "--height", "{height}",
+  "--seed", "{seed}", "--steps", "9",
+  "--output", "{output}",
+]
+timeout = 600     # seconds one picture may take
+```
+
+That one is [mflux](https://github.com/mflux-community/mflux), which runs image models on
+Apple silicon: `uv tool install mflux` installs it, and the first picture downloads the
+model, 6 GB for Z-Image Turbo at 4 bits, so make one yourself in a terminal before asking
+Zwans for one. Any program does that takes a prompt and writes a PNG, JPEG or WebP file where
+`{output}` says; `{prompt}` and `{output}` are required, and the size and seed are passed
+where you put them. Ollama isn't one: it generated images as an experiment early in 2026 and
+has since taken that out.
+
+- The picture shows under the call in the web UI and the desktop app, and a model that reads
+  images sees it, so it can look at what it made and try again. The terminal names the file.
+- It's kept in `pictures` under Zwans's home (`~/.zwans/pictures`), named for the time, the
+  prompt's first words and the seed. Nothing in the workspace changes, so the tool is allowed
+  in every mode and never asks; ask for the picture to be copied into the project and that
+  copy is judged like any other change.
+- The model chooses the size, 1024x1024 unless it has a reason, up to 1.6 million pixels: a
+  bigger PNG can't be sent to a model's API. The result gives the seed, and the same seed with
+  a changed prompt keeps most of the composition.
+- The program is run as it's written in the config, with no shell, so a prompt is always one
+  argument and can't add a command or a flag. A project's `.env` can't set it.
+- It runs on this machine as you, outside the jail or container a session's commands run in:
+  it needs the GPU and the downloaded model. One picture is made at a time.
+
+On a 32 GB M5, Z-Image Turbo at 4 bits takes about 100 seconds for a 1280x720 picture, most of
+it the nine steps, and about 8 GB of memory while it runs. The model is loaded again for
+each picture.
+
 ### Several edits at once
 
 `MultiEdit` makes several exact replacements in one call, in one file or across files, so a
@@ -2159,6 +2205,7 @@ environment variables:
 | `checkpoints` | `true` | Snapshot the workspace before each turn, so `/undo` can put files back |
 | `web` | `true` | Offer web search and fetch: Claude's own, or `WebFetch` and `WebSearch` for other models |
 | `web_search` | none | Where `WebSearch` searches: `provider = "brave"` or `"searxng"` with `url` |
+| `image_generation` | none | The program `GenerateImage` runs to make a picture: its `command` and `timeout` |
 | `multi_edit` | `true` | Offer the `MultiEdit` tool |
 | `video` | `true` | Offer the `Video` tool, when `ffmpeg` is installed |
 | `browser` | `true` | Offer the `Browser` tool, when Playwright is installed |

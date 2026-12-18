@@ -56,7 +56,7 @@ const PARTS: { name: string; about: string }[] = [
   },
 ];
 
-/** The 54 built-in tools the model can call, grouped by what they're for. */
+/** The 55 built-in tools the model can call, grouped by what they're for. */
 const TOOLS: { group: string; tools: [string, string][] }[] = [
   {
     group: "Files",
@@ -68,6 +68,7 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
       ["Database", "Tables and read-only SQL, for SQLite and Postgres"],
       ["Data", "A CSV, JSON, Excel or Parquet file summarized: types, empties, ranges, per-group sums and means"],
       ["Chart", "Numbers drawn as a chart in the conversation, with a table of them"],
+      ["GenerateImage", "A new picture made from a description by an image model you run"],
       ["PDF", "Markdown or HTML made into a PDF, with page numbers"],
       ["Calendar", "Events written to an .ics file any calendar app opens"],
       ["ImageDiff", "Two images compared, with what changed outlined"],

@@ -79,6 +79,7 @@ from zwans.tools.grep import GrepTool
 from zwans.tools.history import HistoryTool
 from zwans.tools.http import HttpTool
 from zwans.tools.image_diff import ImageDiffTool
+from zwans.tools.image_generation import GenerateImageTool
 from zwans.tools.image_search import ImageSearchTool
 from zwans.tools.imports import ImportsTool
 from zwans.tools.logs import LogsTool
@@ -413,6 +414,10 @@ def open_session(
             tools.append(TaskTool(config.subagent_max_steps, subagents, isolation))
     # Charts are drawn in the web UI, for a session or a chat; the terminal gets their summary.
     tools.append(ChartTool())
+    pictures = config.image_generation
+    if pictures is not None and GenerateImageTool.problem(pictures) is None:
+        # For a session or a chat, and whatever the model: none of them draws.
+        tools.append(GenerateImageTool(pictures, config.home / "pictures"))
     if config.web:
         # For models whose provider has no web tools of its own; a chat gets them too. With
         # Claude's own turned on, the router leaves these out (providers/router.py).

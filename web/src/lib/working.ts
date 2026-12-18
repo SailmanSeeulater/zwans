@@ -41,6 +41,7 @@ const VERBS: Record<string, string> = {
   Profile: "Profiling",
   Data: "Summarizing data",
   Chart: "Charting",
+  GenerateImage: "Making a picture",
   ImageDiff: "Comparing images",
   Archive: "Extracting",
   Imports: "Mapping imports",

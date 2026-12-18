@@ -79,6 +79,7 @@ TOOL_NAMES = frozenset(
         "Profile",
         "Data",
         "Chart",
+        "GenerateImage",
         "ImageDiff",
         "Archive",
         "Imports",
