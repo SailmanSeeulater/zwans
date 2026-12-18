@@ -1122,7 +1122,9 @@ pictures by the exact name.
 - The web UI and the desktop app show the pictures under the call, each listed with the page
   it's on. The terminal can't draw them, so there you get their addresses.
 - A model that reads images sees the pictures too, and can say what's in them. One that
-  doesn't still shows them to you.
+  doesn't, as most small local models, is told that pictures came with the result and that
+  you see them: the first time its server refuses a request for holding a picture, Zwans
+  sends it again without, and leaves pictures out for that model from then on.
 - Search services list pictures that can't be fetched: the host refuses programs, the link is
   dead, or the format is one a model's API doesn't take (AVIF, SVG). So three are tried for
   each one wanted, each by its own address and then by the search service's thumbnail of it.
@@ -1167,7 +1169,8 @@ where you put them. Ollama isn't one: it generated images as an experiment early
 has since taken that out.
 
 - The picture shows under the call in the web UI and the desktop app, and a model that reads
-  images sees it, so it can look at what it made and try again. The terminal names the file.
+  images sees it, so it can look at what it made and try again. A model that doesn't read
+  them is told a picture was made and that you see it. The terminal names the file.
 - It's kept in `pictures` under Zwans's home (`~/.zwans/pictures`), named for the time, the
   prompt's first words and the seed. Nothing in the workspace changes, so the tool is allowed
   in every mode and never asks; ask for the picture to be copied into the project and that

@@ -4,17 +4,20 @@ import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
-from zwans.config import Config, ImageGenerationConfig, load_config
+from zwans.config import Config, ImageGenerationConfig, WebSearchConfig, load_config
 from zwans.images import MAX_IMAGE_BYTES
 from zwans.policy.engine import UNTRUSTED_OUTPUT
 from zwans.providers.fake import FakeProvider
 from zwans.runtime import open_session
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 from zwans.tools.image_generation import GenerateImageInput, GenerateImageTool
+from zwans.tools.image_search import ImageSearchTool
+from zwans.tools.on_demand import ToolSearchTool, with_search
 
 # A stand-in for an image model: it notes the arguments it was given, then does what the
 # prompt's first word says, by default writing a PNG of the size asked for.
@@ -232,3 +235,15 @@ def test_a_session_or_a_chat_gets_it_once_the_config_names_a_generator(tmp_path:
     assert "GenerateImage" not in names(Config(home=home, image_generation=gone))
     # It changes nothing in the workspace, and what it returns is the user's own program's.
     assert GenerateImageTool.read_only and "GenerateImage" not in UNTRUSTED_OUTPUT
+
+
+def test_the_picture_tools_are_offered_from_the_start_not_loaded_on_demand(
+    tool: GenerateImageTool,
+) -> None:
+    others = [SimpleNamespace(name=f"Other{n}", description="Another tool.") for n in range(6)]
+    search = ImageSearchTool(WebSearchConfig(provider="searxng", url="http://localhost:8888"), {})
+
+    offered = with_search([tool, search, *others])
+
+    (loader,) = [t for t in offered if isinstance(t, ToolSearchTool)]
+    assert sorted(loader.catalog) == [f"Other{n}" for n in range(6)]

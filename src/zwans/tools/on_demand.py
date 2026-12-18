@@ -50,6 +50,10 @@ CORE = frozenset(
         "Skill",
         "AskUser",
         "Goal",  # small, and a goal's rounds can't end without it
+        # The picture tools are there only once the config sets them up, and asked for a
+        # picture, a small model answers that it can't make one before it looks for a tool.
+        "ImageSearch",
+        "GenerateImage",
     }
 )
 

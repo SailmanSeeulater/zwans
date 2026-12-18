@@ -91,6 +91,10 @@ class OpenAICompatProvider:
         self.model = model  # the model's ID on that server, without the provider prefix
         self.effort = effort
         self.last_request: dict[str, Any] | None = None
+        # Whether the model takes pictures. Nothing says so beforehand on every server, so
+        # it's learned: the first request with a picture that the server refuses for having
+        # one is sent again without, and from then on pictures are left out.
+        self.reads_images = True
         headers = {**endpoint.headers}
         if endpoint.api_key:
             headers["Authorization"] = f"Bearer {endpoint.api_key}"
@@ -107,6 +111,8 @@ class OpenAICompatProvider:
         return f"{self.endpoint.name}/{self.model}"
 
     def set_model(self, model: str) -> None:
+        if model != self.model:
+            self.reads_images = True  # another model may read them
         self.model = model
 
     async def stream(
@@ -126,6 +132,14 @@ class OpenAICompatProvider:
                         body = (await http.aread()).decode("utf-8", "replace")
                         if http.status_code in RETRY_STATUSES and attempt < ATTEMPTS:
                             await asyncio.sleep(2 ** (attempt - 1))
+                            continue
+                        if self.reads_images and _refuses_images(http.status_code, body, request):
+                            # A text-only model: a picture a tool returned, or one the user
+                            # attached, would otherwise end every turn from here on.
+                            self.reads_images = False
+                            request = self.request(system, messages, tools)
+                            self.last_request = without_image_data(request)
+                            attempt = 0
                             continue
                         raise ProviderError(self._describe_status(http.status_code, body))
                     async for data in _sse_data(http):
@@ -224,7 +238,7 @@ class OpenAICompatProvider:
     ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.model,
-            "messages": chat_messages(system, messages),
+            "messages": chat_messages(system, messages, images=self.reads_images),
             "stream": True,
             "stream_options": {"include_usage": True},
         }
@@ -455,12 +469,17 @@ def _tool_id(given: str) -> str:
     return f"call_{secrets.token_hex(8)}"
 
 
-def chat_messages(system: str, messages: Sequence[Message]) -> list[dict[str, Any]]:
+def chat_messages(
+    system: str, messages: Sequence[Message], images: bool = True
+) -> list[dict[str, Any]]:
     """The conversation as Chat Completions messages.
 
     Tool results become "tool" messages straight after the call that asked for them, as the
     API requires; images in them follow in a user message, since tool messages hold text.
     Blocks only Claude reads, such as its thinking and web searches, are left out.
+
+    For a model that doesn't read pictures (`images` false), each one is a line saying there
+    was one: the people watching still see it, so the model should know it's there.
     """
     out: list[dict[str, Any]] = []
     if system:
@@ -490,13 +509,22 @@ def chat_messages(system: str, messages: Sequence[Message]) -> list[dict[str, An
                 content = block.text()
                 if block.is_error:
                     content = f"Error: {content}"
+                shown = (
+                    [b for b in block.content if isinstance(b, ImageBlock)]
+                    if isinstance(block.content, list)
+                    else []
+                )
+                if shown and not images:
+                    content = f"{content}\n{_unread(len(shown), 'came with this result')}"
                 out.append({"role": "tool", "tool_call_id": block.tool_use_id, "content": content})
-                if isinstance(block.content, list):
-                    parts += [_image_part(b) for b in block.content if isinstance(b, ImageBlock)]
+                if images:
+                    parts += [_image_part(b) for b in shown]
             elif isinstance(block, TextBlock):
                 parts.append({"type": "text", "text": block.text})
-            elif isinstance(block, ImageBlock):
+            elif isinstance(block, ImageBlock) and images:
                 parts.append(_image_part(block))
+            elif isinstance(block, ImageBlock):
+                parts.append({"type": "text", "text": _unread(1, "was attached here")})
         if not parts:
             continue
         if all(part["type"] == "text" for part in parts):
@@ -505,6 +533,31 @@ def chat_messages(system: str, messages: Sequence[Message]) -> list[dict[str, An
         else:
             out.append({"role": "user", "content": parts})
     return out
+
+
+def _unread(count: int, where: str) -> str:
+    """What a model that doesn't read pictures is told in place of some."""
+    what = "A picture" if count == 1 else f"{count} pictures"
+    it = "it" if count == 1 else "them"
+    return f"[{what} {where}. You can't read pictures, so you don't see {it}; the user does.]"
+
+
+# What servers say when a model given a picture doesn't take them: Ollama's "does not support
+# multimodal requests", LM Studio's "does not support images", llama.cpp's "image input is
+# not supported", vLLM's "is not a multimodal model".
+NO_IMAGES = re.compile(r"image|multi-?modal|vision", re.IGNORECASE)
+REFUSAL_STATUSES = frozenset({400, 404, 415, 422})
+
+
+def _refuses_images(status: int, body: str, request: dict[str, Any]) -> bool:
+    """Whether the server refused `request` for the pictures in it."""
+    if status not in REFUSAL_STATUSES or not NO_IMAGES.search(body):
+        return False
+    return any(
+        isinstance(message.get("content"), list)
+        and any(part.get("type") == "image_url" for part in message["content"])
+        for message in request["messages"]
+    )
 
 
 def _image_part(block: ImageBlock) -> dict[str, Any]:

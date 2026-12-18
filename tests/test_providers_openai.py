@@ -237,6 +237,91 @@ def test_a_server_that_isnt_running_says_what_to_check() -> None:
         stream_all(provider, [user("hi")])
 
 
+def test_a_model_that_cant_read_pictures_is_told_of_them_instead() -> None:
+    image = ImageBlock(source=ImageSource(media_type="image/png", data="iVBOR"))
+    call = ToolUseBlock(id="t1", name="GenerateImage", input={"prompt": "a heron"})
+    made = ToolResultBlock(tool_use_id="t1", content=[TextBlock(text="Made a picture."), image])
+    messages = [
+        Message(role="user", content=[TextBlock(text="Draw a heron like this."), image]),
+        Message(role="assistant", content=[call]),
+        Message(role="user", content=[made]),
+    ]
+    # What Ollama answers when a model without vision is sent a picture.
+    refusal = "Multimodal data provided, but model does not support multimodal requests."
+    server = Server(
+        httpx.Response(400, json={"error": {"message": refusal}}),
+        sse(delta(content="Here it is."), finish("stop")),
+        sse(delta(content="Again."), finish("stop")),
+    )
+    provider = server.provider()
+
+    async def two_calls() -> list[Any]:
+        first: list[Any] = [i async for i in provider.stream("Be brief.", messages, [])]
+        second: list[Any] = [i async for i in provider.stream("Be brief.", messages, [])]
+        await provider.aclose()
+        return [first[-1].content, second[-1].content]
+
+    replies = asyncio.run(two_calls())
+
+    assert replies == [[TextBlock(text="Here it is.")], [TextBlock(text="Again.")]]
+    with_pictures, without, later = (body["messages"] for body in server.bodies)
+    assert "image_url" in json.dumps(with_pictures)
+    assert without == later  # asked once; from then on pictures are left out
+    assert without[1:] == [
+        {
+            "role": "user",
+            "content": "Draw a heron like this.\n\n[A picture was attached here. You can't "
+            "read pictures, so you don't see it; the user does.]",
+        },
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "t1",
+                    "type": "function",
+                    "function": {"name": "GenerateImage", "arguments": '{"prompt": "a heron"}'},
+                }
+            ],
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "t1",
+            "content": "Made a picture.\n[image]\n[A picture came with this result. You can't "
+            "read pictures, so you don't see it; the user does.]",
+        },
+    ]
+    assert provider.reads_images is False
+    provider.set_model("gemma3:4b")  # another model may read them
+    assert provider.reads_images is True
+
+
+def test_only_a_refusal_of_pictures_is_asked_again_without_them() -> None:
+    image = ImageBlock(source=ImageSource(media_type="image/png", data="iVBOR"))
+    shown = [Message(role="user", content=[TextBlock(text="What's this?"), image])]
+
+    # Refused for something else, with a picture in the request: reported as it is.
+    server = Server(httpx.Response(400, json={"error": {"message": "context too long"}}))
+    with pytest.raises(ProviderError, match="context too long"):
+        stream_all(server.provider(), shown)
+    assert len(server.bodies) == 1
+
+    # An error that names images, for a request without one: nothing to leave out.
+    server = Server(httpx.Response(400, json={"error": {"message": "no image support"}}))
+    with pytest.raises(ProviderError, match="no image support"):
+        stream_all(server.provider(), [user("hi")])
+    assert len(server.bodies) == 1
+
+    # Still refused once the pictures are out: that error is the one reported.
+    server = Server(
+        httpx.Response(400, json={"error": {"message": "this model has no vision"}}),
+        httpx.Response(400, json={"error": {"message": "context too long"}}),
+    )
+    with pytest.raises(ProviderError, match="context too long"):
+        stream_all(server.provider(), shown)
+    assert len(server.bodies) == 2
+
+
 def test_the_conversation_is_translated_and_claudes_own_blocks_left_out() -> None:
     image = ImageBlock(source=ImageSource(media_type="image/png", data="iVBOR"))
     messages = [
