@@ -4,21 +4,28 @@ Three things, each as plain as it can be made:
 
 - A model's kinds ("coder", "vision", "thinking", "instruct", "abliterated") come from what
   its server says it can do and from its name. A name is a hint, not a promise.
-- Whether it fits is arithmetic on its size and this machine's memory: an estimate, not a
-  measurement. Zwans doesn't run the model to find out, and doesn't guess at its speed.
+- Whether it fits is arithmetic on its size and this machine's memory: an estimate. A model
+  that can't hold 32,000 tokens of conversation doesn't fit either, however small it is,
+  since an agent's prompt and tools fill most of less.
+- Its speed is measured, never guessed: `measure` runs a short prompt and reads what the
+  server timed. A measurement is kept in Zwans's home and beats the arithmetic.
 - The pick is the largest model here that can call tools and fits, since an agent can't work
   with a model that can't call tools. The list of models worth pulling is kept by hand.
 """
 
 import asyncio
+import json
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 from zwans.machine import GB, Machine, gigabytes
+from zwans.providers.base import ProviderError
 from zwans.providers.openai_compat import Endpoint
 
 # In the order they're shown.
@@ -33,6 +40,12 @@ ABOUT_KINDS = {
     "embedding": "turns text into numbers for search, and can't chat",
 }
 FITS, TIGHT, SLOW, TOO_BIG = "fits", "tight", "slow", "too big"
+SHORT = "short context"
+# Tokens of conversation a model must hold to do agent work: Zwans's own prompt and tools
+# take several thousand before the task starts, and a few files read take the rest.
+FLOOR = 32_000
+# Tokens a second under which waiting on a model gets in the way of working with it.
+TARGET = 10.0
 _ORDER = {FITS: 0, TIGHT: 1, SLOW: 2}
 
 
@@ -46,8 +59,13 @@ class Details:
     parameters: str = ""  # as "30.5B"
     quant: str = ""  # as "Q4_K_M"
     context: int | None = None  # the longest conversation it was built for, in tokens
-    fit: str = ""  # "fits", "tight", "slow", "too big"; "" when its size isn't known
+    # "fits", "tight", "slow", "too big" or "short context"; "" when nothing is known
+    fit: str = ""
     fit_note: str = ""
+    digest: str = ""  # which build of the model this is, so a measurement of another is dropped
+    speed: float | None = None  # tokens a second, measured here; None until it's measured
+    served: int | None = None  # the context its server ran it with when it was measured
+    on_gpu: float | None = None  # the share of it that was on the graphics side, 0 to 1
 
     @property
     def line(self) -> str:
@@ -58,6 +76,7 @@ class Details:
         build = " ".join(part for part in (self.parameters, self.quant) if part)
         parts += [build] if build else []
         parts += [disk_size(self.size)] if self.size else []
+        parts += [f"{rate(self.speed)} tok/s"] if self.speed else []
         parts += [self.fit] if self.fit else []
         return " · ".join(parts)
 
@@ -168,9 +187,36 @@ def fit(size: int | None, machine: Machine) -> tuple[str, str]:
     return TOO_BIG, f"{about}, and this machine has {gigabytes(machine.memory)} of RAM"
 
 
+def rate(speed: float) -> str:
+    """Tokens a second as a number worth reading: "41", or "3.4" when it's that slow."""
+    return f"{speed:.0f}" if speed >= 9.95 else f"{speed:.1f}"
+
+
 def fitted(details: Details, machine: Machine) -> Details:
+    """`details` with its verdict: what the arithmetic says, then what's known of its context,
+    then what was measured, which wins where the two disagree."""
     verdict, note = fit(details.size, machine)
-    return replace(details, fit=verdict, fit_note=note)
+    if verdict == TOO_BIG:
+        return replace(details, fit=verdict, fit_note=note)
+    if details.context and details.context < FLOOR:
+        short = f"holds {details.context:,} tokens of conversation, and agent work needs 32,000"
+        return replace(details, fit=SHORT, fit_note=short)
+    if details.served and details.served < FLOOR:
+        short = (
+            f"its server runs it with {details.served:,} tokens of context, and agent work "
+            "needs 32,000: set OLLAMA_CONTEXT_LENGTH=32768, restart Ollama, and measure again"
+        )
+        return replace(details, fit=SHORT, fit_note=short)
+    if details.speed is None:
+        return replace(details, fit=verdict, fit_note=note)
+    timed = f"measured at {rate(details.speed)} tokens a second"
+    if details.on_gpu is not None and details.on_gpu < 0.99:
+        timed += f", with {(1 - details.on_gpu) * 100:.0f}% of it on the processor"
+    if details.speed < TARGET:
+        return replace(details, fit=SLOW, fit_note=f"{timed}: under 10 is slow for agent work")
+    if verdict in (SLOW, ""):
+        return replace(details, fit=FITS, fit_note=timed)
+    return replace(details, fit=verdict, fit_note=f"{note}; {timed}")
 
 
 def _billions(details: Details) -> float:
@@ -186,7 +232,9 @@ def recommend(installed: Mapping[str, Details], machine: Machine) -> Pick:
 
     Among models that can call tools, one that fits beats one that's tight or slow, and then
     the larger wins, a coder counting as a quarter larger than it is. Size stands in for how
-    capable a model is, which is roughly true within a generation and no more than that."""
+    capable a model is, which is roughly true within a generation and no more than that. A
+    model measured under 10 tokens a second counts as slow, and one that can't hold 32,000
+    tokens of conversation isn't considered at all."""
     usable = [
         (name, d)
         for name, d in installed.items()
@@ -203,9 +251,10 @@ def recommend(installed: Mapping[str, Details], machine: Machine) -> Pick:
         use, best = usable[0]
         how = {FITS: "fits in memory", TIGHT: "only just fits", SLOW: "runs, slowly"}[best.fit]
         made = ", and it's trained for code" if "coder" in best.kinds else ""
-        why = f"The largest model here that can call tools and {how}{made}."
+        timed = f", at {rate(best.speed)} tokens a second" if best.speed else ""
+        why = f"The largest model here that can call tools and {how}{timed}{made}."
     elif installed:
-        why = "No model here can both call tools and fit in memory."
+        why = "No model here can call tools, fit in memory and hold a long conversation."
     have = {name.partition("/")[2] for name in installed}
     have |= {f"{name}:latest" for name in have if ":" not in name}
     found: dict[str, list[Suggestion]] = {FITS: [], SLOW: [], TIGHT: []}
@@ -274,4 +323,118 @@ def _details(listed: Mapping[str, Any], shown: Mapping[str, Any]) -> Details:
         parameters=str(about.get("parameter_size") or ""),
         quant=str(about.get("quantization_level") or ""),
         context=context if isinstance(context, int) else None,
+        digest=str(listed.get("digest") or ""),
+    )
+
+
+@dataclass(frozen=True)
+class Measured:
+    """One model, timed on this machine."""
+
+    speed: float  # tokens a second
+    served: int | None = None  # the context its server ran it with
+    on_gpu: float | None = None  # the share of it on the graphics side, 0 to 1
+
+
+# Long enough to time, short enough to finish in seconds. A thinking model spends it
+# thinking, which is generated at the same speed.
+PROMPT = "Write a paragraph of about 120 words about the sea."
+TOKENS = 96
+
+
+async def measure(
+    endpoint: Endpoint,
+    model_id: str,
+    timeout: float = 300.0,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> Measured:
+    """Time `model_id` on Ollama: run a short prompt and read how fast its tokens came, the
+    context it was run with, and how much of it was on the graphics side. A model that wasn't
+    loaded before is unloaded after, so timing several doesn't fill the memory. Raises
+    ProviderError. With a short prompt this is the best case: a long conversation is slower."""
+    base = endpoint.base_url.rstrip("/").removesuffix("/v1")
+    headers = {**endpoint.headers}
+    if endpoint.api_key:
+        headers["Authorization"] = f"Bearer {endpoint.api_key}"
+
+    async def loaded(client: httpx.AsyncClient) -> dict[str, Any]:
+        try:
+            running = (await client.get(f"{base}/api/ps")).json().get("models", [])
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return {}
+        found = (m for m in running if isinstance(m, dict) and m.get("name") == model_id)
+        return next(found, {})
+
+    try:
+        async with httpx.AsyncClient(
+            timeout=timeout, headers=headers, transport=transport
+        ) as client:
+            was_loaded = bool(await loaded(client))
+            asked = {
+                "model": model_id,
+                "prompt": PROMPT,
+                "stream": False,
+                "options": {"num_predict": TOKENS, "temperature": 0},
+            }
+            response = await client.post(f"{base}/api/generate", json=asked)
+            now = await loaded(client)
+            if not was_loaded:
+                await client.post(f"{base}/api/generate", json={"model": model_id, "keep_alive": 0})
+    except httpx.HTTPError as exc:
+        raise ProviderError(f"Couldn't time {model_id}: {exc!r}") from exc
+    try:
+        answer = response.json()
+    except ValueError:
+        answer = {}
+    if response.status_code >= 400 or not isinstance(answer, dict):
+        said = answer.get("error") if isinstance(answer, dict) else None
+        raise ProviderError(f"Couldn't time {model_id}: {said or response.status_code}")
+    count, took = answer.get("eval_count"), answer.get("eval_duration")
+    if not isinstance(count, int) or not isinstance(took, int) or count < 8 or took <= 0:
+        raise ProviderError(f"Couldn't time {model_id}: it wrote too little to time.")
+    size, on_card, served = now.get("size"), now.get("size_vram"), now.get("context_length")
+    share = on_card / size if isinstance(size, int) and isinstance(on_card, int) and size else None
+    return Measured(
+        speed=round(count / (took / 1e9), 1),
+        served=served if isinstance(served, int) else None,
+        on_gpu=round(min(share, 1.0), 2) if share is not None else None,
+    )
+
+
+def _file(home: Path) -> Path:
+    return home / "measured.json"
+
+
+def saved(home: Path) -> dict[str, dict[str, Any]]:
+    """Every measurement kept in Zwans's home, by the model's full name. {} if there are none
+    or the file can't be read: a measurement can always be made again."""
+    try:
+        found = json.loads(_file(home).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {name: entry for name, entry in found.items() if isinstance(entry, dict)}
+
+
+def save(home: Path, name: str, digest: str, measured: Measured) -> None:
+    """Keep a measurement of the model `name`, as the build `digest`."""
+    kept = saved(home)
+    kept[name] = {**asdict(measured), "digest": digest, "at": date.today().isoformat()}
+    home.mkdir(parents=True, exist_ok=True)
+    _file(home).write_text(json.dumps(kept, indent=2) + "\n")
+
+
+def with_measured(details: Details, entry: Mapping[str, Any] | None) -> Details:
+    """`details` with a kept measurement, if it's of the same build of the model."""
+    if not entry or not details.digest or entry.get("digest") != details.digest:
+        return details
+    speed, served, on_gpu = entry.get("speed"), entry.get("served"), entry.get("on_gpu")
+    if not isinstance(speed, (int, float)) or speed <= 0:
+        return details
+    return replace(
+        details,
+        speed=float(speed),
+        served=served if isinstance(served, int) else None,
+        on_gpu=float(on_gpu) if isinstance(on_gpu, (int, float)) else None,
     )

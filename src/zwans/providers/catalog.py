@@ -19,7 +19,7 @@ from zwans.machine import Machine
 from zwans.pricing import Price
 from zwans.providers import local
 from zwans.providers.base import ProviderError
-from zwans.providers.local import Details, Pick
+from zwans.providers.local import Details, Measured, Pick
 from zwans.providers.openai_compat import Endpoint, list_models
 
 ANTHROPIC = "anthropic"
@@ -327,9 +327,14 @@ async def list_all(
         chat = [m for m in found if m not in info.models and not is_embedding(m)]
         models = configured + [f"{info.name}/{m}" for m in chat]
         known = await local.ollama(info.endpoint(env), timeout) if info.name == "ollama" else {}
+        timed = local.saved(config.home) if known else {}
         details = {
-            f"{info.name}/{m}": local.fitted(known.get(m) or Details(local.kinds_of(m)), here)
+            name: local.fitted(
+                local.with_measured(known.get(m) or Details(local.kinds_of(m)), timed.get(name)),
+                here,
+            )
             for m in [*info.models, *chat]
+            for name in [f"{info.name}/{m}"]
         }
         note = ""
         if not models:
@@ -349,3 +354,15 @@ def pick_local(listings: Sequence[Listing], machine: Machine | None = None) -> P
         name: d for listing in listings if listing.local for name, d in listing.details.items()
     }
     return local.recommend(installed, machine or machines.detect())
+
+
+async def measure_local(config: Config, env: Mapping[str, str], name: str, digest: str) -> Measured:
+    """Time the local model `name` on this machine and keep the result. Only Ollama says how
+    fast it went, so only its models can be timed. Raises ModelError or ProviderError."""
+    provider, model_id = split(name)
+    info = providers(config).get(provider or "")
+    if info is None or info.name != "ollama":
+        raise ModelError(f"Only Ollama's models can be timed, and {name} isn't one.")
+    measured = await local.measure(info.endpoint(env), model_id)
+    local.save(config.home, name, digest, measured)
+    return measured

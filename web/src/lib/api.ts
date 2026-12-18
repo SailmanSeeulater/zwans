@@ -398,9 +398,11 @@ export interface ModelDetails {
   parameters: string;
   quant: string;
   context: number | null;
-  /** "fits", "tight", "slow", "too big", or "" when its size isn't known. */
+  /** "fits", "tight", "slow", "too big", "short context", or "" when nothing is known. */
   fit: string;
   fit_note: string;
+  /** Tokens a second, measured on this machine; null until `zwans recommend --measure`. */
+  speed?: number | null;
 }
 
 /** The whole list of models, with the computer the local ones would run on. */

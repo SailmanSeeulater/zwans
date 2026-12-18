@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -10,8 +11,9 @@ import pytest
 from zwans.config import Config
 from zwans.machine import GB, Machine
 from zwans.providers import local
-from zwans.providers.catalog import list_all, pick_local
-from zwans.providers.local import Details, fit, kinds_of, recommend
+from zwans.providers.base import ProviderError
+from zwans.providers.catalog import ModelError, list_all, measure_local, pick_local
+from zwans.providers.local import Details, Measured, fit, fitted, kinds_of, recommend
 from zwans.providers.openai_compat import Endpoint
 
 MAC = Machine("macOS", "Apple M5", 10, 32 * GB, gpu="Apple M5", unified=True, disk_free=500 * GB)
@@ -112,7 +114,8 @@ def test_a_model_that_fits_wins_over_a_larger_one_that_is_tight() -> None:
 
 def test_with_no_usable_model_it_says_so_and_still_suggests() -> None:
     pick = recommend(installed(chat=Details(("vision",), False, gb(7), "8B")), MAC)
-    assert pick.use is None and pick.why == "No model here can both call tools and fit in memory."
+    assert pick.use is None
+    assert pick.why == "No model here can call tools, fit in memory and hold a long conversation."
     assert [s.name for s in pick.pull] == ["qwen3.8:27b", "qwen3-coder:30b"]
     assert recommend({}, MAC).why == ""
 
@@ -147,6 +150,7 @@ TAGS: dict[str, Any] = {
         {
             "name": "qwen3-coder:30b",
             "size": 18556701140,
+            "digest": "abc",
             "details": {
                 "parameter_size": "30.5B",
                 "quantization_level": "Q4_K_M",
@@ -181,7 +185,7 @@ def test_ollama_says_what_each_model_is() -> None:
     endpoint = Endpoint(name="ollama", base_url="http://localhost:11434/v1")
     found = asyncio.run(local.ollama(endpoint, transport=httpx.MockTransport(ollama_server)))
     assert found["qwen3-coder:30b"] == Details(
-        ("coder", "instruct"), True, 18556701140, "30.5B", "Q4_K_M", 262144
+        ("coder", "instruct"), True, 18556701140, "30.5B", "Q4_K_M", 262144, digest="abc"
     )
     assert found["qwen3-coder:30b"].line == "coder · instruct · tools · 30.5B Q4_K_M · 19 GB"
     assert found["old:7b"] == Details(("vision",), False, 4700000000, "7B", "", 8192)
@@ -231,3 +235,158 @@ def test_the_listing_carries_each_local_models_details(monkeypatch: pytest.Monke
     }
     assert by_name["anthropic"].details == {}
     assert pick_local(listings, MAC).use == "ollama/qwen3-coder:30b"
+
+
+def test_a_model_that_cannot_hold_a_long_conversation_does_not_fit() -> None:
+    small = fitted(Details((), True, gb(7.4), context=16384), MAC)
+    assert small.fit == "short context"
+    assert small.fit_note == "holds 16,384 tokens of conversation, and agent work needs 32,000"
+    assert fitted(Details((), True, gb(4.7), context=32768), MAC).fit == "fits"
+    assert fitted(Details((), True, gb(4.7)), MAC).fit == "fits"  # unknown isn't short
+    # Too big for the memory is the first thing to say, whatever its context.
+    assert fitted(Details((), True, gb(36), context=8192), MAC).fit == "too big"
+    assert recommend(installed(a=Details((), True, gb(7.4), "8B", context=16384)), MAC).use is None
+
+
+def test_a_server_that_runs_a_model_with_a_short_context_is_told_how_to_fix_it() -> None:
+    timed = fitted(Details((), True, gb(4.7), context=131072, speed=40.0, served=4096), MAC)
+    assert timed.fit == "short context"
+    assert "runs it with 4,096 tokens" in timed.fit_note
+    assert "OLLAMA_CONTEXT_LENGTH=32768" in timed.fit_note
+
+
+def test_a_measured_speed_beats_the_arithmetic() -> None:
+    fast = fitted(Details((), True, gb(18.6), speed=51.9, served=32768, on_gpu=1.0), MAC)
+    assert fast.fit == "fits"
+    assert fast.fit_note == (
+        "needs about 21 GB of this machine's 32 GB; measured at 52 tokens a second"
+    )
+    assert fast.line == "tools · 19 GB · 52 tok/s · fits"
+    slow = fitted(Details((), True, gb(18.6), speed=3.44, on_gpu=0.6), MAC)
+    assert slow.fit == "slow" and slow.line == "tools · 19 GB · 3.4 tok/s · slow"
+    assert slow.fit_note == (
+        "measured at 3.4 tokens a second, with 40% of it on the processor: "
+        "under 10 is slow for agent work"
+    )
+    # The arithmetic expected a crawl on a machine with no card; the clock says otherwise.
+    assert fit(gb(1.9), NO_CARD)[0] == "slow"
+    quick = fitted(Details((), True, gb(1.9), speed=14.0), NO_CARD)
+    assert quick.fit == "fits" and quick.fit_note == "measured at 14 tokens a second"
+    # Tight is about memory, which a good speed doesn't change.
+    assert fitted(Details((), True, gb(23), speed=30.0), MAC).fit == "tight"
+
+
+def test_the_pick_passes_over_a_model_measured_as_slow() -> None:
+    have = installed(
+        big=Details((), True, gb(18), "27B", speed=4.0),
+        small=Details((), True, gb(4.7), "7B", speed=26.0),
+    )
+    pick = recommend(have, MAC)
+    assert pick.use == "ollama/small"
+    assert pick.why == (
+        "The largest model here that can call tools and fits in memory, at 26 tokens a second."
+    )
+
+
+def timing_server(
+    loaded_before: bool, answer: dict[str, Any], status: int = 200
+) -> tuple[httpx.MockTransport, list[dict[str, Any]]]:
+    """An Ollama that runs one model, with what it was asked to generate."""
+    asked: list[dict[str, Any]] = []
+    state = {"loaded": loaded_before}
+    running = {"name": "m:1b", "size": 1000, "size_vram": 750, "context_length": 32768}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": [running] if state["loaded"] else []})
+        body = json.loads(request.content)
+        asked.append(body)
+        if body.get("keep_alive") == 0:
+            state["loaded"] = False
+            return httpx.Response(200, json={"done": True})
+        state["loaded"] = status == 200
+        return httpx.Response(status, json=answer)
+
+    return httpx.MockTransport(handle), asked
+
+
+ENDPOINT = Endpoint(name="ollama", base_url="http://localhost:11434/v1")
+TIMED = {"eval_count": 96, "eval_duration": 2_000_000_000}
+
+
+def test_a_model_is_timed_with_a_short_prompt_then_unloaded() -> None:
+    transport, asked = timing_server(False, TIMED)
+    found = asyncio.run(local.measure(ENDPOINT, "m:1b", transport=transport))
+    assert found == Measured(speed=48.0, served=32768, on_gpu=0.75)
+    assert asked[0]["model"] == "m:1b" and asked[0]["options"]["num_predict"] == 96
+    assert asked[1] == {"model": "m:1b", "keep_alive": 0}
+
+
+def test_a_model_that_was_already_loaded_is_left_loaded() -> None:
+    transport, asked = timing_server(True, TIMED)
+    asyncio.run(local.measure(ENDPOINT, "m:1b", transport=transport))
+    assert len(asked) == 1
+
+
+def test_a_model_that_cannot_be_timed_says_why() -> None:
+    transport, _ = timing_server(False, {"error": "model 'm:1b' not found"}, status=404)
+    with pytest.raises(ProviderError, match="model 'm:1b' not found"):
+        asyncio.run(local.measure(ENDPOINT, "m:1b", transport=transport))
+    transport, _ = timing_server(False, {"eval_count": 2, "eval_duration": 5})
+    with pytest.raises(ProviderError, match="too little to time"):
+        asyncio.run(local.measure(ENDPOINT, "m:1b", transport=transport))
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(ProviderError, match="Couldn't time m:1b"):
+        asyncio.run(local.measure(ENDPOINT, "m:1b", transport=httpx.MockTransport(refuse)))
+
+
+def test_a_measurement_is_kept_and_dropped_when_the_model_changes(tmp_path: Path) -> None:
+    assert local.saved(tmp_path) == {}
+    local.save(tmp_path / "home", "ollama/m:1b", "abc", Measured(48.0, 32768, 1.0))
+    local.save(tmp_path / "home", "ollama/n:2b", "def", Measured(12.5))
+    kept = local.saved(tmp_path / "home")
+    assert set(kept) == {"ollama/m:1b", "ollama/n:2b"} and kept["ollama/m:1b"]["speed"] == 48.0
+    same = local.with_measured(Details(digest="abc"), kept["ollama/m:1b"])
+    assert (same.speed, same.served, same.on_gpu) == (48.0, 32768, 1.0)
+    # Pulled again since: it's another build, and the old timing says nothing of it.
+    assert local.with_measured(Details(digest="new"), kept["ollama/m:1b"]).speed is None
+    assert local.with_measured(Details(), {"speed": 9.0, "digest": ""}).speed is None
+    assert local.with_measured(Details(digest="abc"), None).speed is None
+    (tmp_path / "home" / "measured.json").write_text("not json")
+    assert local.saved(tmp_path / "home") == {}
+    (tmp_path / "home" / "measured.json").write_text("[1, 2]")
+    assert local.saved(tmp_path / "home") == {}
+
+
+def test_timing_a_model_keeps_the_result_for_the_listing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_measure(endpoint: Endpoint, model_id: str) -> Measured:
+        assert endpoint.name == "ollama" and model_id == "qwen3-coder:30b"
+        return Measured(51.9, 32768, 1.0)
+
+    async def fake_list(endpoint: Endpoint, timeout: float = 3.0) -> list[str]:
+        if endpoint.name == "ollama":
+            return ["qwen3-coder:30b"]
+        raise ProviderError("refused")
+
+    async def fake_ollama(endpoint: Endpoint, timeout: float = 2.0) -> dict[str, Details]:
+        return {"qwen3-coder:30b": Details(("coder",), True, gb(18.6), "30.5B", digest="abc")}
+
+    monkeypatch.setattr("zwans.providers.catalog.local.measure", fake_measure)
+    monkeypatch.setattr("zwans.providers.catalog.list_models", fake_list)
+    monkeypatch.setattr("zwans.providers.catalog.local.ollama", fake_ollama)
+    config = Config(home=tmp_path)
+    name = "ollama/qwen3-coder:30b"
+    assert asyncio.run(measure_local(config, {}, name, "abc")).speed == 51.9
+    listings = asyncio.run(list_all(config, {}, machine=MAC))
+    details = next(item for item in listings if item.provider == "ollama").details[name]
+    assert (
+        details.speed == 51.9 and details.line == "coder · tools · 30.5B · 19 GB · 52 tok/s · fits"
+    )
+    assert "at 52 tokens a second" in pick_local(listings, MAC).why
+    with pytest.raises(ModelError, match="Only Ollama's models can be timed"):
+        asyncio.run(measure_local(config, {}, "lmstudio/some-model", ""))

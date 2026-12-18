@@ -132,6 +132,7 @@ machine, hosted open models, rented GPUs and other labs' APIs. Name such a model
 zwans models                                   # every provider, and what's ready
 zwans models openrouter                        # one provider's whole list
 zwans recommend                                # which local model suits this machine
+zwans recommend --measure                      # the same, after timing each model
 zwans --model ollama/qwen3-coder:30b           # a model on this machine, free
 zwans --model openrouter/qwen/qwen3-coder      # a hosted open model
 ```
@@ -152,11 +153,13 @@ and names up to two more worth pulling:
 This machine: Apple M5 · 32 GB shared with graphics
 
 ollama: Ollama, on this machine
-  ollama/qwen2.5-coder:7b  coder · instruct · tools · 7.6B Q4_K_M · 4.7 GB · fits
-  ollama/qwen3-coder:30b  coder · instruct · tools · 30.5B Q4_K_M · 19 GB · fits
+  ollama/molmo3:8b  vision · no tools · nvfp4 · 7.4 GB · 18 tok/s · short context
+    holds 16,384 tokens of conversation, and agent work needs 32,000
+  ollama/qwen2.5-coder:7b  coder · instruct · tools · 7.6B Q4_K_M · 4.7 GB · 26 tok/s · fits
+  ollama/qwen3-coder:30b  coder · instruct · tools · 30.5B Q4_K_M · 19 GB · 52 tok/s · fits
 
 Use ollama/qwen3-coder:30b
-  The largest model here that can call tools and fits in memory, and it's trained for code.
+  The largest model here that can call tools and fits in memory, at 52 tokens a second, and it's trained for code.
 
 Worth pulling
   ollama pull qwen3.8:27b  vision · thinking · tools · 19 GB · fits
@@ -173,11 +176,23 @@ Worth pulling
   conversation. On Apple silicon it `fits` in three-quarters of the memory, is `tight` up to
   nine-tenths, and is `too big` past that. With a graphics card it `fits` in the card's own
   memory and is `slow` when part must run on the processor. With neither, every model is
-  `slow` or `too big`. This is arithmetic, not a measurement: Zwans doesn't run the model to
-  find out, and says nothing of its speed.
-- **The pick.** Only models that can call tools count, since an agent can't work without
-  them. One that fits beats one that's tight or slow, then the larger wins, with a coder
-  counted as a quarter larger. Size stands in for ability, which is only roughly true.
+  `slow` or `too big`. This is arithmetic, not a measurement.
+- **Context.** A model that can't hold 32,000 tokens of conversation is marked
+  `short context` and never picked, however well it fits: Zwans's own prompt and tools take
+  several thousand tokens before the task starts. The same goes for a model its server runs
+  with less than that, which timing finds out; the note then says how to raise it.
+- **Speed.** `zwans recommend --measure` times each of Ollama's models that could run here:
+  it runs one short prompt, reads how fast the tokens came, then unloads the model unless it
+  was already loaded. Seven models took a minute and a half on a 32 GB Mac. The results are
+  kept in `~/.zwans/measured.json` and shown as `52 tok/s` wherever models are listed; a
+  model pulled again is a new build, so its old timing is dropped. A measurement beats the
+  arithmetic: under 10 tokens a second is `slow` whatever the size said, and a model the
+  arithmetic called slow that measures faster `fits`. A short prompt is the best case, and a
+  long conversation runs slower.
+- **The pick.** Only models that can call tools and hold a long conversation count, since
+  an agent can't work without either. One that fits beats one that's tight or slow, then the
+  larger wins, with a coder counted as a quarter larger. Size stands in for ability, which is
+  only roughly true.
 - **Worth pulling** comes from a short list in `src/zwans/providers/local.py`, kept by hand
   and dated, so it goes stale: check ollama.com before trusting it for long.
 

@@ -4,7 +4,7 @@ import asyncio
 import io
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from enum import StrEnum
 from pathlib import Path
@@ -34,7 +34,7 @@ from zwans.cli.schedule import schedule_app
 from zwans.cli.serve import read_server_file, serve
 from zwans.cli.terminal_text import printable
 from zwans.command_runs import command_turn
-from zwans.config import ConfigError, load_settings
+from zwans.config import Config, ConfigError, load_settings
 from zwans.context.compaction import SUMMARY_HEADER
 from zwans.custom_commands import CustomCommand
 from zwans.events import TextDelta, ToolCallRequested, ToolResult, TurnEnded
@@ -45,8 +45,9 @@ from zwans.ext.agents import agent_folders, find_agents
 from zwans.messages import TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy import PolicyError
 from zwans.policy.engine import Approval, PermissionRequest
-from zwans.providers.catalog import list_all, pick_local
-from zwans.providers.local import CHECKED, disk_size
+from zwans.providers.base import ProviderError
+from zwans.providers.catalog import Listing, list_all, measure_local, pick_local
+from zwans.providers.local import CHECKED, disk_size, rate
 from zwans.runtime import OpenedSession, choose_agent, open_session
 from zwans.store import SessionError, SessionStore
 
@@ -267,12 +268,24 @@ def models(
 
 
 @app.command()
-def recommend() -> None:
+def recommend(
+    measure: Annotated[
+        bool,
+        typer.Option(
+            "--measure",
+            help="Time each local model that fits with a short prompt. A minute or two; "
+            "each model is loaded, timed and unloaded in turn.",
+        ),
+    ] = False,
+) -> None:
     """Check this machine and say which local model suits it."""
     try:
         config, env = load_settings()
         here = machine.detect()
         listings = asyncio.run(list_all(config, env, machine=here))
+        if measure:
+            _time_models(config, env, listings)
+            listings = asyncio.run(list_all(config, env, machine=here))
     except ConfigError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(2) from exc
@@ -280,6 +293,7 @@ def recommend() -> None:
     if here.disk_free is not None:
         typer.secho(f"  {machine.gigabytes(here.disk_free)} of disk free", dim=True)
     local = [listing for listing in listings if listing.local and listing.details]
+    untimed = False
     if not local:
         typer.echo("\nNo local server answered. Start Ollama, then run this again.")
     for listing in local:
@@ -288,6 +302,7 @@ def recommend() -> None:
             typer.echo(f"  {name}" + typer.style(f"  {details.line}", dim=True))
             if details.fit and details.fit != "fits":
                 typer.secho(f"    {details.fit_note}", dim=True)
+            untimed = untimed or (details.speed is None and details.fit not in ("", "too big"))
     pick = pick_local(listings, here)
     if pick.use:
         typer.echo(f"\n{typer.style('Use', bold=True)} {typer.style(pick.use, fg='green')}")
@@ -303,10 +318,34 @@ def recommend() -> None:
             typer.secho(f"    {item.fit_note}", dim=True)
         typer.secho(f"  From a short list kept by hand, last checked {CHECKED}.", dim=True)
     typer.secho(
-        "\nWhether a model fits is an estimate from its size, not a measurement, and says "
-        "nothing of its speed.",
+        "\nWhether a model fits is an estimate from its size. Its speed is measured with a "
+        "short prompt, and a long conversation runs slower."
+        + ("\n`zwans recommend --measure` times the models that haven't been." if untimed else ""),
         dim=True,
     )
+
+
+def _time_models(config: Config, env: Mapping[str, str], listings: Sequence[Listing]) -> None:
+    """Time each of Ollama's models that could run here, saying how each went."""
+    todo = [
+        (name, details)
+        for listing in listings
+        if listing.provider == "ollama"
+        for name, details in listing.details.items()
+        if details.fit != "too big"
+    ]
+    if not todo:
+        typer.echo("Nothing to time: Ollama has no model that fits this machine.\n")
+    for name, details in todo:
+        typer.echo(f"Timing {name}… ", nl=False)
+        try:
+            timed = asyncio.run(measure_local(config, env, name, details.digest))
+        except (ConfigError, ProviderError) as exc:
+            typer.secho(f"skipped. {exc}", fg="yellow")
+            continue
+        typer.echo(f"{rate(timed.speed)} tokens a second")
+    if todo:
+        typer.echo()
 
 
 @app.command()

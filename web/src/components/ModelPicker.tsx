@@ -3,7 +3,7 @@
 import { ChevronDown, Cpu } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type ModelList, type ModelListing } from "@/lib/api";
-import { aboutModel, diskSize, marks } from "@/lib/models";
+import { aboutModel, diskSize, marks, speedOf } from "@/lib/models";
 
 interface Props {
   model: string;
@@ -120,6 +120,7 @@ export function ModelMenu({ model, onChoose, onError, onDone }: MenuProps) {
     const details = listing.details?.[name];
     const about = details ? marks(details) : [];
     const size = details?.size ? diskSize(details.size) : "";
+    const speed = details?.speed ? speedOf(details.speed) : "";
     // That a model fits goes without saying; that it's tight, slow or too big doesn't.
     const fit = details?.fit && details.fit !== "fits" ? details.fit : "";
     const suits = pick?.use === name;
@@ -134,9 +135,9 @@ export function ModelMenu({ model, onChoose, onError, onDone }: MenuProps) {
       >
         <span className="model-name mono">{name}</span>
         {suits && <span className="model-suits">suits this machine</span>}
-        {(about.length > 0 || size || fit) && (
+        {(about.length > 0 || size || speed || fit) && (
           <span className="model-about">
-            {[...about, size].filter(Boolean).join(" · ")}
+            {[...about, size, speed].filter(Boolean).join(" · ")}
             {fit && <span className="model-fit"> · {fit}</span>}
           </span>
         )}

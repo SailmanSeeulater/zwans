@@ -18,6 +18,11 @@ export function diskSize(bytes: number): string {
   return `${gb >= 10 ? Math.round(gb) : gb.toFixed(1)} GB`;
 }
 
+/** Tokens a second as a number worth reading: "52 tok/s", or "3.4 tok/s" when it's that slow. */
+export function speedOf(speed: number): string {
+  return `${speed >= 9.95 ? Math.round(speed) : speed.toFixed(1)} tok/s`;
+}
+
 /** A model's kinds and whether it calls tools, as the short marks beside its name. */
 export function marks(details: Pick<ModelDetails, "kinds" | "tools">): string[] {
   const found = [...details.kinds];

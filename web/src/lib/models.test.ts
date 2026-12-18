@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelDetails } from "./api";
-import { aboutModel, diskSize, marks } from "./models";
+import { aboutModel, diskSize, marks, speedOf } from "./models";
 
 const details = (over: Partial<ModelDetails>): ModelDetails => ({
   kinds: [],
@@ -19,6 +19,14 @@ describe("diskSize", () => {
     expect(diskSize(18_556_701_140)).toBe("19 GB");
     expect(diskSize(4_700_000_000)).toBe("4.7 GB");
     expect(diskSize(274_000_000)).toBe("274 MB");
+  });
+});
+
+describe("speedOf", () => {
+  it("rounds a fast model and keeps a decimal for a slow one", () => {
+    expect(speedOf(51.9)).toBe("52 tok/s");
+    expect(speedOf(3.44)).toBe("3.4 tok/s");
+    expect(speedOf(9.96)).toBe("10 tok/s");
   });
 });
 
