@@ -26,6 +26,7 @@ from zwans.cli.commands import COMMANDS, Commands, Quit, Reopen, Send, is_comman
 from zwans.cli.copies import session_app
 from zwans.cli.evals import eval_app
 from zwans.cli.input import MENTIONED, Command, Composer, echoing, expand_mentions
+from zwans.cli.mcp_check import check_servers
 from zwans.cli.race import race
 from zwans.cli.render import Renderer
 from zwans.cli.room import room
@@ -299,6 +300,17 @@ def _short_path(path: str, width: int) -> str:
     if path == home or path.startswith(home + os.sep):
         path = "~" + path[len(home) :]
     return path if len(path) <= width else "…" + path[-(width - 1) :]
+
+
+@app.command("mcp")
+def mcp_command(workspace: Workspace = Path(".")) -> None:
+    """Start each MCP server in the config and list its tools, to check they work."""
+    try:
+        config, env = load_settings()
+    except ConfigError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(2) from exc
+    raise typer.Exit(check_servers(config, env, workspace))
 
 
 @app.command()

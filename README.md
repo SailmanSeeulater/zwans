@@ -574,6 +574,22 @@ starts (when and how to use its tools) go in the system prompt, marked as that s
 to 2,000 characters each; small local models rarely work out when a tool applies from its
 name alone. MCP tools are always offered, never left for `ToolSearch` to load.
 
+`zwans mcp` checks them: it starts each server, lists its tools with a ✎ on the ones that
+can change things (and so ask), and says why one didn't start and where its log is. MCP
+servers come only from your own config, never from a project's files, since starting one
+runs its command.
+
+[Zands](https://github.com/SailmanSeeulater/Zands), a local news index, is one such server:
+news search, today's digest, and live data (weather, currencies, holidays, papers) from free
+public APIs. Its `call_api` fetches any public URL, so it asks each time; an `allow` rule for
+it would let a prompt-injected model send what it read to any address without asking.
+
+```toml
+[mcp_servers.zands]
+command = "uv"
+args = ["--directory", "/path/to/Zands", "run", "--quiet", "zands", "mcp"]
+```
+
 ### MCP Apps
 
 A tool from an MCP server can show its result as an interactive view, such as a chart, a
