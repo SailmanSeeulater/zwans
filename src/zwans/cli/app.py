@@ -14,7 +14,7 @@ import typer
 from prompt_toolkit.input import Input, create_input
 from prompt_toolkit.input.typeahead import get_typeahead
 
-from zwans import __version__, races, replay, transcript
+from zwans import __version__, machine, races, replay, transcript
 from zwans.cli.approval import (
     can_prompt,
     load_with_trust,
@@ -45,7 +45,8 @@ from zwans.ext.agents import agent_folders, find_agents
 from zwans.messages import TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy import PolicyError
 from zwans.policy.engine import Approval, PermissionRequest
-from zwans.providers.catalog import list_all
+from zwans.providers.catalog import list_all, pick_local
+from zwans.providers.local import CHECKED, disk_size
 from zwans.runtime import OpenedSession, choose_agent, open_session
 from zwans.store import SessionError, SessionStore
 
@@ -254,13 +255,58 @@ def models(
         note = f" ({listing.note})" if listing.note else ""
         typer.echo(f"{typer.style(listing.provider, bold=True)}: {listing.about}, {state}{note}")
         for name in listing.models:
-            typer.echo(f"  {name}")
+            about = listing.details[name].line if name in listing.details else ""
+            typer.echo(f"  {name}" + (typer.style(f"  {about}", dim=True) if about else ""))
     if provider is None:
         typer.secho(
             '\nUse one with --model, /model, or model = "..." in the config. Other providers\' '
-            "models are <provider>/<model ID>; add your own under [providers.<name>].",
+            "models are <provider>/<model ID>; add your own under [providers.<name>].\n"
+            "`zwans recommend` says which local model suits this machine.",
             dim=True,
         )
+
+
+@app.command()
+def recommend() -> None:
+    """Check this machine and say which local model suits it."""
+    try:
+        config, env = load_settings()
+        here = machine.detect()
+        listings = asyncio.run(list_all(config, env, machine=here))
+    except ConfigError as exc:
+        typer.secho(str(exc), fg="red", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"{typer.style('This machine', bold=True)}: {here.summary}")
+    if here.disk_free is not None:
+        typer.secho(f"  {machine.gigabytes(here.disk_free)} of disk free", dim=True)
+    local = [listing for listing in listings if listing.local and listing.details]
+    if not local:
+        typer.echo("\nNo local server answered. Start Ollama, then run this again.")
+    for listing in local:
+        typer.echo(f"\n{typer.style(listing.provider, bold=True)}: {listing.about}")
+        for name, details in listing.details.items():
+            typer.echo(f"  {name}" + typer.style(f"  {details.line}", dim=True))
+            if details.fit and details.fit != "fits":
+                typer.secho(f"    {details.fit_note}", dim=True)
+    pick = pick_local(listings, here)
+    if pick.use:
+        typer.echo(f"\n{typer.style('Use', bold=True)} {typer.style(pick.use, fg='green')}")
+        typer.secho(f"  {pick.why}", dim=True)
+        typer.secho(f'  zwans --model {pick.use}, or model = "{pick.use}" in the config', dim=True)
+    elif pick.why:
+        typer.echo(f"\n{pick.why}")
+    if pick.pull:
+        typer.echo(f"\n{typer.style('Worth pulling', bold=True)}")
+        for item in pick.pull:
+            kinds = " · ".join([*item.kinds, "tools", disk_size(item.size), item.fit])
+            typer.echo(f"  ollama pull {item.name}" + typer.style(f"  {kinds}", dim=True))
+            typer.secho(f"    {item.fit_note}", dim=True)
+        typer.secho(f"  From a short list kept by hand, last checked {CHECKED}.", dim=True)
+    typer.secho(
+        "\nWhether a model fits is an estimate from its size, not a measurement, and says "
+        "nothing of its speed.",
+        dim=True,
+    )
 
 
 @app.command()

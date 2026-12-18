@@ -131,6 +131,7 @@ machine, hosted open models, rented GPUs and other labs' APIs. Name such a model
 ```bash
 zwans models                                   # every provider, and what's ready
 zwans models openrouter                        # one provider's whole list
+zwans recommend                                # which local model suits this machine
 zwans --model ollama/qwen3-coder:30b           # a model on this machine, free
 zwans --model openrouter/qwen/qwen3-coder      # a hosted open model
 ```
@@ -140,6 +141,43 @@ switches back; the conversation carries over both ways. In the web UI, the model
 session's header opens a menu that does the same, and the same menu at the foot of the home
 screen chooses the model before a session or chat starts. It lists Claude's models, whatever your
 local servers have, and takes any `<provider>/<model ID>` you type.
+
+**Which local model to use.** `zwans recommend` reads this machine (its chip, its memory,
+its graphics card and the free disk), then says which of the models you already have to use
+and names up to two more worth pulling:
+
+```text
+This machine: Apple M5 · 32 GB shared with graphics
+
+ollama: Ollama, on this machine
+  ollama/qwen2.5-coder:7b  coder · instruct · tools · 7.6B Q4_K_M · 4.7 GB · fits
+  ollama/qwen3-coder:30b  coder · instruct · tools · 30.5B Q4_K_M · 19 GB · fits
+
+Use ollama/qwen3-coder:30b
+  The largest model here that can call tools and fits in memory, and it's trained for code.
+
+Worth pulling
+  ollama pull qwen3.8:27b  vision · thinking · tools · 19 GB · fits
+```
+
+- **Kinds.** Each model is marked with what it is: `coder` (trained for code), `vision`
+  (reads images as well as text, which is what multimodal means in practice), `thinking`
+  (reasons before answering), `instruct` (tuned to follow instructions, not a base model),
+  `abliterated` or `uncensored` (refusals removed or reduced), and `tools` or `no tools`.
+  Ollama says what each of its models can do, and its file says what it was tuned for.
+  Other servers give only a name, so for them the kinds are read from the name, and a
+  name is a hint. `zwans models` and `/model` show the same marks.
+- **Fits.** A model needs about its file's size, a tenth more, and 1.5 GB for the
+  conversation. On Apple silicon it `fits` in three-quarters of the memory, is `tight` up to
+  nine-tenths, and is `too big` past that. With a graphics card it `fits` in the card's own
+  memory and is `slow` when part must run on the processor. With neither, every model is
+  `slow` or `too big`. This is arithmetic, not a measurement: Zwans doesn't run the model to
+  find out, and says nothing of its speed.
+- **The pick.** Only models that can call tools count, since an agent can't work without
+  them. One that fits beats one that's tight or slow, then the larger wins, with a coder
+  counted as a quarter larger. Size stands in for ability, which is only roughly true.
+- **Worth pulling** comes from a short list in `src/zwans/providers/local.py`, kept by hand
+  and dated, so it goes stale: check ollama.com before trusting it for long.
 
 | Provider | Where | Key |
 |---|---|---|

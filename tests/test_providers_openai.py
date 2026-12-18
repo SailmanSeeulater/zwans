@@ -444,7 +444,11 @@ def test_listing_asks_local_servers_and_skips_remote_ones(monkeypatch: pytest.Mo
             return ["nomic-embed-text:latest", "qwen3:8b"]
         raise ProviderError("refused")
 
+    async def no_details(endpoint: Endpoint, timeout: float = 2.0) -> dict[str, Any]:
+        return {}
+
     monkeypatch.setattr("zwans.providers.catalog.list_models", fake_list)
+    monkeypatch.setattr("zwans.providers.catalog.local.ollama", no_details)
     listings = {item.provider: item for item in asyncio.run(list_all(Config(), KEY))}
     assert listings["anthropic"].ready and "claude-opus-5-5" in listings["anthropic"].models
     assert listings["ollama"].models == ["ollama/qwen3:8b"] and listings["ollama"].ready

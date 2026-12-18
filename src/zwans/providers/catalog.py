@@ -8,14 +8,18 @@ it, slashes and all, as "openrouter/qwen/qwen3-coder" or "ollama/qwen3-coder:30b
 """
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
+from zwans import machine as machines
 from zwans import pricing
 from zwans.config import CREDENTIAL_HINTS, CREDENTIAL_VARS, Config, ConfigError
+from zwans.machine import Machine
 from zwans.pricing import Price
+from zwans.providers import local
 from zwans.providers.base import ProviderError
+from zwans.providers.local import Details, Pick
 from zwans.providers.openai_compat import Endpoint, list_models
 
 ANTHROPIC = "anthropic"
@@ -278,13 +282,22 @@ class Listing:
     ready: bool  # its models can be used now, as far as Zwans can tell
     note: str = ""  # why it isn't ready, or how to see more
     local: bool = False
+    # What's known of each model, by its full name: its kinds, and for Ollama's its size and
+    # whether it fits this machine.
+    details: dict[str, Details] = field(default_factory=dict)
 
 
 async def list_all(
-    config: Config, env: Mapping[str, str], only: str | None = None, timeout: float = 2.0
+    config: Config,
+    env: Mapping[str, str],
+    only: str | None = None,
+    timeout: float = 2.0,
+    machine: Machine | None = None,
 ) -> list[Listing]:
     """Every provider and its models. Servers on this machine are asked what they have;
-    remote ones only when `only` names them, since some list hundreds."""
+    remote ones only when `only` names them, since some list hundreds. `machine` is the
+    computer the local models would run on: this one, unless a test says otherwise."""
+    here = machine or machines.detect()
     listings: list[Listing] = []
     if only in (None, ANTHROPIC):
         var = CREDENTIAL_VARS[config.auth]
@@ -313,13 +326,26 @@ async def list_all(
             return Listing(info.name, info.about, configured, False, note, info.local)
         chat = [m for m in found if m not in info.models and not is_embedding(m)]
         models = configured + [f"{info.name}/{m}" for m in chat]
+        known = await local.ollama(info.endpoint(env), timeout) if info.name == "ollama" else {}
+        details = {
+            f"{info.name}/{m}": local.fitted(known.get(m) or Details(local.kinds_of(m)), here)
+            for m in [*info.models, *chat]
+        }
         note = ""
         if not models:
             note = "no models yet" + (
                 ": `ollama pull <model>` gets one" if info.name == "ollama" else ""
             )
-        return Listing(info.name, info.about, models, bool(models), note, info.local)
+        return Listing(info.name, info.about, models, bool(models), note, info.local, details)
 
     chosen = [info for name, info in known.items() if only in (None, name)]
     listings += await asyncio.gather(*(one(info) for info in chosen))
     return listings
+
+
+def pick_local(listings: Sequence[Listing], machine: Machine | None = None) -> Pick:
+    """Which of the models on this machine to use, and what else is worth pulling."""
+    installed = {
+        name: d for listing in listings if listing.local for name, d in listing.details.items()
+    }
+    return local.recommend(installed, machine or machines.detect())

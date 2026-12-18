@@ -62,7 +62,17 @@ from pydantic import BaseModel, Field
 from starlette.types import Scope
 from starlette.websockets import WebSocketDisconnect
 
-from zwans import __version__, attachments, copies, races, replay, shipping, transcript, usage
+from zwans import (
+    __version__,
+    attachments,
+    copies,
+    machine,
+    races,
+    replay,
+    shipping,
+    transcript,
+    usage,
+)
 from zwans import demo as zwans_demo
 from zwans.attachments import AttachmentError
 from zwans.config import ConfigError
@@ -75,7 +85,7 @@ from zwans.images import ImageError, image_block, media_type
 from zwans.mcp.client import McpError
 from zwans.messages import ContentBlock, ImageBlock, ToolResultBlock
 from zwans.policy.rules import Mode, PolicyError
-from zwans.providers.catalog import canonical, list_all, register_prices, resolve
+from zwans.providers.catalog import canonical, list_all, pick_local, register_prices, resolve
 from zwans.races import RaceError
 from zwans.redo import RedoError
 from zwans.room import AgentSpec, RoomError
@@ -469,7 +479,13 @@ def create_app(settings: ServerSettings) -> FastAPI:
             listings = await list_all(settings.config, settings.env, only=provider)
         except ConfigError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
-        return {"providers": [dataclasses.asdict(listing) for listing in listings]}
+        found: dict[str, Any] = {"providers": [dataclasses.asdict(listing) for listing in listings]}
+        if provider is None:
+            # With the whole list goes the computer it would run on, and which to use here.
+            here = machine.detect()
+            found["machine"] = {**dataclasses.asdict(here), "summary": here.summary}
+            found["pick"] = dataclasses.asdict(pick_local(listings, here))
+        return found
 
     @api.get("/sessions/{session_id}/turns")
     async def undoable_turns(session_id: str) -> dict[str, Any]:

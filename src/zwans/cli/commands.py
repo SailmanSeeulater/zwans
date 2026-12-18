@@ -594,5 +594,9 @@ async def _print_models(config: Config, env: Mapping[str, str], current: str) ->
         about = f"  ({listing.note})" if listing.note else ""
         typer.secho(f"  {listing.provider}: {listing.about}{about}", dim=not listing.ready)
         for model in listing.models:
-            typer.echo(f"    {model}{'  (current)' if model == current else ''}")
+            about_model = listing.details[model].line if model in listing.details else ""
+            typer.echo(
+                f"    {model}{'  (current)' if model == current else ''}"
+                + (typer.style(f"  {about_model}", dim=True) if about_model else "")
+            )
     _say("Other providers' models: <provider>/<model>. `zwans models` lists them all.")
