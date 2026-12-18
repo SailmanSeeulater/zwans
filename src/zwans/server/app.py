@@ -34,6 +34,7 @@ import binascii
 import contextlib
 import dataclasses
 import json
+import os
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -58,6 +59,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.types import Scope
 from starlette.websockets import WebSocketDisconnect
 
 from zwans import __version__, attachments, copies, races, replay, shipping, transcript, usage
@@ -764,7 +766,7 @@ def create_app(settings: ServerSettings) -> FastAPI:
             live.unsubscribe(queue)
 
     if settings.web_dir is not None and settings.web_dir.is_dir():
-        app.mount("/", StaticFiles(directory=settings.web_dir, html=True), name="web")
+        app.mount("/", WebUI(directory=settings.web_dir, html=True), name="web")
     else:
 
         @app.get("/", response_class=HTMLResponse)
@@ -772,6 +774,25 @@ def create_app(settings: ServerSettings) -> FastAPI:
             return NO_UI
 
     return app
+
+
+class WebUI(StaticFiles):
+    """The built UI. Its scripts and styles are named by their contents, so those can be kept
+    for good; everything else is asked about each time, so an updated Zwans shows its new UI
+    and not the one the browser kept."""
+
+    def file_response(
+        self,
+        full_path: str | os.PathLike[str],
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        hashed = scope["path"].startswith("/_next/static/")
+        keep = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        response.headers["Cache-Control"] = keep
+        return response
 
 
 def _credential_problem(settings: ServerSettings) -> str | None:

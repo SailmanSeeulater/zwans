@@ -1,14 +1,16 @@
 "use client";
 
-import { ChartColumn, Check, Download, Flag, Command, Gauge, Monitor, Palette, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, Upload, Users } from "lucide-react";
+import { ChartColumn, Check, Download, Ellipsis, Flag, Command, Gauge, Monitor, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, Upload, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, download, type ImportResult, type SavedSession, type SessionList, type SessionStatus } from "@/lib/api";
 import { shortcut, useIsMac } from "@/lib/platform";
 import { arrange } from "@/lib/sessions";
+import { closeDrawer, toggleSidebar } from "@/lib/sidebar";
 import { chooseTheme, readChoice, THEMES, type ThemeChoice } from "@/lib/theme";
 import { useApi, useHasToken } from "./useApi";
+import { useSidebarShows } from "./useSidebar";
 import { StatusDot } from "./Working";
 import { livenessOf, type Liveness } from "@/lib/working";
 
@@ -27,8 +29,8 @@ interface Row {
   state: Liveness | null; // null for a session that isn't open
 }
 
-/** The left column: new session, the pinned, open and recent sessions with a search box over
- * all of them, evals, and the theme. */
+/** The left column. Its top strip, which the window's buttons sit in on the desktop, and its
+ * foot stay put; only the sessions between them scroll. */
 export function Sidebar() {
   const path = usePathname();
   const currentId = useSearchParams().get("id");
@@ -37,10 +39,14 @@ export function Sidebar() {
   const mac = useIsMac();
   const { data, reload } = useApi<SessionList>(hasToken ? "/api/sessions" : null, REFRESH_MS);
   const [asking, setAsking] = useState<string | null>(null); // the session a delete is being confirmed for
+  const [acting, setActing] = useState<string | null>(null); // the session whose actions show
   const [editing, setEditing] = useState<string | null>(null); // the session being renamed
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
+
+  // In a narrow window the sidebar is a drawer: it closes once it has taken you somewhere.
+  useEffect(() => closeDrawer(), [path, currentId]);
   // An export whose folder isn't on this machine, waiting for one to be chosen.
   const [placing, setPlacing] = useState<{ data: unknown; workspace: string } | null>(null);
 
@@ -146,6 +152,12 @@ export function Sidebar() {
     await importSession(data);
   };
 
+  // Every action folds the row's actions away again.
+  const act = (action: () => void) => {
+    setActing(null);
+    action();
+  };
+
   const row = (r: Row, extra = "") => {
     const current = path.startsWith("/session") && currentId === r.id;
     const body = (
@@ -197,39 +209,53 @@ export function Sidebar() {
           </button>
         )}
         {editing !== r.id && asking !== r.id && (
-          <span className="sidebar-actions">
+          <button
+            className="sidebar-action sidebar-more"
+            onClick={() => setActing(acting === r.id ? null : r.id)}
+            aria-expanded={acting === r.id}
+            aria-label={`Actions for ${r.title}`}
+            title="Pin, rename, export or delete"
+          >
+            <Ellipsis size={14} aria-hidden="true" />
+          </button>
+        )}
+        {acting === r.id && editing !== r.id && asking !== r.id && (
+          <span className="sidebar-actions" role="group" aria-label={`Actions for ${r.title}`}>
             <button
               className="sidebar-action"
-              onClick={() => void mark(r.id, { pinned: !r.pinned }, r.pinned ? "unpin it" : "pin it")}
+              onClick={() => act(() => void mark(r.id, { pinned: !r.pinned }, r.pinned ? "unpin it" : "pin it"))}
               aria-label={`${r.pinned ? "Unpin" : "Pin"} ${r.title}`}
-              aria-pressed={r.pinned}
               title={r.pinned ? "Unpin" : "Pin to the top"}
             >
               {r.pinned ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
+              {r.pinned ? "Unpin" : "Pin"}
             </button>
             <button
               className="sidebar-action"
-              onClick={() => setEditing(r.id)}
+              onClick={() => act(() => setEditing(r.id))}
               aria-label={`Rename ${r.title}`}
               title="Rename"
             >
               <Pencil size={13} aria-hidden="true" />
+              Rename
             </button>
             <button
               className="sidebar-action"
-              onClick={() => void exportSession(r.id)}
+              onClick={() => act(() => void exportSession(r.id))}
               aria-label={`Export ${r.title}`}
               title="Export: save this session as a JSON file, to import here or on another machine. Keys and tokens are masked."
             >
               <Download size={13} aria-hidden="true" />
+              Export
             </button>
             <button
               className="sidebar-action sidebar-delete"
-              onClick={() => setAsking(r.id)}
+              onClick={() => act(() => setAsking(r.id))}
               aria-label={`Delete ${r.title}`}
               title="Delete this session. The files it changed stay."
             >
               <Trash2 size={13} aria-hidden="true" />
+              Delete
             </button>
           </span>
         )}
@@ -252,6 +278,7 @@ export function Sidebar() {
   return (
     <nav className="sidebar glass" aria-label="Zwans">
       <div className="sidebar-brand">Zwans</div>
+      <div className="sidebar-top">
       <Link href="/" className="sidebar-link" aria-current={path === "/" ? "page" : undefined}>
         <Plus size={16} aria-hidden="true" />
         New session
@@ -284,7 +311,9 @@ export function Sidebar() {
           />
         </label>
       )}
+      </div>
 
+      <div className="sidebar-scroll">
       {shown.found ? (
         <>
           <p className="sidebar-heading">
@@ -363,7 +392,10 @@ export function Sidebar() {
         </p>
       )}
 
-      <p className="sidebar-heading">Workspace</p>
+      </div>
+
+      <div className="sidebar-foot">
+      <div className="sidebar-places">
       <Link href="/room/" className="sidebar-link" aria-current={path.startsWith("/room") ? "page" : undefined}>
         <Users size={16} aria-hidden="true" />
         Rooms
@@ -384,10 +416,39 @@ export function Sidebar() {
         <Settings size={16} aria-hidden="true" />
         Settings
       </Link>
-
-      <div className="sidebar-spacer" />
+      </div>
       <ThemeMenu />
+      </div>
     </nav>
+  );
+}
+
+/** The button that shows and hides the sidebar, at the window's top left whether it shows or
+ * not (beside the window's own buttons on the desktop), and the shade behind the drawer. */
+export function SidebarToggle() {
+  const mac = useIsMac();
+  const shows = useSidebarShows();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (event.key === "Escape" && document.documentElement.dataset.drawer) {
+        event.preventDefault(); // so it doesn't also stop the turn behind the drawer
+        closeDrawer();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  const what = shows ? "Hide the sidebar" : "Show the sidebar";
+  return (
+    <>
+      <div className="drawer-shade" onClick={closeDrawer} aria-hidden="true" />
+      <button className="sidebar-toggle" onClick={toggleSidebar} aria-expanded={shows} aria-label={what} title={`${what} (${shortcut(mac, "B")})`}>
+        <PanelLeft size={16} aria-hidden="true" />
+      </button>
+    </>
   );
 }
 

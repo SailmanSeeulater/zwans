@@ -554,19 +554,29 @@ pre,
    The columns run the full height of the window and meet at a 1px line: nothing floats
    with a gutter around it. The session's header is a bar across the top of the middle
    column and its composer is docked to the bottom; both are --bar tall, as is the bar on
-   top of the side pane, so their lines meet. In the desktop app the window's buttons sit
-   in the sidebar's top strip, which is as tall as the bars and drags the window. */
+   top of the side pane, so their lines meet. The sidebar starts with a strip as tall. In the
+   desktop app that strip holds the window's buttons and drags the window, and nothing ever
+   scrolls through it: text sliding under the buttons can't be read, and a drag area
+   swallows the pointer, so a list inside one won't scroll. */
 
 :root {
   --bar: 52px;
+  --corner: 12px; /* where the sidebar's button starts, from the window's left */
 }
 html[data-desktop] {
   --bar: 60px; /* the window's buttons are 12px tall, 24px from the top: centred in 60 */
+  --corner: 88px; /* past the window's three buttons */
+}
+html,
+body {
+  overflow: hidden; /* each column scrolls by itself; the page never does */
+  overscroll-behavior: none;
 }
 
 .shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   box-sizing: border-box;
 }
 /* The frame's pieces are flat: no corners, no shadow, and a line only where two meet. */
@@ -580,35 +590,171 @@ html[data-desktop] {
   display: flex;
   overflow: hidden;
 }
-.shell-page {
-  flex: 1;
-  min-width: 0;
-  overflow-y: auto;
-}
 
 .sidebar {
   flex: 0 0 236px;
+  box-sizing: border-box;
+  min-width: 0; /* a long title is cut short; it doesn't widen the column */
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 14px 10px 10px;
   border-width: 0 1px 0 0;
-  overflow-y: auto;
-}
-html[data-desktop] .sidebar {
-  /* Room for the window's own buttons, and a strip to drag the window by. */
-  padding-top: calc(var(--bar) + 4px);
-  -webkit-app-region: drag;
-}
-html[data-desktop] .sidebar a,
-html[data-desktop] .sidebar button {
-  -webkit-app-region: no-drag;
 }
 .sidebar-brand {
-  padding: 2px 10px 12px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: var(--bar);
+  box-sizing: border-box;
+  padding-left: calc(var(--corner) + 40px); /* past the button that hides the sidebar */
   font-weight: 650;
   letter-spacing: -0.01em;
 }
+html[data-desktop] .sidebar-brand,
+html[data-desktop] .window-strip {
+  -webkit-app-region: drag;
+}
+.sidebar-top,
+.sidebar-scroll,
+.sidebar-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 10px;
+}
+.sidebar-top {
+  flex: none;
+  padding-bottom: 8px;
+}
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 10px;
+  scrollbar-gutter: stable;
+  padding-right: 4px;
+}
+.sidebar-scroll > * {
+  flex: none; /* rows keep their height; the list scrolls instead of squeezing them */
+}
+.sidebar-foot {
+  flex: none;
+  padding-block: 6px 8px;
+  border-top: 1px solid var(--edge);
+}
+.sidebar-places {
+  display: flex;
+  flex-direction: column;
+}
+/* A short window: the places become a row of icons, so the sessions keep most of it. */
+@media (max-height: 760px) {
+  .sidebar-places {
+    flex-direction: row;
+  }
+  .sidebar-places .sidebar-link {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 0;
+    font-size: 10.5px;
+  }
+}
+
+/* The sidebar's button keeps its place when the sidebar goes, and the page makes room. */
+.sidebar-toggle {
+  position: fixed;
+  top: calc((var(--bar) - 30px) / 2);
+  left: var(--corner);
+  z-index: 41;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.sidebar-toggle:hover {
+  background: var(--code);
+  color: var(--ink);
+}
+.window-strip,
+.drawer-shade {
+  display: none;
+}
+html[data-sidebar="hidden"] {
+  --lead: calc(var(--corner) + 40px);
+}
+/* A page without a header gets an empty strip where one would be, so it doesn't scroll
+   under the button either. */
+html[data-sidebar="hidden"] .shell-main:not(:has(.session-head)) {
+  padding-top: var(--bar);
+}
+html[data-sidebar="hidden"] .shell-main:not(:has(.session-head)) .page {
+  padding-top: 8px;
+}
+html[data-sidebar="hidden"] .window-strip {
+  display: block;
+  position: fixed;
+  inset: 0 0 auto;
+  height: var(--bar);
+  pointer-events: none;
+}
+@media (min-width: 861px) {
+  html[data-sidebar="hidden"] .sidebar {
+    display: none;
+  }
+}
+/* A narrow window (half a laptop's screen): the page has it all and the sidebar is a drawer
+   over it. The same width is NARROW in lib/sidebar.ts. */
+@media (max-width: 860px) {
+  :root {
+    --lead: calc(var(--corner) + 40px);
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 40;
+    width: min(300px, 86vw);
+    background: color-mix(in srgb, var(--base) 94%, var(--glass));
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s 180ms;
+  }
+  html[data-drawer="open"] .sidebar {
+    visibility: visible;
+    transform: none;
+    transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  html[data-drawer="open"] .drawer-shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgba(0, 0, 0, 0.32);
+    -webkit-app-region: no-drag;
+  }
+  .shell-main:not(:has(.session-head)) {
+    padding-top: var(--bar);
+  }
+  .shell-main:not(:has(.session-head)) .page {
+    padding-top: 8px;
+  }
+  .window-strip {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--bar);
+    pointer-events: none;
+  }
+}
+
 .sidebar-heading {
   margin: 14px 10px 4px;
   font-size: 12px;
@@ -638,8 +784,8 @@ html[data-desktop] .sidebar button {
   font-weight: 400;
   color: var(--ink-2);
 }
-/* A session's row: its link, and pin, rename and delete buttons that show on hover or
-   focus. Delete turns into Delete / Keep when pressed; rename turns the row into a field. */
+/* A session's row: its link, and a button that shows on hover or focus and opens its actions
+   under it. Delete turns into Delete / Keep when pressed; rename turns the row into a field. */
 .sidebar-row {
   position: relative;
   display: flex;
@@ -650,20 +796,38 @@ html[data-desktop] .sidebar button {
   width: 100%;
   box-sizing: border-box;
 }
-.sidebar-actions {
+.sidebar-more {
   position: absolute;
   top: 7px;
   right: 6px;
-  display: flex;
-  gap: 2px;
-  padding: 1px;
-  border-radius: 9px;
   background: var(--raised);
   opacity: 0;
 }
-.sidebar-row:hover > .sidebar-actions,
-.sidebar-actions:focus-within {
+.sidebar-row:hover > .sidebar-more,
+.sidebar-more:focus-visible,
+.sidebar-more[aria-expanded="true"] {
   opacity: 1;
+}
+@media (hover: none) {
+  .sidebar-more {
+    opacity: 1;
+  }
+  .sidebar-row > .sidebar-link {
+    padding-right: 34px;
+  }
+}
+.sidebar-actions {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 4px 6px;
+}
+.sidebar-actions .sidebar-action {
+  width: auto;
+  height: auto;
+  gap: 2px;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 10.5px;
 }
 .sidebar-action {
   display: grid;
@@ -842,32 +1006,6 @@ html[data-desktop] .sidebar button {
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
-}
-
-@media (max-width: 760px) {
-  .shell {
-    flex-direction: column;
-    height: auto;
-    min-height: 100vh;
-  }
-  .sidebar {
-    flex: none;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    border-width: 0 0 1px;
-  }
-  html[data-desktop] .sidebar {
-    padding-left: 90px; /* the window's buttons, on the bar's first line */
-    padding-top: 14px;
-  }
-  .sidebar-heading,
-  .sidebar-recent {
-    display: none;
-  }
-  .shell-main {
-    overflow: visible;
-  }
 }
 
 /* -- pages that aren't a session */
@@ -1113,7 +1251,7 @@ h2 {
 .session-main {
   flex: 1;
   min-width: 0;
-  min-height: 0; /* below 1100px .session is a column; without this it grows with its content */
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1126,8 +1264,9 @@ h2 {
   flex: none;
   min-height: var(--bar);
   box-sizing: border-box;
-  padding: 6px 16px;
+  padding: 6px 16px 6px var(--lead, 16px); /* --lead: room for the sidebar's button */
   border-width: 0 0 1px;
+  container: head / inline-size;
 }
 html[data-desktop] .session-head {
   -webkit-app-region: drag;
@@ -1146,12 +1285,40 @@ html[data-desktop] .session-head a {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.session-head > :not(h1):not(.inspect-back) {
+.session-head > :not(h1, .inspect-back, .segmented) {
   flex-shrink: 0;
   white-space: nowrap;
 }
 .inspect-back {
   min-width: 0;
+}
+/* As the bar narrows it gives up what's shown elsewhere too: the mode is the composer's
+   toggle, the folder is in the sidebar, and a session is forked from any of its turns. */
+@container head (max-width: 760px) {
+  .session-head .head-mode,
+  .session-head .head-folder,
+  .session-head .head-label {
+    display: none;
+  }
+}
+@container head (max-width: 460px) {
+  .session-head .head-fork,
+  .session-head .share-button,
+  .session-head .context-meter {
+    display: none;
+  }
+}
+/* The inspector's views scroll sideways when they don't fit. */
+.session-head > .segmented {
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+@container head (max-width: 760px) {
+  .inspect-back > span {
+    display: none;
+  }
 }
 .inspect-back > span {
   overflow: hidden;
@@ -1232,7 +1399,11 @@ html[data-desktop] .session-head a {
 .session-scroll {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto; /* code and tables scroll sideways by themselves */
+  overscroll-behavior: contain;
+}
+.session-column {
+  overflow-wrap: break-word; /* a long address or name breaks rather than widening the page */
 }
 .session-column {
   max-width: 780px;
@@ -1796,17 +1967,6 @@ html[data-desktop] .session-head a {
   flex-wrap: wrap;
 }
 
-/* A narrow window, such as one tiled to half the screen, has no room for the under-the-hood
-   panel beside the conversation, so it's left out. Inspect, in the header, still opens
-   everything it showed. */
-@media (max-width: 1100px) {
-  .session > .pane,
-  .session > .pane-resizer,
-  .pane-show {
-    display: none;
-  }
-}
-
 /* -- the side pane: tabs beside the conversation, and the edge that resizes it.
    The session's row holds the width as --pane-width. A drag writes it there once a frame
    (SidePane.tsx), so nothing here may animate with it. */
@@ -1820,6 +1980,9 @@ html[data-desktop] .session-head a {
   border-width: 0 0 0 1px;
   overflow: hidden;
   contain: layout; /* what's inside lays out without the rest of the page */
+}
+html[data-desktop] .pane {
+  -webkit-app-region: no-drag; /* its tabs sit at the window's top, where a strip drags it */
 }
 /* The edge sits over the line between the conversation and the pane, taking no room. */
 .pane-resizer {
@@ -1857,6 +2020,25 @@ html[data-desktop] .session-head a {
 }
 .session[data-resizing] .pane-frame {
   pointer-events: none;
+}
+/* A narrow window, such as one tiled to half the screen, has no room for the pane beside the
+   conversation, so it lies over it: closed until it's asked for (SessionView.tsx). */
+@media (max-width: 1100px) {
+  .session {
+    position: relative;
+  }
+  .session > .pane-resizer {
+    display: none;
+  }
+  .session > .pane {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(420px, 100% - 48px);
+    max-width: none;
+    background: color-mix(in srgb, var(--base) 94%, var(--glass));
+    box-shadow: -12px 0 40px var(--shadow);
+  }
 }
 .pane-bar {
   flex: none;

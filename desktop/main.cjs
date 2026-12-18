@@ -289,8 +289,10 @@ function createWindow() {
     width: 1320,
     height: 880,
     ...savedBounds(),
-    minWidth: 900,
-    minHeight: 600,
+    // Small enough for half of any screen, and a third of most: macOS won't tile a window
+    // narrower than this, so a larger one turns "half" into more than half.
+    minWidth: 480,
+    minHeight: 480,
     title: "Zwans",
     // On macOS: no title bar, the window buttons over the sidebar, and the desktop blurred
     // behind the page (the web UI leaves room for the buttons when it sees the app).

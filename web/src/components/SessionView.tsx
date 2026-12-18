@@ -59,6 +59,7 @@ import { SidePane } from "./SidePane";
 import { Ticks } from "./Ticks";
 import { UnderTheHood } from "./UnderTheHood";
 import { TokenMissing, useHasToken } from "./useApi";
+import { useMedia } from "./useSidebar";
 
 type Connection = "connecting" | "open" | "closed";
 
@@ -261,10 +262,22 @@ export function SessionView() {
     setPane(next);
     savePane(next);
   }, []);
+  // In a narrow window there's no room beside the conversation, so the pane lies over it,
+  // closed until it's asked for; whether it's open in a wide window is remembered apart.
+  const narrow = useMedia("(max-width: 1100px)");
+  const [peeking, setPeeking] = useState(false);
+  const paneOpen = narrow ? peeking : pane.open;
+  const updatePane = useCallback(
+    (next: PaneState) => {
+      if (narrow) setPeeking(next.open);
+      changePane(narrow ? { ...next, open: pane.open } : next);
+    },
+    [narrow, changePane, pane.open],
+  );
   // What the session has changed: asked for whenever it settles, and as tool calls finish
   // while the Changes tab is showing, so the list grows as the files do.
   const finished = useMemo(() => events.filter((e) => e.type === "tool_result").length, [events]);
-  const watchingChanges = pane.open && pane.active === CHANGES;
+  const watchingChanges = paneOpen && pane.active === CHANGES;
   const changesFor = idle || watchingChanges ? finished : -1;
   useEffect(() => {
     if (!id || !hasToken || changesFor < 0) return;
@@ -621,7 +634,7 @@ export function SessionView() {
   const offerServer = server !== null && !serverOpen && dismissed !== server;
   const previewServer = () => {
     if (!server) return;
-    changePane(withNewPage(pane, `p${Date.now().toString(36)}`, server, true));
+    updatePane(withNewPage(pane, `p${Date.now().toString(36)}`, server, true));
   };
 
   // Esc stops a turn, / goes to the message box, J to the latest message, and the
@@ -630,13 +643,17 @@ export function SessionView() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (event.key === "Escape" && narrow && peeking) {
+        setPeeking(false);
+        return;
+      }
       if (event.key === "Escape" && runningNow && (!typing(event) || event.target === composer.current)) {
         send({ type: "interrupt" });
         return;
       }
       if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
         event.preventDefault();
-        changePane({ ...pane, open: !pane.open });
+        updatePane({ ...pane, open: !paneOpen });
         return;
       }
       if (typing(event) || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -649,7 +666,7 @@ export function SessionView() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [runningNow, send, pane, changePane, jumpToLatest]);
+  }, [runningNow, send, pane, paneOpen, narrow, peeking, updatePane, jumpToLatest]);
 
   if (hasToken === false) {
     return (
@@ -712,7 +729,7 @@ export function SessionView() {
                 </span>
               ) : (
                 <>
-                  <span className="pill pill-quiet mono" title={status.workspace}>
+                  <span className="pill pill-quiet mono head-folder" title={status.workspace}>
                     {status.workspace.split("/").filter(Boolean).at(-1)}
                   </span>
                   {planning ? (
@@ -720,7 +737,7 @@ export function SessionView() {
                       Plan
                     </span>
                   ) : (
-                    <span className="pill pill-quiet">{MODES[status.mode] ?? status.mode}</span>
+                    <span className="pill pill-quiet head-mode">{MODES[status.mode] ?? status.mode}</span>
                   )}
                   {status.agent && (
                     <span className="pill mono" title="The agent type this session works as. /agent off goes back.">
@@ -779,7 +796,7 @@ export function SessionView() {
             {shared ? <Check size={14} aria-hidden="true" /> : <Share2 size={14} aria-hidden="true" />}
           </button>
           <button
-            className="button button-quiet icon-button"
+            className="button button-quiet icon-button head-fork"
             onClick={() => void fork(null)}
             disabled={turnCount === 0 || forking || running || connection !== "open" || Boolean(status?.demo)}
             title="Fork: a new session with this conversation so far. A turn's own fork button starts from that turn."
@@ -787,14 +804,14 @@ export function SessionView() {
           >
             <GitFork size={14} aria-hidden="true" />
           </button>
-          <button className="button button-quiet" onClick={() => openTab("context")} title="Open the inspector">
+          <button className="button button-quiet" onClick={() => openTab("context")} title="Open the inspector" aria-label="Inspect">
             <Maximize2 size={14} aria-hidden="true" />
-            Inspect
+            <span className="head-label">Inspect</span>
           </button>
-          {hasPane && !pane.open && (
+          {hasPane && !paneOpen && (
             <button
               className="button button-quiet icon-button pane-show"
-              onClick={() => changePane({ ...pane, open: true })}
+              onClick={() => updatePane({ ...pane, open: true })}
               aria-label="Show the side pane"
               title="Show the side pane"
             >
@@ -1263,10 +1280,10 @@ export function SessionView() {
           </div>
         </div>
       </div>
-      {hasPane && pane.open && (
+      {hasPane && paneOpen && (
         <SidePane
           state={pane}
-          onChange={changePane}
+          onChange={updatePane}
           onResizeFrame={followWhileResizing}
           hood={<UnderTheHood data={hood} status={status} onOpen={openTab} />}
           changes={

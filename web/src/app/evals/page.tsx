@@ -73,6 +73,7 @@ export default function RunsPage() {
               </button>
             )}
           </div>
+          <div className="table-scroll">
           <table className="table">
             <thead>
               <tr>
@@ -120,6 +121,7 @@ export default function RunsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </main>

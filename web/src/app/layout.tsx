@@ -3,8 +3,9 @@ import { Suspense } from "react";
 import { ShortcutHelp } from "@/components/Actions";
 import { Notifier } from "@/components/Notifier";
 import { Palette } from "@/components/Palette";
-import { Sidebar } from "@/components/Sidebar";
+import { Sidebar, SidebarToggle } from "@/components/Sidebar";
 import { PREFS_SCRIPT } from "@/lib/prefs";
+import { SIDEBAR_SCRIPT } from "@/lib/sidebar";
 import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -18,10 +19,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // The theme script sets data-theme before React hydrates.
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT + PREFS_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT + PREFS_SCRIPT + SIDEBAR_SCRIPT }} />
       </head>
       <body>
         <div className="wallpaper" aria-hidden="true" />
+        {/* Before the shell: drag areas add up in page order, so one after a header would take
+            the clicks meant for the header's buttons. */}
+        <div className="window-strip" aria-hidden="true" />
         <div className="shell">
           {/* useSearchParams needs a Suspense boundary in a static export. */}
           <Suspense>
@@ -29,6 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </Suspense>
           <div className="shell-main">{children}</div>
         </div>
+        <SidebarToggle />
         <Suspense>
           <Palette />
           <Notifier />

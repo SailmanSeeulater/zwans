@@ -1814,7 +1814,7 @@ version), or a part that doesn't validate is refused, saying which. Its checkpoi
 travel, so the imported turns can't be undone, and its calls aren't counted on this machine's
 usage page.
 
-In the web UI, each session in the sidebar has an Export button, and *Import a session* under
+In the web UI, each session's ⋯ menu in the sidebar has *Export*, and *Import a session* under
 the list takes a file; when its folder isn't here, it asks for one.
 
 ### Long sessions
@@ -1842,9 +1842,11 @@ zwans attach 20261102-2049                    # join one that's open in the brow
 
 The window is three columns that meet at a line, with nothing floating between them: the
 sidebar, the conversation with its header bar on top and the input box docked at the
-bottom, and the side pane. Every page keeps the sidebar flush the same way, and a narrow
-window puts it across the top. In the desktop app the window's buttons sit in a strip at
-the top of the sidebar, which also drags the window.
+bottom, and the side pane. Only the sessions in the sidebar scroll; its top and its foot
+stay put. The button at the window's top left hides the sidebar, and so does ⌘B (Ctrl+B). In a
+narrow window, such as one tiled to half the screen, the sidebar and the side pane open over
+the page instead of beside it. In the desktop app the window's buttons sit in a strip at the
+top of the sidebar, which also drags the window.
 
 The link carries a token after `#`, which the browser keeps; every API call and WebSocket
 needs it, and the server listens on 127.0.0.1 only. The server also leaves its address and
@@ -1862,9 +1864,9 @@ one says so. A session that was open when the server stopped is resumed when you
   starts in its policy's mode again. `/compact` summarizes the older messages now, as the
   terminal's does. Scrolling up while the model writes stays where you put it, with *New
   below* to jump back; reaching the end follows the text again.
-  Hovering over a session in the sidebar shows three buttons. The pin keeps it at the top.
-  The pencil renames it (so does double-clicking it), and an empty name goes back to its
-  first prompt. The bin deletes it after you press Delete: its conversation, transcript and
+  Hovering over a session in the sidebar shows a ⋯ button, which opens its actions. *Pin* keeps
+  it at the top. *Rename* names it (so does double-clicking it), and an empty name goes back to
+  its first prompt. *Delete* deletes it after you press Delete again: its conversation, transcript and
   kept tool output go, and the files it changed stay. The *Find a session* box searches every
   saved session by its title, folder or model, and so does the ⌘K palette.
 - **Diagrams:** a ` ```mermaid ` block in a reply is drawn as its diagram (flowcharts,
@@ -1893,7 +1895,8 @@ one says so. A session that was open when the server stopped is resumed when you
   (see [Forks](#forks)).
 - **Keyboard:** ⌘K (Ctrl+K) searches sessions, views and commands from any page; Enter sends,
   Shift+Enter adds a line; Esc stops the turn; `/` goes to the message box; `J` jumps to the
-  latest message; `⌘\` (`Ctrl+\`) shows or hides the side pane; `?` lists these. Tab completes a
+  latest message; ⌘B (Ctrl+B) shows or hides the sidebar and `⌘\` (`Ctrl+\`) the side pane; `?`
+  lists these. Tab completes a
   slash command.
 - **Changes:** the side pane's *Changes* tab, with a count of files, lists every file the
   session changed since it started, commands' edits included, marked added, changed or
@@ -2008,7 +2011,8 @@ npm run pack   # or build desktop/dist/Zwans-darwin-arm64/Zwans.app
 
 `Zwans.app` can go in Applications or the Dock, but it keeps pointing at this checkout: after
 changing the web UI, `npm --prefix web run build` is enough; after moving the repo or changing
-`desktop/`, run `npm run pack` again. The window opens at the size and place you left it.
+`desktop/`, run `npm run pack` again. The window opens at the size and place you left it, and
+tiles to exactly half the screen.
 The app's icon and the browser tab's come from the logo in `brand/`; after changing the logo,
 run `node desktop/make-icon.cjs` and copy `brand/favicon.ico`, `brand/zwans-icon-dark.svg`
 and `brand/png/apple-touch-icon-180.png` over `favicon.ico`, `icon.svg` and `apple-icon.png`

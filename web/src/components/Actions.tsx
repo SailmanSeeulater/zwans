@@ -53,10 +53,11 @@ const SHORTCUTS: [string, string][] = [
   ["Esc", "Stop the turn that's running"],
   ["/", "Focus the message box"],
   ["J", "Jump to the latest message"],
+  ["B", "Show or hide the sidebar"],
   ["\\", "Show or hide the side pane"],
   ["?", "Show these shortcuts"],
 ];
-const WITH_MOD = new Set(["K", "\\"]);
+const WITH_MOD = new Set(["K", "B", "\\"]);
 
 /** The keyboard shortcuts, opened with "?" anywhere outside a text field. */
 export function ShortcutHelp() {

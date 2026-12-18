@@ -43,6 +43,7 @@ export function RunView() {
           </p>
 
           <h2>Attempts</h2>
+          <div className="table-scroll">
           <table className="table">
             <thead>
               <tr>
@@ -87,6 +88,7 @@ export function RunView() {
               ))}
             </tbody>
           </table>
+          </div>
         </>
       )}
     </main>

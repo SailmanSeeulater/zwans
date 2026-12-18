@@ -268,7 +268,7 @@ export default function HomePage() {
           {folders.map(([path, when]) => (
             <button key={path} className="folder-row" onClick={() => setWorkspace(path)} title="Use this folder">
               <span className="mono">{path.replace(/^\/Users\/[^/]+/, "~")}</span>
-              <span className="muted small">{when.replace("T", " ").slice(0, 10)}</span>
+              <span className="muted small" style={{ whiteSpace: "nowrap" }}>{when.replace("T", " ").slice(0, 10)}</span>
             </button>
           ))}
         </section>

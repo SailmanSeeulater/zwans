@@ -1,0 +1,51 @@
+/**
+ * Whether the sidebar shows. In a wide window it sits beside the page, and hiding it is
+ * remembered. In a narrow one, such as a window tiled to half the screen, it's a drawer over
+ * the page: closed until asked for, and closed again once something in it is chosen.
+ *
+ * Both live on <html> as data attributes (data-sidebar="hidden", data-drawer="open"), which
+ * the stylesheet reads: the first is there before anything paints, so nothing jumps.
+ */
+export const NARROW = 860; // px; the stylesheet's drawer rules use the same width
+const KEY = "zwans-sidebar";
+export const EVENT = "zwans:sidebar";
+
+export function isNarrow(): boolean {
+  return window.matchMedia(`(max-width: ${NARROW}px)`).matches;
+}
+
+export function sidebarShows(): boolean {
+  const { sidebar, drawer } = document.documentElement.dataset;
+  return isNarrow() ? drawer === "open" : sidebar !== "hidden";
+}
+
+function announce() {
+  window.dispatchEvent(new Event(EVENT));
+}
+
+export function toggleSidebar() {
+  const data = document.documentElement.dataset;
+  if (isNarrow()) {
+    if (data.drawer === "open") delete data.drawer;
+    else data.drawer = "open";
+  } else {
+    const hide = data.sidebar !== "hidden";
+    if (hide) data.sidebar = "hidden";
+    else delete data.sidebar;
+    try {
+      localStorage.setItem(KEY, hide ? "hidden" : "shown");
+    } catch {
+      // Still applies to this page.
+    }
+  }
+  announce();
+}
+
+export function closeDrawer() {
+  if (document.documentElement.dataset.drawer === undefined) return;
+  delete document.documentElement.dataset.drawer;
+  announce();
+}
+
+/** Runs in <head> before anything paints. */
+export const SIDEBAR_SCRIPT = `(function(){try{if(localStorage.getItem("${KEY}")==="hidden"){document.documentElement.dataset.sidebar="hidden"}}catch(e){}})();`;

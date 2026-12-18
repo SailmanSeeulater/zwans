@@ -1289,3 +1289,19 @@ def test_after_its_first_turn_a_session_gets_a_title_from_haiku(
     assert [(u["purpose"], u["input_tokens"]) for u in usage] == [("title", 30)]
     saved = server.client.get("/api/sessions", headers=AUTH).json()["saved"]
     assert [(s["title"], s["named"]) for s in saved] == [("Saying hello", False)]
+
+
+def test_the_browser_asks_for_the_ui_again_but_keeps_its_hashed_files(tmp_path: Path) -> None:
+    web = tmp_path / "web"
+    (web / "_next" / "static").mkdir(parents=True)
+    (web / "index.html").write_text("<p>The UI</p>")
+    (web / "_next" / "static" / "app-1a2b.js").write_text("1")
+    app = create_app(ServerSettings(config=Config(home=tmp_path / "home"), env={}, web_dir=web))
+    client = TestClient(app)
+
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    again = client.get("/", headers={"if-none-match": page.headers["etag"]})
+    assert again.status_code == 304
+    script = client.get("/_next/static/app-1a2b.js")
+    assert "immutable" in script.headers["cache-control"]

@@ -95,6 +95,7 @@ export function CompareView() {
               B minus A, each with a 95% interval from a paired bootstrap over tasks. Significant means the interval
               leaves out zero.
             </p>
+            <div className="table-scroll">
             <table className="table">
               <thead>
                 <tr>
@@ -121,6 +122,7 @@ export function CompareView() {
                 ))}
               </tbody>
             </table>
+            </div>
             <p className="muted small">
               {comparison.tasks.length} tasks in both
               {comparison.only_in_a.length > 0 && ` · only in A: ${comparison.only_in_a.join(", ")}`}
