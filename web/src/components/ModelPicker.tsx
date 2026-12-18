@@ -2,7 +2,8 @@
 
 import { ChevronDown, Cpu } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, type ModelListing } from "@/lib/api";
+import { api, type ModelList, type ModelListing } from "@/lib/api";
+import { aboutModel, diskSize, marks } from "@/lib/models";
 
 interface Props {
   model: string;
@@ -13,23 +14,14 @@ interface Props {
   onError: (message: string) => void;
 }
 
-/** A model's name, and a menu to pick another: Claude, models on local servers, or any
- * provider's model typed as provider/model. A session uses it to switch models, and the
- * home screen to choose one before starting. */
+/** A model's name, and a menu to pick another. A session uses it to switch models. */
 export function ModelPicker({ model, disabled = false, onChoose, onError }: Props) {
   const [open, setOpen] = useState(false);
-  const [listings, setListings] = useState<ModelListing[] | null>(null);
-  const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
   const [alignRight, setAlignRight] = useState(false); // so the menu stays on screen
   const box = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    let current = true;
-    api<{ providers: ModelListing[] }>("/api/models")
-      .then((found) => current && setListings(found.providers))
-      .catch((error: unknown) => current && onError(`Couldn't list the models: ${messageOf(error)}`));
     const close = (event: MouseEvent) => {
       if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
     };
@@ -37,38 +29,10 @@ export function ModelPicker({ model, disabled = false, onChoose, onError }: Prop
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", escape);
     return () => {
-      current = false;
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", escape);
     };
-  }, [open, onError]);
-
-  const choose = async (name: string) => {
-    if (!name.trim() || name === model) return setOpen(false);
-    setBusy(true);
-    try {
-      await onChoose(name.trim());
-      setTyped("");
-      setOpen(false);
-    } catch (error) {
-      onError(`Couldn't switch to ${name.trim()}: ${messageOf(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const listMore = async (provider: string) => {
-    try {
-      const found = await api<{ providers: ModelListing[] }>(`/api/models?provider=${encodeURIComponent(provider)}`);
-      const fresh = found.providers[0];
-      if (fresh) setListings((previous) => previous?.map((l) => (l.provider === provider ? fresh : l)) ?? null);
-    } catch (error) {
-      onError(`Couldn't list ${provider}'s models: ${messageOf(error)}`);
-    }
-  };
-
-  const ready = listings?.filter((l) => l.ready) ?? [];
-  const notReady = listings?.filter((l) => !l.ready) ?? [];
+  }, [open]);
 
   return (
     <div className="model-picker" ref={box}>
@@ -92,58 +56,152 @@ export function ModelPicker({ model, disabled = false, onChoose, onError }: Prop
       </button>
       {open && (
         <div className={`model-menu glass ${alignRight ? "model-menu-right" : ""}`} role="dialog" aria-label="Choose a model">
-          {/* Not a form of its own: on the home screen the picker sits inside one. */}
-          <input
-            className="input mono"
-            autoFocus
-            placeholder="provider/model, as ollama/qwen3:8b"
-            aria-label="Model name"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              void choose(typed);
-            }}
-            disabled={busy}
-          />
-          {listings === null && <p className="muted small">Asking the providers…</p>}
-          {ready.map((listing) => (
-            <div key={listing.provider} className="model-group">
-              <div className="label">
-                {listing.provider} <span className="muted">· {listing.about}</span>
-              </div>
-              {listing.models.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className={`model-option mono ${name === model ? "model-current" : ""}`}
-                  onClick={() => void choose(name)}
-                  disabled={busy}
-                >
-                  {name}
-                </button>
-              ))}
-              {listing.models.length === 0 && !listing.local && (
-                <button type="button" className="button button-quiet small" onClick={() => void listMore(listing.provider)}>
-                  List its models
-                </button>
-              )}
-            </div>
-          ))}
-          {notReady.length > 0 && (
-            <details className="model-group">
-              <summary className="muted small">Not set up ({notReady.length})</summary>
-              {notReady.map((listing) => (
-                <p key={listing.provider} className="muted small">
-                  <span className="mono">{listing.provider}</span>: {listing.note}
-                </p>
-              ))}
-            </details>
-          )}
+          <ModelMenu model={model} onChoose={onChoose} onError={onError} onDone={() => setOpen(false)} />
         </div>
       )}
     </div>
+  );
+}
+
+interface MenuProps extends Omit<Props, "disabled"> {
+  /** After a model was picked, or the current one picked again. */
+  onDone: () => void;
+}
+
+/** The models to pick from: Claude, the models on local servers, or any provider's model
+ * typed as provider/model. A local model carries what it is (coder, vision, thinking…) and,
+ * when it wouldn't run well on this machine, says so. The session's menu shows it, and the
+ * home screen opens it in place. */
+export function ModelMenu({ model, onChoose, onError, onDone }: MenuProps) {
+  const [found, setFound] = useState<ModelList | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    api<ModelList>("/api/models")
+      .then((list) => current && setFound(list))
+      .catch((error: unknown) => current && onError(`Couldn't list the models: ${messageOf(error)}`));
+    return () => {
+      current = false;
+    };
+  }, [onError]);
+
+  const choose = async (name: string) => {
+    if (!name.trim() || name === model) return onDone();
+    setBusy(true);
+    try {
+      await onChoose(name.trim());
+      setTyped("");
+      onDone();
+    } catch (error) {
+      onError(`Couldn't switch to ${name.trim()}: ${messageOf(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const listMore = async (provider: string) => {
+    try {
+      const more = await api<ModelList>(`/api/models?provider=${encodeURIComponent(provider)}`);
+      const fresh = more.providers[0];
+      if (fresh) setFound((was) => was && { ...was, providers: was.providers.map((l) => (l.provider === provider ? fresh : l)) });
+    } catch (error) {
+      onError(`Couldn't list ${provider}'s models: ${messageOf(error)}`);
+    }
+  };
+
+  const ready = found?.providers.filter((l) => l.ready) ?? [];
+  const notReady = found?.providers.filter((l) => !l.ready) ?? [];
+  const pick = found?.pick;
+  const hasLocal = ready.some((l) => l.local);
+
+  const option = (listing: ModelListing, name: string) => {
+    const details = listing.details?.[name];
+    const about = details ? marks(details) : [];
+    const size = details?.size ? diskSize(details.size) : "";
+    // That a model fits goes without saying; that it's tight, slow or too big doesn't.
+    const fit = details?.fit && details.fit !== "fits" ? details.fit : "";
+    const suits = pick?.use === name;
+    return (
+      <button
+        key={name}
+        type="button"
+        className={`model-option ${name === model ? "model-current" : ""}`}
+        onClick={() => void choose(name)}
+        disabled={busy}
+        title={[suits ? pick?.why : "", details ? aboutModel(details) : ""].filter(Boolean).join("\n") || undefined}
+      >
+        <span className="model-name mono">{name}</span>
+        {suits && <span className="model-suits">suits this machine</span>}
+        {(about.length > 0 || size || fit) && (
+          <span className="model-about">
+            {[...about, size].filter(Boolean).join(" · ")}
+            {fit && <span className="model-fit"> · {fit}</span>}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <>
+      {/* Not a form of its own: on the home screen it sits inside one. */}
+      <input
+        className="input mono"
+        autoFocus
+        placeholder="provider/model, as ollama/qwen3:8b"
+        aria-label="Model name"
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          void choose(typed);
+        }}
+        disabled={busy}
+      />
+      {found === null && <p className="muted small">Asking the providers…</p>}
+      {ready.map((listing) => (
+        <div key={listing.provider} className="model-group">
+          <div className="label">
+            {listing.provider} <span className="muted">· {listing.about}</span>
+          </div>
+          {listing.models.map((name) => option(listing, name))}
+          {listing.models.length === 0 && !listing.local && (
+            <button type="button" className="button button-quiet small" onClick={() => void listMore(listing.provider)}>
+              List its models
+            </button>
+          )}
+        </div>
+      ))}
+      {pick && pick.pull.length > 0 && (
+        <details className="model-group">
+          <summary className="muted small">Worth pulling for this machine ({pick.pull.length})</summary>
+          {found?.machine && <p className="muted small model-machine">{found.machine.summary}</p>}
+          {pick.pull.map((item) => (
+            <p key={item.name} className="model-pull" title={item.fit_note}>
+              <code>ollama pull {item.name}</code>
+              <span className="model-about">
+                {[...item.kinds, diskSize(item.size)].join(" · ")}
+                {item.fit !== "fits" && <span className="model-fit"> · {item.fit}</span>}
+              </span>
+            </p>
+          ))}
+          {!hasLocal && <p className="muted small">Start Ollama first, then pull one in a terminal.</p>}
+        </details>
+      )}
+      {notReady.length > 0 && (
+        <details className="model-group">
+          <summary className="muted small">Not set up ({notReady.length})</summary>
+          {notReady.map((listing) => (
+            <p key={listing.provider} className="muted small">
+              <span className="mono">{listing.provider}</span>: {listing.note}
+            </p>
+          ))}
+        </details>
+      )}
+    </>
   );
 }
 

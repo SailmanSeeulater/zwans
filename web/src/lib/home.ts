@@ -3,11 +3,12 @@ import type { SavedSession } from "./api";
 /** A folder you've worked in, as the home screen lists it. */
 export interface RecentFolder {
   path: string;
-  title: string; // of the latest session there
+  id: string; // of the latest session there
+  title: string; // its title
   when: string; // when that session last changed
 }
 
-type Session = Pick<SavedSession, "workspace" | "title" | "updated_at" | "chat">;
+type Session = Pick<SavedSession, "id" | "workspace" | "title" | "updated_at" | "chat">;
 
 /** The folders the saved sessions worked in, latest first, each once. Chats have no folder,
  * and the demo's is a temporary copy nobody goes back to. */
@@ -16,7 +17,7 @@ export function recentFolders(saved: readonly Session[] | null | undefined): Rec
   const latestFirst = [...(saved ?? [])].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   for (const s of latestFirst) {
     if (s.chat || !s.workspace || s.workspace.includes("zwans-demo-") || seen.has(s.workspace)) continue;
-    seen.set(s.workspace, { path: s.workspace, title: s.title, when: s.updated_at });
+    seen.set(s.workspace, { path: s.workspace, id: s.id, title: s.title, when: s.updated_at });
   }
   return [...seen.values()];
 }

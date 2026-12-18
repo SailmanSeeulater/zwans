@@ -1387,8 +1387,12 @@ html[data-desktop] .session-head a {
   margin-top: 10px;
 }
 .model-option {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
   width: 100%;
+  box-sizing: border-box;
   padding: 5px 8px;
   border: 0;
   border-radius: 8px;
@@ -1403,9 +1407,37 @@ html[data-desktop] .session-head a {
 .model-option:focus-visible {
   background: var(--accent-soft);
 }
-.model-current {
+.model-current .model-name {
   color: var(--accent);
   font-weight: 600;
+}
+/* What a model is, under its name: its kinds and its size. */
+.model-about {
+  flex: 0 0 100%;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  overflow-wrap: normal;
+}
+.model-fit {
+  color: var(--warn);
+}
+.model-suits {
+  margin-left: auto;
+  color: var(--ok);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.model-pull {
+  margin: 6px 0 0;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+.model-pull > .model-about {
+  display: block;
+}
+.model-machine {
+  margin: 6px 0 0;
+  padding: 0 8px;
 }
 .session-scroll {
   flex: 1;
@@ -2939,177 +2971,37 @@ td.wf-time {
 
 /* -- home */
 
-/* -- home: the box to type in, the folders you work in, and a foot of one-line folds.
-   Draft 07 ("Resume") of docs/design/landing. Nothing here is a card: the box is the one
-   thing with an edge, and the rest is lines that open where they are. */
-.page.home,
-html[data-desktop] .page.home {
-  padding-top: max(40px, 10vh);
-}
-.start {
-  width: min(600px, 100%);
-  margin: 0 auto;
-}
-.start-box {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 6px 6px 6px 14px;
-  border: 1px solid var(--edge);
-  border-radius: 14px;
-  background: var(--code);
-  transition: border-color 0.15s;
-}
-.start-box:focus-within {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--edge));
-}
-.start-task {
+/* -- home: an empty session. Draft 08 ("Docked") of docs/design/landing. The box is the
+   session's own composer, at the foot where it stays once the session starts. Above it sit
+   the folder and the model as two chips, whose trays open upward, and the middle of the
+   page holds a few ways to begin. */
+.home {
   flex: 1;
   min-width: 0;
-  max-height: 40vh;
-  padding: 6px 0;
-  border: 0;
-  background: none;
-  outline: none;
-  resize: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.4;
-  field-sizing: content; /* it grows with what's typed */
-}
-.start-task::placeholder {
-  color: var(--ink-2);
-}
-.start-send {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-ink);
-  cursor: pointer;
-}
-.start-send:hover:not(:disabled) {
-  filter: brightness(1.1);
-}
-.start-send:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.start-send:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.start .notice {
-  margin-top: 10px;
-}
-.start-head {
-  margin: 26px 4px 4px;
-  color: var(--ink-2);
-  font-size: 13px;
-}
-/* A folder: whether it's the one picked, its path, the latest session there, and when. */
-.start-pick {
-  display: grid;
-  grid-template-columns: 14px fit-content(60%) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 6px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.start-pick:hover,
-.start-typed:focus-within {
-  background: var(--code);
-}
-.start-dot {
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1.5px solid var(--ink-2);
-  transition: border-width 0.12s;
-}
-[aria-checked="true"] > .start-dot,
-.start-dot[data-on] {
-  border: 4.5px solid var(--accent);
-}
-.start-path,
-.start-last,
-.start-when {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A path too long for its share loses its start, not the folder's own name at its end. */
-.start-path {
-  direction: rtl;
-  text-align: left;
-}
-.start-last,
-.start-when {
-  color: var(--ink-2);
-  font-size: 13px;
-}
-.start-other {
-  color: var(--ink-2);
-}
-.start-other:hover {
-  color: var(--ink);
-}
-.start-other > span,
-.start-typed > input {
-  grid-column: 2 / -1;
-}
-.start-typed {
-  cursor: text;
-}
-.start-typed > input {
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  outline: none;
-  color: var(--ink);
-}
-.start-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 18px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--edge);
-  font-size: 13px;
-}
-/* The model's menu keeps its own button; here it reads as one more line of the foot. */
-.start-foot .model-button {
-  padding: 3px 4px;
-  border: 0;
-  border-radius: 6px;
-  font-size: 13px;
-  font-weight: 400;
-}
-.start-foot .model-button:hover,
-.start-foot .model-button[aria-expanded="true"] {
-  color: var(--ink);
-}
-.start-opts {
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 6px 0;
 }
-.start-opt {
+.home-empty {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.starters {
+  width: min(400px, 100%);
+}
+.starters-mark {
+  display: block;
+  width: 26px;
+  height: 32px;
+  margin: 0 auto 18px;
+  fill: var(--ink-2);
+  opacity: 0.5;
+}
+.starter {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3120,79 +3012,200 @@ html[data-desktop] .page.home {
   border: 0;
   border-radius: 8px;
   background: none;
-  color: var(--ink);
+  color: var(--ink-2);
   font: inherit;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
 }
-.start-opt:hover:not(:disabled) {
+.starter:hover:not(:disabled),
+.starter[aria-expanded="true"] {
   background: var(--code);
+  color: var(--ink);
 }
-.start-opt:disabled {
+.starter:disabled {
   opacity: 0.6;
   cursor: default;
 }
-.start-opt > svg:first-child {
+.starter > svg {
   flex: none;
-  color: var(--ink-2);
 }
-.start-opt > span:not(.start-hint) {
+.starter-what {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.start-hint {
+.starter-hint {
   margin-left: auto;
   min-width: 0;
   flex-shrink: 60; /* the hint gives way before the name does */
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--ink-2);
   font-size: 12.5px;
 }
-.start-tick {
-  flex: none;
-  color: var(--accent);
-  visibility: hidden;
-}
-[aria-checked="true"] > .start-tick {
-  visibility: visible;
-}
-.start-help {
-  max-width: 62ch;
-  margin: 0;
-  padding: 8px 10px;
-  color: var(--ink-2);
+.starter-warn,
+.starter-warn:hover:not(:disabled),
+.starter-warn[aria-expanded="true"] {
+  color: var(--warn);
 }
 
-/* A line that opens what it's about, in place (components/Fold.tsx). */
-.fold {
+/* The dock is a .composer, so it lines up with a session's to the pixel. */
+.home-dock .notice {
+  margin-bottom: 8px;
+}
+.dock-chips {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.dock-note {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.dock-chip {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 4px;
+  flex: 0 1 auto;
+  min-width: 0; /* a long path gives way, so the two chips stay on one line */
+  height: 26px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: none;
   color: var(--ink-2);
   font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
-.fold:hover,
-.fold[aria-expanded="true"] {
+.dock-chip:hover,
+.dock-chip[aria-expanded="true"] {
+  background: var(--code);
   color: var(--ink);
 }
-.fold-warn,
-.fold-warn:hover,
-.fold-warn[aria-expanded="true"] {
-  color: var(--warn);
+.dock-chip > svg {
+  flex: none;
 }
-.fold-chev {
+.dock-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  /* A path too long for its chip loses its start, not the folder's own name at its end. */
+  direction: rtl;
+  text-align: left;
+}
+/* The model's name is short and read from its start; the folder's path is what gives way. */
+.dock-chip-fixed {
+  flex-shrink: 0;
+  max-width: 62%;
+}
+.dock-chip-model {
+  direction: ltr;
+}
+.dock-chev {
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.fold[aria-expanded="true"] > .fold-chev {
+.dock-chip[aria-expanded="true"] > .dock-chev {
   transform: rotate(180deg);
 }
+/* What a chip opens: a panel above the chips, as tall as the page allows. */
+.dock-tray {
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--raised);
+}
+.dock-help {
+  padding: 10px 12px;
+  color: var(--ink-2);
+}
+.dock-models {
+  padding: 10px;
+}
+.dock-models > .input {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* A folder: whether it's the one picked, its path, the latest session there, and when. */
+.dock-pick {
+  display: grid;
+  grid-template-columns: 14px fit-content(60%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dock-pick:hover,
+.dock-typed:focus-within {
+  background: var(--code);
+}
+.dock-dot {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-2);
+  transition: border-width 0.12s;
+}
+[aria-checked="true"] > .dock-dot,
+.dock-dot[data-on] {
+  border: 4.5px solid var(--accent);
+}
+.dock-path,
+.dock-last,
+.dock-when {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dock-path {
+  direction: rtl;
+  text-align: left;
+}
+.dock-last,
+.dock-when {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.dock-other {
+  color: var(--ink-2);
+}
+.dock-other:hover {
+  color: var(--ink);
+}
+.dock-other > span,
+.dock-typed > input {
+  grid-column: 2 / -1;
+}
+.dock-typed {
+  cursor: text;
+}
+.dock-typed > input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--ink);
+}
+
+/* Something that opens where it is (components/Fold.tsx). */
 .reveal {
   display: grid;
   grid-template-rows: 0fr;

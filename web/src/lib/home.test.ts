@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dayLabel, leaf, recentFolders, tilde } from "./home";
 
 describe("recentFolders", () => {
-  const session = (workspace: string, updated_at: string, title = "t", chat = false) => ({ workspace, updated_at, title, chat });
+  const session = (workspace: string, updated_at: string, title = "t", chat = false) => ({ id: title, workspace, updated_at, title, chat });
 
   it("lists each folder once, latest first, with its latest session's title", () => {
     const saved = [
@@ -11,8 +11,8 @@ describe("recentFolders", () => {
       session("/a", "2026-12-17T10:00:00", "latest in a"),
     ];
     expect(recentFolders(saved)).toEqual([
-      { path: "/a", title: "latest in a", when: "2026-12-17T10:00:00" },
-      { path: "/b", title: "in b", when: "2026-12-10T10:00:00" },
+      { path: "/a", id: "latest in a", title: "latest in a", when: "2026-12-17T10:00:00" },
+      { path: "/b", id: "in b", title: "in b", when: "2026-12-10T10:00:00" },
     ]);
   });
 

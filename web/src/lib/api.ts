@@ -383,6 +383,36 @@ export interface ModelListing {
   /** Why it isn't ready, or how to see more. */
   note: string;
   local: boolean;
+  /** What's known of each model, by its full name. */
+  details?: Record<string, ModelDetails>;
+}
+
+/** What a model is: only Ollama says more than the name does. */
+export interface ModelDetails {
+  /** "coder", "vision", "thinking", "instruct", "abliterated", "uncensored". */
+  kinds: string[];
+  /** Whether it can call tools; null when its server doesn't say. */
+  tools: boolean | null;
+  /** Bytes on disk. */
+  size: number | null;
+  parameters: string;
+  quant: string;
+  context: number | null;
+  /** "fits", "tight", "slow", "too big", or "" when its size isn't known. */
+  fit: string;
+  fit_note: string;
+}
+
+/** The whole list of models, with the computer the local ones would run on. */
+export interface ModelList {
+  providers: ModelListing[];
+  machine?: { summary: string };
+  /** Which local model suits this machine, and what else is worth pulling. */
+  pick?: {
+    use: string | null;
+    why: string;
+    pull: { name: string; size: number; kinds: string[]; fit: string; fit_note: string }[];
+  };
 }
 
 /** An image to send with a prompt: base64 data, checked again by the server. */

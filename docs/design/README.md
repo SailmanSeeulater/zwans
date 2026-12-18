@@ -197,3 +197,5 @@ notes on stripping a design down:
 | 08 | Docked | an empty session | The box is where it stays once you start; its tray opens upward |
 | 09 | Doors | a choice of two | Folder and chat side by side; the unused one folds to a strip |
 | 10 | Line | a blank page | No box: one large line to type on and a shelf at the foot |
+
+The app's home screen is built from draft 08, Docked.

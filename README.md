@@ -138,9 +138,11 @@ zwans --model openrouter/qwen/qwen3-coder      # a hosted open model
 
 In a session, `/model ollama/qwen2.5-coder:7b` switches to it, and `/model claude-opus-5-5`
 switches back; the conversation carries over both ways. In the web UI, the model name in a
-session's header opens a menu that does the same, and the same menu at the foot of the home
-screen chooses the model before a session or chat starts. It lists Claude's models, whatever your
-local servers have, and takes any `<provider>/<model ID>` you type.
+session's header opens a menu that does the same, and the model chip on the home screen opens
+the same list to choose the model before a session or chat starts. It lists Claude's models,
+whatever your local servers have, and takes any `<provider>/<model ID>` you type. Under each
+local model it says what the model is and how big, marks the one that suits this machine, and
+warns when one is tight, slow or too big.
 
 **Which local model to use.** `zwans recommend` reads this machine (its chip, its memory,
 its graphics card and the free disk), then says which of the models you already have to use
@@ -166,7 +168,7 @@ Worth pulling
   `abliterated` or `uncensored` (refusals removed or reduced), and `tools` or `no tools`.
   Ollama says what each of its models can do, and its file says what it was tuned for.
   Other servers give only a name, so for them the kinds are read from the name, and a
-  name is a hint. `zwans models` and `/model` show the same marks.
+  name is a hint. `zwans models`, `/model` and the web UI's model list show the same marks.
 - **Fits.** A model needs about its file's size, a tenth more, and 1.5 GB for the
   conversation. On Apple silicon it `fits` in three-quarters of the memory, is `tight` up to
   nine-tenths, and is `too big` past that. With a graphics card it `fits` in the card's own
@@ -1896,12 +1898,14 @@ zwans attach                                  # a new session, from the terminal
 zwans attach 20261102-2049                    # join one that's open in the browser
 ```
 
-The home screen is a box to type the task in and, under it, the folders you've worked in, one
-line each: its path, the latest session there, and when. The latest is already picked, so
-typing and pressing Return starts a session there (Shift+Return adds a line). *Another folder*
-takes a path, or opens a folder dialog in the desktop app. A line at the foot holds the rest,
-each opening where it is: the folders past the first three, the permission mode, the model,
-the demo, *Just chat*, and what's wrong when no model can be reached.
+The home screen is an empty session. The box to type in sits at the foot, exactly where a
+session's box is, so nothing moves when the session starts. Type the task and press Return
+to start (Shift+Return adds a line); the permission mode is a switch inside the box. Above
+the box are two chips, each opening a tray upward: the folder (the latest you worked in is
+already picked; the tray lists the others, and *Another folder* takes a path or opens a
+folder dialog in the desktop app) and the model. The middle of the page holds a few ways to
+begin: the demo, carrying on with the latest session, *Just chat*, a failed eval attempt to
+read, and what's wrong when no model can be reached.
 
 The window is three columns that meet at a line, with nothing floating between them: the
 sidebar, the conversation with its header bar on top and the input box docked at the
