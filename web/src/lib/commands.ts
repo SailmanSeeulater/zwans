@@ -1,7 +1,8 @@
 /**
  * Slash commands typed in a session's message box: /loop works until a check passes,
  * /budget shows or sets the spending cap, /plan and /go plan first and then carry it out,
- * /compact summarizes the older messages now, /agent works as one of the agent types,
+ * /compact summarizes the older messages now, /btw asks a side question that isn't added to
+ * the conversation, /agent works as one of the agent types,
  * /undo and /redo take back the last turn and bring it back, /fork starts a new session from
  * this one, and commands from Markdown files in
  * .zwans/commands (the project's) or ~/.zwans/commands (yours) send their text.
@@ -78,6 +79,12 @@ export const COMMANDS: SlashCommand[] = [
     example: "/compact",
   },
   {
+    name: "btw",
+    args: "<question>",
+    about: "Ask a side question: answered from the conversation, not added to it, even while Zwans works",
+    example: "/btw why did you pick that file?",
+  },
+  {
     name: "agent",
     args: "[name | off]",
     about: "Work as one of the agent types: its instructions, tools and model",
@@ -126,7 +133,7 @@ export function describeAgents(agents: { name: string; description: string }[], 
   return `${listed.join(" · ")} — /agent <name> works as one, /agent off goes back.`;
 }
 
-const OWN = ["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork", "goal"] as const;
+const OWN = ["loop", "budget", "plan", "go", "compact", "btw", "agent", "undo", "redo", "fork", "goal"] as const;
 
 export type Parsed =
   | { name: (typeof OWN)[number]; argument: string }

@@ -32,6 +32,7 @@ from zwans import (
     usage,
 )
 from zwans import demo as zwans_demo
+from zwans.aside import AsideError
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
 from zwans.config import Config, ConfigError
@@ -71,6 +72,7 @@ DIFF_CHARS = 400_000  # what the Changes panel is sent of a session's diff
 # Turns in a row that background jobs finishing may start before someone sends a message,
 # so jobs that keep starting jobs can't run up a bill nobody is watching.
 MAX_WAKES = 3
+MAX_ASIDES = 3  # side questions (/btw) answered at once in a session
 
 
 class Busy(Exception):
@@ -112,6 +114,8 @@ class LiveSession:
         self._closing = False  # set by close(), so a steer left unread starts nothing
         # Subagents that commands started (command_runs.py), with each one's command.
         self.background: dict[asyncio.Task[None], str] = {}
+        # Side questions (/btw) being answered, by the id the client gave each.
+        self._asides: dict[str, asyncio.Task[None]] = {}
         self._wakes = 0  # turns started by background jobs since the last message
         opened.session.listeners.append(self._on_event)
         if opened.session.ctx.jobs is not None:
@@ -452,10 +456,46 @@ class LiveSession:
         self.interrupt()
         if self.turn is not None:
             await asyncio.gather(self.turn, return_exceptions=True)
-        for work in list(self.background):
+        for work in [*self.background, *self._asides.values()]:
             work.cancel()
-        await asyncio.gather(*self.background, return_exceptions=True)
+        await asyncio.gather(*self.background, *self._asides.values(), return_exceptions=True)
         await self.opened.close()
+
+    def aside(self, ident: str, question: str) -> None:
+        """Answer a side question (/btw) from the conversation so far, without adding to it.
+        A running turn carries on. The answer goes to the clients as it comes, as
+        `aside_delta` messages and a closing `aside_done`, each with `ident`; none of it is
+        an event of the session, so a page that reloads doesn't see it again. Raises Busy or
+        ValueError."""
+        if self.demo:
+            raise Busy("The demo replays a recorded session, so it can't answer a question.")
+        if not ident:
+            raise ValueError("A side question needs an id to answer to.")
+        if not question.strip():
+            raise ValueError("Say what to ask: /btw why did that test fail?")
+        if len(self._asides) >= MAX_ASIDES and ident not in self._asides:
+            raise Busy("Wait for the side questions already asked to be answered.")
+        self.stop_aside(ident)  # asked again under the same id: the new one replaces it
+        self._asides[ident] = asyncio.create_task(self._answer_aside(ident, question))
+
+    def stop_aside(self, ident: str) -> None:
+        """Stop answering a side question, as when its answer is dismissed half-written."""
+        work = self._asides.pop(ident, None)
+        if work is not None:
+            work.cancel()
+
+    async def _answer_aside(self, ident: str, question: str) -> None:
+        done: Message = {"type": "aside_done", "id": ident}
+        try:
+            async for text in self.opened.session.aside(question):
+                self._broadcast({"type": "aside_delta", "id": ident, "text": text})
+        except (AsideError, ProviderError) as exc:
+            done["error"] = str(exc)
+        finally:
+            if self._asides.get(ident) is asyncio.current_task():
+                del self._asides[ident]
+        self._broadcast(done)
+        self._broadcast(self.status())  # what it cost is in the total now
 
     def loop(self, argument: str) -> None:
         """Start /loop: work until a check passes. Raises Busy, or ValueError for an

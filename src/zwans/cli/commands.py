@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 
 from zwans import copies, custom_commands, goal, planning, redo
+from zwans.aside import AsideError
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
 from zwans.cli.approval import can_prompt, prompt_line
@@ -36,6 +37,9 @@ COMMANDS = [
         "[turn] [--keep-files]",
     ),
     Command("compact", "Summarize the older messages now, to free up context"),
+    Command(
+        "btw", "Ask a side question: answered from the conversation, not added to it", "<question>"
+    ),
     Command(
         "model",
         "Show the model, or switch to another",
@@ -120,6 +124,9 @@ class Commands:
             return self._plan(f"{argument}\n{rest}".strip())
         if name == "goal":  # so may the objective
             await self._goal(f"{argument}\n{rest}".strip())
+            return None
+        if name == "btw":  # and a question
+            await self._btw(f"{argument}\n{rest}".strip())
             return None
         if rest.strip() and name in KNOWN:
             # Likely lines typed ahead that ran together: doing only part of it would surprise.
@@ -339,6 +346,22 @@ class Commands:
             session.emit(event)  # the renderer shows it, and the saved session is rewritten
         if not any(isinstance(event, ContextCompacted) for event in events):
             _say("The model wrote no summary, so nothing was compacted.", fg="yellow")
+
+    async def _btw(self, question: str) -> None:
+        """Answer a side question as it comes, dimmed like Zwans's own words: it isn't part
+        of the conversation, and the next prompt carries on as if it hadn't been asked."""
+        wrote = False
+        try:
+            async for text in self.opened.session.aside(question):
+                typer.secho(printable(text), nl=False, dim=True)
+                wrote = True
+        except (AsideError, ProviderError) as exc:
+            if wrote:
+                typer.echo()
+            _say(str(exc), fg="yellow" if isinstance(exc, AsideError) else "red")
+            return
+        typer.echo()
+        _say("(not added to the conversation)")
 
     async def _model(self, name: str) -> None:
         current = self.opened.model

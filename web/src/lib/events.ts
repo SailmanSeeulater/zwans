@@ -13,7 +13,8 @@ export interface RawEvent {
   [key: string]: unknown;
 }
 
-export type PermissionState = "asking" | "allowed" | "declined" | "denied";
+/** "unanswered": the turn ended, stopped say, while the question was still open. */
+export type PermissionState = "asking" | "allowed" | "declined" | "denied" | "unanswered";
 
 export interface ToolCall {
   id: string;
@@ -120,6 +121,8 @@ export function buildTurns(events: RawEvent[]): Turn[] {
     switch (event.type) {
       case "turn_started":
         if (!parent) {
+          const before = turns.at(-1);
+          if (before) closeQuestions(before); // cut off without a word, as by a crash
           turns.push({
             prompt: str(event.prompt),
             number: num(event.turn),
@@ -211,7 +214,8 @@ export function buildTurns(events: RawEvent[]): Turn[] {
         break;
       }
       case "usage_updated": {
-        if (event.purpose === "title") break; // naming the session, not part of the turn
+        // Naming the session, or a side question (/btw): paid for, but not part of the turn.
+        if (event.purpose === "title" || event.purpose === "aside") break;
         const turn = current();
         turn.modelCalls += 1;
         turn.inputTokens +=
@@ -255,7 +259,10 @@ export function buildTurns(events: RawEvent[]): Turn[] {
         }
         break;
       case "turn_ended":
-        if (!parent) current().stop = { reason: str(event.stop_reason), detail: str(event.detail) };
+        if (!parent) {
+          current().stop = { reason: str(event.stop_reason), detail: str(event.detail) };
+          closeQuestions(current());
+        }
         break;
       case "error":
         if (items) items.push({ kind: "error", message: str(event.message) });
@@ -272,16 +279,30 @@ export function buildTurns(events: RawEvent[]): Turn[] {
 }
 
 /** The calls still waiting for the user's answer, oldest first. */
-export function waitingCalls(turns: Turn[]): ToolCall[] {
+export function waitingCalls(turns: Turn[], waitingFor?: string[]): ToolCall[] {
   const waiting: ToolCall[] = [];
   const visit = (call: ToolCall) => {
-    if (call.permission?.state === "asking") waiting.push(call);
+    const open = call.permission?.state === "asking" && (!waitingFor || waitingFor.includes(call.id));
+    if (open) waiting.push(call);
     call.subcalls.forEach(visit);
   };
-  for (const turn of turns) {
-    for (const item of turn.items) if (item.kind === "tool") visit(item.call);
-  }
+  // Only a turn still running can be waiting: a question left open by one that was stopped
+  // has nobody to hear its answer.
+  const last = turns.at(-1);
+  if (!last || last.stop) return waiting;
+  for (const item of last.items) if (item.kind === "tool") visit(item.call);
   return waiting;
+}
+
+/** A turn that has ended asks nothing more: its open permission questions are marked as
+ * never answered. A stopped turn sends no word about them, so without this they would look
+ * open for good, and the message box would wait on an answer nobody can give. */
+function closeQuestions(turn: Turn): void {
+  const visit = (call: ToolCall) => {
+    if (call.permission?.state === "asking") call.permission.state = "unanswered";
+    call.subcalls.forEach(visit);
+  };
+  for (const item of turn.items) if (item.kind === "tool") visit(item.call);
 }
 
 /** The model's question that nobody has answered yet: an AskUser call with no result. */

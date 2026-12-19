@@ -31,6 +31,7 @@ import {
   type Attachment,
   type FileKind,
 } from "@/lib/attachments";
+import { applyAside, isAsideMessage, newAside, type Aside } from "@/lib/aside";
 import { buildCalls } from "@/lib/calls";
 import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } from "@/lib/events";
 import { CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, withNewPage, type PaneState } from "@/lib/pane";
@@ -48,6 +49,7 @@ import { ActivityStrip, ContextMeter } from "./Glance";
 import { Spark, WorkingLine } from "./Working";
 import { Inspector, isTab, type InspectorTab } from "./inspector/Inspector";
 import { ModelPicker } from "./ModelPicker";
+import { Reply } from "./Markdown";
 import { TodoList } from "./TodoList";
 import { ChangesPanel } from "./ChangesPanel";
 import { PlanBar } from "./PlanBar";
@@ -87,6 +89,8 @@ export function SessionView() {
   const [resuming, setResuming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [trustAsk, setTrustAsk] = useState<TrustQuestion | null>(null);
+  // The latest side question (/btw) and its answer: on this page only, never in the session.
+  const [aside, setAside] = useState<Aside | null>(null);
   const [draft, setDraft] = useState("");
   const [demo, setDemo] = useState<DemoInfo | null>(null);
   const [attached, setAttached] = useState<Attachment[]>([]); // files for the next message
@@ -177,6 +181,7 @@ export function SessionView() {
           }
         } else if (data.type === "server_error") setNotice(String(data.message));
         else if (data.type === "command_needs_trust") setTrustAsk(data as unknown as TrustQuestion);
+        else if (isAsideMessage(data)) setAside((current) => applyAside(current, data));
         else queue(data);
       };
       ws.onclose = (event) => {
@@ -309,9 +314,11 @@ export function SessionView() {
     const box = scroller.current;
     if (box && pinned.current) box.scrollTop = box.scrollHeight;
   }, []);
-  const waiting = waitingCalls(turns);
+  // The server says which questions it is still waiting on; a call it has dropped isn't one.
+  const waiting = waitingCalls(turns, status?.waiting_for);
   // The model's own question, which the composer answers while it's waiting.
-  const question = connection === "open" ? pendingQuestion(turns) : null;
+  const asked = connection === "open" && (!status || status.waiting_for.includes("question"));
+  const question = asked ? pendingQuestion(turns) : null;
   const steps = useMemo(() => nextSteps(events), [events]);
   const todos = currentTodos(turns);
   const liveness = livenessOf(status);
@@ -354,6 +361,13 @@ export function SessionView() {
     [send],
   );
 
+  const dismissAside = useCallback(() => {
+    setAside((current) => {
+      if (current && !current.done) send({ type: "aside_stop", id: current.id }); // save the rest
+      return null;
+    });
+  }, [send]);
+
   const runCommand = (command: Parsed) => {
     if (command.name === "unknown") {
       const names = [...COMMANDS, ...custom].map((c) => `/${c.name}`);
@@ -362,7 +376,20 @@ export function SessionView() {
       return;
     }
     setNotice(null);
-    if (command.name === "custom") {
+    if (command.name === "btw") {
+      if (!command.argument) {
+        setNotice("Say what to ask: /btw why did you pick that file?");
+        return;
+      }
+      if (status?.demo) {
+        setNotice("The demo replays a recorded session, so it can't answer a question.");
+        return;
+      }
+      if (aside && !aside.done) send({ type: "aside_stop", id: aside.id }); // this one replaces it
+      const asked = newAside(command.argument);
+      setAside(asked);
+      send({ type: "aside", id: asked.id, text: asked.question });
+    } else if (command.name === "custom") {
       pinned.current = true;
       send({ type: "command", name: command.command, argument: command.argument });
     } else if (command.name === "plan") {
@@ -640,11 +667,17 @@ export function SessionView() {
   // Esc stops a turn, / goes to the message box, J to the latest message, and the
   // platform's modifier with \\ shows or hides the side pane.
   const runningNow = status?.running ?? false;
+  const hasAside = aside !== null;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape" && narrow && peeking) {
         setPeeking(false);
+        return;
+      }
+      // A side answer is put away before Esc reaches the turn: the nearest thing shuts first.
+      if (event.key === "Escape" && hasAside && (!typing(event) || event.target === composer.current)) {
+        dismissAside();
         return;
       }
       if (event.key === "Escape" && runningNow && (!typing(event) || event.target === composer.current)) {
@@ -666,7 +699,7 @@ export function SessionView() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [runningNow, send, pane, paneOpen, narrow, peeking, updatePane, jumpToLatest]);
+  }, [runningNow, hasAside, dismissAside, send, pane, paneOpen, narrow, peeking, updatePane, jumpToLatest]);
 
   if (hasToken === false) {
     return (
@@ -925,6 +958,31 @@ export function SessionView() {
           </div>
         )}
         <div className="composer glass" style={connection === "closed" ? { display: "none" } : undefined}>
+          {aside && (
+            <section className="aside" aria-label="Side answer" aria-live="polite" aria-busy={!aside.done}>
+              <header className="aside-head">
+                <span className="aside-tag mono">/btw</span>
+                <span className="aside-question">{aside.question}</span>
+                <button
+                  className="button button-quiet icon-button aside-close"
+                  onClick={dismissAside}
+                  aria-label="Put the side answer away"
+                  title="Put away (Esc)"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </header>
+              <div className="aside-body">
+                {aside.answer ? (
+                  <Reply text={aside.answer} streaming={!aside.done} />
+                ) : (
+                  !aside.error && <p className="aside-wait muted">Answering…</p>
+                )}
+                {aside.error && <p className="aside-error">{aside.error}</p>}
+              </div>
+              <footer className="aside-foot muted small">Not added to the conversation.</footer>
+            </section>
+          )}
           {notice && <div className="notice notice-warn">{notice}</div>}
           {offerServer && server && (
             <div className="server-found" role="status">

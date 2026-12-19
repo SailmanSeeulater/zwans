@@ -1,10 +1,11 @@
 """A conversation with the agent: the history, plus everyone listening to its events."""
 
 import asyncio
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any
 
-from zwans import planning, primary
+from zwans import aside, planning, primary
+from zwans.aside import AsideError
 from zwans.context.calls import context_split
 from zwans.context.compaction import Compactor
 from zwans.context.tokens import CHARS_PER_TOKEN
@@ -27,7 +28,7 @@ from zwans.loop import finished_jobs, run_turn, user_text
 from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
-from zwans.providers.base import Provider
+from zwans.providers.base import ModelResponse, Provider
 from zwans.suggestions import Suggester
 from zwans.tools.base import Tool, ToolContext
 from zwans.tools.goal import GoalTool
@@ -269,6 +270,33 @@ class Session:
         elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
             self.emit(Suggested(prompts=prompts))
         return stop_reason
+
+    async def aside(self, question: str) -> AsyncIterator[str]:
+        """Answer a side question (/btw) from the conversation so far, a piece of text at a
+        time. Nothing is added to the conversation and no tool runs, so it can be asked
+        while a turn is running, which carries on. What it cost is counted. Raises
+        AsideError when it can't be asked or got no answer, and ProviderError."""
+        if not question.strip():
+            raise AsideError("Say what to ask: /btw why did that test fail?")
+        stop = self.limit() if self.limit is not None else None
+        if stop is not None:
+            raise AsideError(stop)
+        response: ModelResponse | None = None
+        said = False
+        asked = aside.request(self.messages, question)
+        async for item in self.provider.stream(self.system, asked, self.tools):
+            if isinstance(item, ModelResponse):
+                response = item
+            elif isinstance(item, TextDelta) and item.text:
+                said = True
+                yield item.text
+        if response is not None:
+            self.emit(response.usage_event().model_copy(update={"purpose": "aside"}))
+        if not said:
+            whole = aside.answer_of(response)
+            if not whole.strip():
+                raise AsideError(aside.no_answer(response))
+            yield whole
 
     def emit(self, event: Event) -> None:
         for listener in self.listeners:

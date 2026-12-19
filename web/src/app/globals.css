@@ -5015,6 +5015,64 @@ td.wf-time {
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
+/* A side answer (/btw): above the message box, apart from the conversation it isn't in. */
+.aside {
+  margin: 0 0 8px;
+  border: 1px solid var(--edge);
+  border-left: 3px solid var(--accent);
+  border-radius: 12px;
+  background: var(--base);
+  animation: menu-up 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.aside-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 0 12px;
+}
+.aside-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+}
+.aside-question {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.aside-close {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+.aside-body {
+  max-height: min(38vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 12px 0;
+  font-size: 14px;
+}
+.aside-body .markdown > :first-child,
+.aside-body > p {
+  margin-top: 6px;
+}
+.aside-body .markdown > :last-child,
+.aside-body > p {
+  margin-bottom: 6px;
+}
+.aside-error {
+  color: var(--warn);
+}
+.aside-foot {
+  padding: 0 12px 8px;
+}
 .slash-menu {
   list-style: none;
   margin: 0 0 6px;

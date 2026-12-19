@@ -283,6 +283,75 @@ def test_a_prompt_sent_mid_turn_steers_it(server: Server) -> None:
     assert any(isinstance(b, TextBlock) and b.text.endswith("Use tabs.") for b in sent)
 
 
+def test_a_side_question_is_answered_mid_turn_and_stays_out_of_the_session(
+    server: Server,
+) -> None:
+    provider = FakeProvider([write("a.txt", "1"), say("It will hold the count."), say("Done.")])
+    session_id = server.new_session(provider, mode="ask")
+
+    with connect(server, session_id) as ws:
+        handshake(ws)
+        ws.send_json({"type": "prompt", "text": "Write a."})
+        asked = until(ws, "permission_requested")[-1]
+        # The turn is waiting on its Write: the question is answered without touching it.
+        ws.send_json({"type": "aside", "id": "q1", "text": "what is a.txt for?"})
+        answered = until(ws, "aside_done")
+        ws.send_json({"type": "approve", "call_id": asked["call_id"], "answer": "once"})
+        rest = until(ws, "turn_ended")
+        ws.send_json({"type": "aside", "id": "", "text": "and now?"})
+        refused = until(ws, "server_error")[-1]
+
+    said = "".join(m["text"] for m in answered if m["type"] == "aside_delta")
+    assert said == "It will hold the count."
+    assert answered[-1] == {"type": "aside_done", "id": "q1"}
+    assert all(m["id"] == "q1" for m in answered if m["type"].startswith("aside"))
+    assert "needs an id" in refused["message"]
+    # It was asked without the call still waiting for its answer, and the turn went on to
+    # finish as if nobody had spoken: the question is in no later request.
+    question = provider.requests[1]
+    assert [m.role for m in question] == ["user"]
+    assert any(isinstance(b, TextBlock) and b.text.endswith("for?") for b in question[0].content)
+    assert not any(
+        isinstance(b, TextBlock) and "what is a.txt for?" in b.text
+        for m in provider.requests[2]
+        for b in m.content
+    )
+    assert "turn_ended" in types(rest)
+    # Its words are no event of the session, so a page that reloads doesn't see them; its
+    # cost is one, marked as not a turn's.
+    with connect(server, session_id) as ws:
+        _, backlog = handshake(ws)
+    assert not any(e["type"].startswith("aside") for e in backlog)
+    assert "It will hold the count." not in json.dumps(backlog)
+    assert [e.get("purpose") for e in backlog if e["type"] == "usage_updated"].count("aside") == 1
+
+
+def test_a_turn_stopped_while_it_asks_leaves_nothing_waiting(server: Server) -> None:
+    provider = FakeProvider([write("a.txt", "1"), say("Never mind then.")])
+    session_id = server.new_session(provider, mode="ask")
+
+    with connect(server, session_id) as ws:
+        handshake(ws)
+        ws.send_json({"type": "prompt", "text": "Write a."})
+        asked = until(ws, "permission_requested")[-1]
+        ws.send_json({"type": "interrupt"})
+        stopped = until(ws, "turn_ended")
+        idle = until(ws, "status")[-1]
+        while idle["running"]:
+            idle = until(ws, "status")[-1]
+        # The question went with the turn: an answer to it now is turned away, and the next
+        # message is a prompt like any other.
+        ws.send_json({"type": "approve", "call_id": asked["call_id"], "answer": "once"})
+        late = until(ws, "server_error")[-1]
+        ws.send_json({"type": "prompt", "text": "Forget it."})
+        after = until(ws, "turn_ended")
+
+    assert stopped[-1]["stop_reason"] == "interrupted"
+    assert "permission_resolved" not in types(stopped)  # which is why a page must not wait on it
+    assert idle["waiting_for"] == [] and late["message"] == "Nothing is waiting for that answer."
+    assert "turn_started" in types(after) and after[-1]["stop_reason"] == "end_turn"
+
+
 def test_a_second_client_gets_the_backlog_and_follows_along(server: Server) -> None:
     session_id = server.new_session(FakeProvider([say("First."), say("Second.")]))
 

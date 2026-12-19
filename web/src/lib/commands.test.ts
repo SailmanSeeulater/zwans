@@ -15,6 +15,12 @@ describe("parseCommand", () => {
     expect(parseCommand("fix /loop handling")).toBeNull();
   });
 
+  it("reads /btw and its question", () => {
+    expect(parseCommand("/btw why that file?")).toEqual({ name: "btw", argument: "why that file?" });
+    expect(parseCommand("/btw")).toEqual({ name: "btw", argument: "" });
+    expect(matching("/bt").map((c) => c.name)).toEqual(["btw"]);
+  });
+
   it("offers the commands that start with what's typed", () => {
     expect(matching("/").map((c) => c.name)).toEqual([
       "loop",
@@ -22,6 +28,7 @@ describe("parseCommand", () => {
       "plan",
       "go",
       "compact",
+      "btw",
       "agent",
       "undo",
       "redo",
@@ -93,7 +100,7 @@ describe("commands from files", () => {
   });
 
   it("show in the menu after Zwans's own, with where they came from", () => {
-    expect(matching("/", custom).map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "agent", "undo", "redo", "fork", "goal", "fix-lint", "explain"]);
+    expect(matching("/", custom).map((c) => c.name)).toEqual(["loop", "budget", "plan", "go", "compact", "btw", "agent", "undo", "redo", "fork", "goal", "fix-lint", "explain"]);
     expect(matching("/fi", custom)).toMatchObject([{ name: "fix-lint", scope: "project", check: "ruff check ." }]);
     expect(matching("/ex", custom)[0]?.check).toBeUndefined();
   });

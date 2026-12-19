@@ -15,7 +15,7 @@ measure it against Claude Code and Codex.
 
 **Recently added:** 56 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
 databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
-containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact` and your own
+containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact`, `/btw` for a side question and your own
 slash commands. Races between two models, rooms of agents talking to each other, handing a
 stuck local session to Claude, steering a turn while it runs, shipping a session's work as a
 pull request, and replays to share. In the web UI: chats with no project, a Changes tab, live
@@ -323,6 +323,7 @@ can be sent.
 | `/rewind [turn]` | Lists the turns and the files each changed, or goes back to before one |
 | `/fork [turn] [--keep-files]` | Starts a new session from this one, with the conversation up to a turn (the last by default), and switches to it (see [Forks](#forks)) |
 | `/compact` | Summarizes the older messages now, to free up context |
+| `/btw <question>` | Asks a side question: answered from the conversation so far, and not added to it (see [Side questions](#side-questions)) |
 | `/model [name]` | Lists the models Zwans knows, or switches to one for the rest of the session (Tab completes the name; for any other model, use `zwans --resume <id> --model <name>`, or `zwans --model <name>` for a new session) |
 | `/cost` | What the session has cost, and how full its context is |
 | `/budget [dollars]` | Shows the session's spending cap, or sets one (`/budget 2`, `/budget off`); turns stop before the model call that would go past it |
@@ -1734,6 +1735,28 @@ its own. It is offered only where someone can answer: not in `zwans run` without
 terminal, and not in evals. `zwans attach` shows the question as a tool call but can't
 answer it yet.
 
+### Side questions
+
+`/btw why did you pick that file?` asks the model something about the work without making
+it part of the work. The question goes with the whole conversation so far, so the answer
+knows what has been read and done; neither the question nor the answer is added to the
+conversation, so the next turn carries on as if you hadn't asked, and nothing is spent
+re-reading it later. The model gets no tools for it: it answers from what's already there,
+and a reply that tries to call one is reported as no answer.
+
+- **In the web UI and the desktop app** it can be asked while a turn is running, which is
+  neither stopped nor told. The answer appears above the message box as it's written; Esc or
+  the cross puts it away, which also stops an answer still being written. It isn't saved:
+  reload the page and it's gone.
+- **In the terminal chat** it's asked between turns, since nothing is read from the keyboard
+  while a turn runs, and the answer prints dimmed.
+
+It is a model call like any other, so it counts towards what the session cost and towards
+`/budget`, and a spent budget refuses it. The request starts with the same system prompt,
+tools and messages as the turn's own, so with a provider that caches prompts nearly all of it
+is read from the cache. A local server that runs one request at a time (Ollama's default for
+a large model) answers a question asked mid-turn once the step it's on has finished.
+
 ### Fewer tools
 
 Every tool's definition goes with every request: with every tool on, about 11,000 tokens,
@@ -1961,7 +1984,8 @@ one says so. A session that was open when the server stopped is resumed when you
   Below the input box, *Read-only · Ask · Auto* changes the mode the next calls are judged
   by, in a session or a chat; the policy's rules still apply, and a session resumed later
   starts in its policy's mode again. `/compact` summarizes the older messages now, as the
-  terminal's does. Scrolling up while the model writes stays where you put it, with *New
+  terminal's does. `/btw <question>` asks a side question, while a turn runs too: the answer
+  shows above the message box until you put it away, and isn't part of the session. Scrolling up while the model writes stays where you put it, with *New
   below* to jump back; reaching the end follows the text again.
   Hovering over a session in the sidebar shows a ⋯ button, which opens its actions. *Pin* keeps
   it at the top. *Rename* names it (so does double-clicking it), and an empty name goes back to

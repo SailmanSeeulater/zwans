@@ -231,6 +231,7 @@ function stateOf(call: ToolCall): { mark: string; tone: string; text: string } {
   const state = call.permission?.state;
   if (state === "asking") return { mark: "?", tone: "tone-ask", text: "waiting for you" };
   if (state === "declined") return { mark: "✕", tone: "tone-bad", text: "you declined" };
+  if (state === "unanswered") return { mark: "–", tone: "tone-bad", text: "stopped before you answered" };
   if (state === "denied") return { mark: "✕", tone: "tone-bad", text: "the policy refused" };
   if (!call.result) return { mark: "…", tone: "tone-run", text: "running" };
   const time = call.seconds !== undefined ? `${call.seconds < 1 ? call.seconds.toFixed(2) : call.seconds.toFixed(1)} s` : "";

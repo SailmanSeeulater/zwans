@@ -85,7 +85,7 @@ conversation and keeps about 15,000 recent tokens, starts when less than 15% of 
 free, writes the summary in the background about 60,000 tokens early to reuse the prompt
 cache, and compacts and retries once when a provider says a request is too long. V1's `prune`
 cut old tool output and broke the prompt cache. `/btw` asks a side question without adding it
-to the history.
+to the history; Zwans has the same command, which also works while a turn runs.
 
 **Configuration.** `opencode.json(c)`, merged from managed (MDM), global and project files,
 with `{env:VAR}` and `{file:path}` substitution. Instructions come from `AGENTS.md` (with

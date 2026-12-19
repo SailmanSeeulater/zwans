@@ -101,6 +101,40 @@ describe("buildTurns", () => {
     expect(waitingCalls(turns).map((c) => c.id)).toEqual(["c2"]);
   });
 
+  it("stops waiting on a permission question once its turn has ended", () => {
+    const asking: RawEvent[] = [
+      { type: "turn_started", prompt: "Push it." },
+      { type: "tool_call_requested", call_id: "c1", name: "Bash", args: { command: "git push" } },
+      { type: "permission_requested", call_id: "c1", reason: "`git push` uses the network", rules: [] },
+    ];
+    const stateOf = (events: RawEvent[]) => {
+      const item = buildTurns(events)[0]!.items[0];
+      return item?.kind === "tool" ? item.call.permission?.state : undefined;
+    };
+    expect(waitingCalls(buildTurns(asking)).map((c) => c.id)).toEqual(["c1"]);
+    // Stopped while it asked: no answer came, and none can be given now.
+    const stopped = [...asking, { type: "turn_ended", stop_reason: "interrupted" }];
+    expect(waitingCalls(buildTurns(stopped))).toEqual([]);
+    expect(stateOf(stopped)).toBe("unanswered");
+    // Cut off without even that, as by a crash, and then carried on.
+    const carriedOn = [...asking, { type: "turn_started", prompt: "Never mind." }];
+    expect(waitingCalls(buildTurns(carriedOn))).toEqual([]);
+    expect(stateOf(carriedOn)).toBe("unanswered");
+    // An answered one keeps its answer.
+    const answered = [...asking, { type: "permission_resolved", call_id: "c1", allowed: false }, stopped.at(-1)!];
+    expect(stateOf(answered)).toBe("declined");
+  });
+
+  it("waits only on the questions the server still holds open", () => {
+    const turns = buildTurns([
+      { type: "turn_started", prompt: "Push it." },
+      { type: "tool_call_requested", call_id: "c1", name: "Bash", args: { command: "git push" } },
+      { type: "permission_requested", call_id: "c1", reason: "`git push` uses the network", rules: [] },
+    ]);
+    expect(waitingCalls(turns, ["c1"]).map((c) => c.id)).toEqual(["c1"]);
+    expect(waitingCalls(turns, [])).toEqual([]); // a session reopened after it was cut off
+  });
+
   it("puts a subagent's calls under the Task call that started it", () => {
     const events: RawEvent[] = [
       { type: "turn_started", prompt: "Find it." },
@@ -165,6 +199,8 @@ describe("nextSteps", () => {
   it("offers what the last turn suggested, until another turn starts", () => {
     const suggested = { type: "suggested", prompts: ["Run the tests", "Commit this"] };
     const usage = { type: "usage_updated", input_tokens: 1, output_tokens: 1, purpose: "title" };
+    const aside = { ...usage, purpose: "aside" };
+    expect(buildTurns([{ type: "turn_started", prompt: "x" }, aside])[0]!.modelCalls).toBe(0);
     expect(nextSteps([{ type: "turn_started", prompt: "Fix it" }, ended, suggested, usage])).toEqual([
       "Run the tests",
       "Commit this",

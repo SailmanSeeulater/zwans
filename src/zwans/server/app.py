@@ -981,6 +981,13 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
             return "No question is waiting for an answer."
     elif kind == "interrupt":
         live.interrupt()
+    elif kind == "aside":
+        try:
+            live.aside(str(message.get("id", "")), str(message.get("text", "")))
+        except (Busy, ValueError) as exc:
+            return str(exc)
+    elif kind == "aside_stop":
+        live.stop_aside(str(message.get("id", "")))
     else:
         return f"Unknown message type: {kind!r}"
     return None
