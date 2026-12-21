@@ -146,6 +146,7 @@ class McpServers:
         self.connections: list[Connection] = []
         # Every tool, by server and its own name, the ones only views may call included.
         self.tools: dict[tuple[str, str], McpTool] = {}
+        self.problems: dict[str, str] = {}  # why each server that didn't start didn't, by name
 
     async def start(self) -> tuple[list[McpTool], list[str]]:
         """Start every server and list its tools. Returns the tools the model may call, and a
@@ -154,9 +155,10 @@ class McpServers:
         started = await asyncio.gather(*(self._start(name) for name in self.servers))
         tools: list[McpTool] = []
         problems: list[str] = []
-        for outcome in started:
+        for name, outcome in zip(self.servers, started, strict=True):
             if isinstance(outcome, str):
                 problems.append(outcome)
+                self.problems[name] = outcome
             else:
                 for tool in outcome:
                     self.tools[tool.server, tool.remote_name] = tool

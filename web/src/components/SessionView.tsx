@@ -17,6 +17,7 @@ import {
   type FileChange,
   type Mode,
   type RewindResult,
+  type SessionEnvironment,
   type SessionStatus,
   type SessionChanges,
   type UndoableTurns,
@@ -34,18 +35,22 @@ import {
 import { applyAside, isAsideMessage, newAside, type Aside } from "@/lib/aside";
 import { buildCalls } from "@/lib/calls";
 import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } from "@/lib/events";
-import { CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, withNewPage, type PaneState } from "@/lib/pane";
+import { ACTIVITY, CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, TERMINAL, withNewPage, type PaneState } from "@/lib/pane";
+import { applyOutput, EMPTY_OUTPUT, isOutputMessage, outputEntries, runningCount, type OutputState } from "@/lib/output";
 import { fileChanges, latestServer } from "@/lib/preview";
 import { handoffPrompt, modelName, stuckReason } from "@/lib/handoff";
 import { budgetLevel, COMMANDS, describeAgents, fromFiles, loopState, matching, parseCommand, parseFork, type Parsed } from "@/lib/commands";
 import { dollars as money } from "@/lib/format";
 import { currentTodos } from "@/lib/todos";
+import { sessionChanged } from "@/lib/signals";
 import { livenessOf, phaseOf, tabTitle, turnStartedAt } from "@/lib/working";
 import { AskBar, Conversation, type Answer } from "./Conversation";
 import { AppSessionContext, type AppSession } from "./AppView";
 import { JumpToLatest, typing } from "./Actions";
 import { FileChip, MediaSessionContext } from "./Media";
 import { ActivityStrip, ContextMeter } from "./Glance";
+import { ActivityPanel } from "./ActivityPanel";
+import { TerminalPanel } from "./TerminalPanel";
 import { Spark, WorkingLine } from "./Working";
 import { Inspector, isTab, type InspectorTab } from "./inspector/Inspector";
 import { ModelPicker } from "./ModelPicker";
@@ -101,6 +106,13 @@ export function SessionView() {
   const [undoBusy, setUndoBusy] = useState(false);
   const [generation, setGeneration] = useState(0); // bumped when the session is reopened, to reconnect
   const [animate, setAnimate] = useState(false); // whether new items ease in: not the backlog
+  // What commands and background jobs print as they run: streamed apart from the events,
+  // never stored, so it's kept here and never reaches the turns.
+  const [output, setOutput] = useState<OutputState>(EMPTY_OUTPUT);
+  const [jobsAt, setJobsAt] = useState(0); // when the status listing the jobs arrived, in ms
+  const [environment, setEnvironment] = useState<{ id: string; found: SessionEnvironment } | null>(null);
+  // Keyed by session, as the environment is: this one component shows every session.
+  const [environmentProblem, setEnvironmentProblem] = useState<{ id: string; text: string } | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const socket = useRef<WebSocket | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -164,7 +176,10 @@ export function SessionView() {
       ws.onopen = () => setConnection("open");
       ws.onmessage = (message) => {
         const data = JSON.parse(String(message.data)) as RawEvent;
-        if (data.type === "status") setStatus(data as unknown as SessionStatus);
+        if (data.type === "status") {
+          setStatus(data as unknown as SessionStatus);
+          setJobsAt(Date.now());
+        } else if (isOutputMessage(data)) setOutput((current) => applyOutput(current, data, Date.now()));
         else if (data.type === "backlog") {
           const backlog = (data.events as RawEvent[]) ?? [];
           drop(); // the backlog holds them
@@ -212,6 +227,7 @@ export function SessionView() {
       clearTimeout(retry);
       drop();
       ws.close();
+      setOutput(EMPTY_OUTPUT); // the server sends the jobs' output again on connecting
     };
   }, [id, hasToken, generation, resume]);
 
@@ -297,6 +313,30 @@ export function SessionView() {
       clearTimeout(ask);
     };
   }, [id, hasToken, idle, changesFor, turnCount, generation]);
+  // The Activity tab: where the session runs, asked for when the tab shows and again after
+  // each turn, since a turn can start an MCP server or load a tool; and what's running.
+  const showingActivity = paneOpen && pane.active === ACTIVITY;
+  const turnsEnded = useMemo(() => events.filter((e) => e.type === "turn_ended").length, [events]);
+  useEffect(() => {
+    if (!id || !hasToken || !live || !showingActivity) return;
+    let current = true;
+    api<SessionEnvironment>(`/api/sessions/${encodeURIComponent(id)}/environment`)
+      .then((found) => {
+        if (!current) return;
+        setEnvironment({ id, found });
+        setEnvironmentProblem(null);
+      })
+      .catch((error: unknown) => {
+        if (current) setEnvironmentProblem({ id, text: `Couldn't find out: ${error instanceof Error ? error.message : String(error)}` });
+      });
+    return () => {
+      current = false;
+    };
+  }, [id, hasToken, live, showingActivity, turnsEnded, generation]);
+  const entries = useMemo(() => outputEntries(output, status?.jobs, turns, jobsAt), [output, status?.jobs, turns, jobsAt]);
+  // A shell beside the conversation, for a session with a folder, when the server allows it.
+  const terminalAllowed = Boolean(status?.terminal && !status.demo && !status.chat);
+
   // While the pane's edge is dragged, a conversation that was following new output keeps
   // its last line in view as its text rewraps.
   // A reply types out a little each frame (useSmoothText), between events: while following,
@@ -331,6 +371,15 @@ export function SessionView() {
     };
   }, [status, liveness]);
 
+  // The sidebar shows this session working, waiting or idle: tell it at once, not at its
+  // next refresh, so a stopped turn doesn't still read "waiting for you" for seconds.
+  const seenLiveness = useRef<string | null>(null);
+  useEffect(() => {
+    if (!status) return;
+    if (seenLiveness.current !== null && seenLiveness.current !== liveness) sessionChanged();
+    seenLiveness.current = liveness;
+  }, [status, liveness]);
+
   useLayoutEffect(() => {
     const box = scroller.current;
     if (box && pinned.current) box.scrollTop = box.scrollHeight;
@@ -355,6 +404,8 @@ export function SessionView() {
   const send = useCallback((message: Record<string, unknown>) => {
     socket.current?.send(JSON.stringify(message));
   }, []);
+  // Stopping a job doesn't start a turn: Zwans hears of it with the next message.
+  const stopJob = useCallback((job: string) => send({ type: "job_stop", job }), [send]);
 
   const answer = useCallback(
     (callId: string, value: Answer) => send({ type: "approve", call_id: callId, answer: value }),
@@ -671,6 +722,8 @@ export function SessionView() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // Keys typed in the terminal are the shell's: Esc there belongs to vim, say.
+      if ((event.target as HTMLElement | null)?.closest?.(".term-screen")) return;
       if (event.key === "Escape" && narrow && peeking) {
         setPeeking(false);
         return;
@@ -1340,6 +1393,7 @@ export function SessionView() {
       </div>
       {hasPane && paneOpen && (
         <SidePane
+          key={id}
           state={pane}
           onChange={updatePane}
           onResizeFrame={followWhileResizing}
@@ -1353,7 +1407,27 @@ export function SessionView() {
               canShip={connection === "open" && !running}
             />
           }
+          activity={
+            <ActivityPanel
+              status={status}
+              environment={environment?.id === id ? environment.found : null}
+              environmentProblem={environmentProblem?.id === id ? environmentProblem.text : null}
+              entries={entries}
+              onStop={connection === "open" && !status?.demo ? stopJob : undefined}
+            />
+          }
+          terminal={
+            terminalAllowed && status ? (
+              <TerminalPanel
+                key={id}
+                sessionId={id}
+                folder={status.workspace}
+                shown={paneOpen && pane.active === TERMINAL}
+              />
+            ) : undefined
+          }
           changed={changes?.changes.length ?? 0}
+          running={runningCount(entries)}
           fileChanges={changedFiles}
         />
       )}

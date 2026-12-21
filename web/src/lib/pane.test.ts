@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTIVITY,
   CHANGES,
   clampWidth,
   DEFAULT_PANE,
@@ -9,6 +10,7 @@ import {
   MIN_WIDTH,
   restore,
   tabLabel,
+  TERMINAL,
   toUrl,
   withNewPage,
   withoutPage,
@@ -61,9 +63,17 @@ describe("tabLabel", () => {
 });
 
 describe("restore", () => {
-  it("keeps the Changes tab showing, which is always there", () => {
+  it("keeps a fixed tab showing, since those are always there", () => {
     expect(restore({ active: CHANGES }).active).toBe(CHANGES);
+    expect(restore({ active: ACTIVITY }).active).toBe(ACTIVITY);
+    expect(restore({ active: TERMINAL }).active).toBe(TERMINAL);
     expect(restore({ active: "gone" }).active).toBe(HOOD);
+  });
+
+  it("doesn't take a page tab for a fixed one", () => {
+    const restored = restore({ pages: [{ id: "p1", url: "" }], active: "p1" });
+    expect(restored.active).toBe("p1");
+    expect(restore({ pages: [], active: "p1" }).active).toBe(HOOD);
   });
 
   it("falls back to the default for anything that isn't a saved pane", () => {
@@ -101,6 +111,11 @@ describe("tabs", () => {
     for (let i = 2; i <= MAX_PAGES + 3; i++) state = withNewPage(state, `p${i}`);
     expect(state.pages).toHaveLength(MAX_PAGES);
     expect(state.active).toBe(`p${MAX_PAGES}`);
+  });
+
+  it("leaves a fixed tab showing when a page closes", () => {
+    const state = { ...DEFAULT_PANE, pages: [{ id: "a", url: "" }], active: TERMINAL };
+    expect(withoutPage(state, "a").active).toBe(TERMINAL);
   });
 
   it("shows the neighbour of a closed tab, and Under the hood after the last", () => {

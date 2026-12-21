@@ -2092,12 +2092,28 @@ one says so. A session that was open when the server stopped is resumed when you
   gives no `prices` for adds tokens and no cost. Eval runs and rooms aren't counted.
   *The past year, day by day* shades each day of the last 53 weeks by its tokens or cost,
   with your active days and streaks; hover a day for its tokens, cost and sessions.
-- **Side pane:** beside the conversation, with tabs. The first is *Under the hood*; `+` opens
-  a page in another, such as the project's dev server (`localhost:3000`), to watch it while
-  Zwans works on it. Drag the pane's edge to resize it (double-click resets it, and the
-  arrow keys move it when it has focus); the button at its top right hides it. Its width
-  and tabs are remembered. A site that refuses to show inside another page stays blank,
-  with a link to open it in your browser. In a window under 1100px wide the pane is left out.
+- **Side pane:** beside the conversation, with tabs: *Under the hood*, *Changes*, *Activity*
+  and, for a session on a folder, *Terminal*; `+` opens a page in another, such as the
+  project's dev server (`localhost:3000`), to watch it while Zwans works on it. Drag the
+  pane's edge to resize it (double-click resets it, and the arrow keys move it when it has
+  focus); the button at its top right hides it. Its width and tabs are remembered. In a
+  browser, a site that refuses to show inside another page stays blank, with a link to open
+  it in your browser; in the desktop app a page tab is a real browser tab that shows any
+  site, with back, forward and reload, in a session of its own with no access to Zwans (a
+  link that opens a new window, or a download, goes to your browser, and only when you
+  clicked it).
+- **Activity:** where the session runs: the folder and its git branch, what commands run on
+  (this Mac, or a sandbox, and whether it has the network), the model, the mode, the MCP
+  servers (and why one didn't start) and the tools. Under it, the output of the agent's
+  commands as they print, and of its background jobs, with a *Stop* button for each job
+  still running; the tab's badge counts them. Stopping a job doesn't start a turn: the model
+  is told at its next one that you stopped it.
+- **Terminal:** your own shell (your login shell, as you), in the session's folder, outside
+  any sandbox. It stays while the session is open, so leaving the tab or reloading the page
+  comes back to it with its scrollback; *Restart* gives a fresh one, and closing the session
+  stops it. Terminals are on when the server listens only on this machine; `zwans serve
+  --terminal` turns them on beyond it (anyone with the token gets a shell) and
+  `--no-terminal` off. There are none on Windows.
   When a command prints a local address (`http://localhost:5173`, say), a strip above the
   input box offers *Preview*: it opens the page in a tab that reloads itself 0.7 s after Zwans
   changes a file. *Reload when files change* turns that on or off for any tab, up to 8 tabs.
@@ -2140,6 +2156,7 @@ The app's icon and the browser tab's come from the logo in `brand/`; after chang
 run `node desktop/make-icon.cjs` and copy `brand/favicon.ico`, `brand/zwans-icon-dark.svg`
 and `brand/png/apple-touch-icon-180.png` over `favicon.ico`, `icon.svg` and `apple-icon.png`
 in `web/src/app/`.
+The side pane's page tabs are real browser tabs here (see *Side pane* above).
 Closing it stops its sessions, which you can resume from the sidebar. Commands run directly on the Mac unless you set
 `executor = "seatbelt"`, so without it stay in `ask` mode unless you trust the task.
 

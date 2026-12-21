@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import errno
+import logging
 import os
 import re
 import shutil
@@ -14,7 +15,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from zwans.executor.base import DROPPED_NOTE, CommandResult
+from zwans.executor.base import DROPPED_NOTE, CommandResult, OutputHook
+
+log = logging.getLogger(__name__)
 
 # A memory guard for runaway commands. The loop decides how much output reaches the model.
 MAX_OUTPUT_BYTES = 2_000_000
@@ -118,11 +121,13 @@ class LocalExecutor:
         """Delete a file in the workspace, as a rename that moves it does."""
         await asyncio.to_thread(self.resolve(path).unlink)
 
-    async def run(self, argv: Sequence[str], timeout: float) -> CommandResult:
+    async def run(
+        self, argv: Sequence[str], timeout: float, on_output: OutputHook | None = None
+    ) -> CommandResult:
         process = await self._spawn(argv)
         assert process.stdout is not None
         output = _Output(self.max_output_bytes)
-        pump = asyncio.create_task(_pump(process.stdout, output))
+        pump = asyncio.create_task(_pump(process.stdout, output, on_output))
         timed_out = False
         try:
             # Wait for the command to exit, not for its output to close: a process it left
@@ -159,8 +164,10 @@ class LocalExecutor:
     async def _stop(self, process: asyncio.subprocess.Process) -> None:
         await kill_tree(process)
 
-    async def run_shell(self, command: str, timeout: float) -> CommandResult:
-        return await self.run(self.shell_argv(command), timeout)
+    async def run_shell(
+        self, command: str, timeout: float, on_output: OutputHook | None = None
+    ) -> CommandResult:
+        return await self.run(self.shell_argv(command), timeout, on_output)
 
     def shell_argv(self, command: str) -> list[str]:
         """How to run a command with the shell, wherever this executor runs commands."""
@@ -309,6 +316,14 @@ class _Output:
         return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
-async def _pump(stream: asyncio.StreamReader, output: _Output) -> None:
+async def _pump(
+    stream: asyncio.StreamReader, output: _Output, on_output: OutputHook | None = None
+) -> None:
     while chunk := await stream.read(65536):
         output.feed(chunk)
+        if on_output is not None:
+            try:
+                on_output(chunk)
+            except Exception:  # only people watching miss out; the command carries on
+                log.exception("couldn't pass on a command's output")
+                on_output = None

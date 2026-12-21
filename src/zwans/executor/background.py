@@ -7,7 +7,9 @@ When a job finishes, the model is told rather than left to poll BashOutput, whic
 either do in a loop, spending calls, or forget to do at all. The loop adds a note at the
 model's next step, or with the next prompt when no turn is running (session.py), and the web
 UI can start a turn to tell it (server/live.py). Each job is told about once: a note, a
-BashOutput that saw it finish, or KillBash each count."""
+BashOutput that saw it finish, or KillBash each count. A job the person stopped, from the web
+UI, is told with a note too, at the model's next step or turn, since the model didn't do it;
+but it doesn't start a turn by itself."""
 
 import asyncio
 import time
@@ -38,7 +40,9 @@ class Job:
     dropped: int = 0  # bytes dropped from the front of `output`
     read_to: int = 0  # how far the model has read, counting dropped bytes
     pump: asyncio.Task[None] | None = None
-    stopped: bool = False  # by KillBash or the session closing
+    stopped: bool = False  # by KillBash, the person, or the session closing
+    by_person: bool = False  # stopped by the person, from the web UI, while it ran
+    ended: float | None = None  # when it was over, by time.monotonic()
     told: bool = False  # whether the model knows it finished
     watch: asyncio.Task[None] | None = None
     # Who started it and so is told when it finishes: "" for the session's own agent, or a
@@ -60,10 +64,18 @@ class Job:
         """Whether it's over: its shell has exited and nothing it started holds its output."""
         return not self.running and not self.left_running
 
+    @property
+    def seconds(self) -> float:
+        """How long it has run, or ran: frozen once it's over."""
+        return (self.ended if self.ended is not None else time.monotonic()) - self.started
+
     def status(self) -> str:
         if self.running:
             return f"still running after {time.monotonic() - self.started:.0f}s"
         code = self.process.returncode
+        if self.by_person:
+            # BashOutput reports this and counts it as told: it must say why it ended.
+            return f"was stopped by the user (exit code {code})"
         if self.left_running:
             return f"exited with code {code}, but something it started is still running"
         return f"finished with exit code {code}"
@@ -97,8 +109,11 @@ class BackgroundJobs:
         self.executor = executor
         self.jobs: dict[str, Job] = {}
         self._count = 0
-        # Called when a job finishes that the model hasn't been told about, as the web UI
-        # does to wake an idle session.
+        # For people watching, as the web UI is: called when a job starts, with each piece
+        # of its output (raw bytes), and once when it's over, however it ended and whether or
+        # not the model knows. The web UI uses that last one to wake an idle session too.
+        self.on_start: Callable[[Job], None] | None = None
+        self.on_output: Callable[[Job, bytes], None] | None = None
         self.on_finish: Callable[[Job], None] | None = None
 
     async def start(self, command: str, owner: str = "") -> Job:
@@ -109,9 +124,11 @@ class BackgroundJobs:
         process = await self.executor.start_process(self.executor.shell_argv(command))
         self._count += 1
         job = Job(id=f"bg{self._count}", command=command, process=process, owner=owner)
-        job.pump = asyncio.create_task(_pump(job))
+        job.pump = asyncio.create_task(self._pump(job))
         job.watch = asyncio.create_task(self._watch(job))
         self.jobs[job.id] = job
+        if self.on_start is not None:
+            self.on_start(job)
         return job
 
     def take_finished(self, owner: str = "") -> list[Job]:
@@ -127,6 +144,14 @@ class BackgroundJobs:
             job.told = True
         return finished
 
+    def has_news(self, owner: str = "") -> bool:
+        """Whether a job `owner` started has finished by itself, or was left running, since
+        it was last told. A job the person stopped isn't news worth starting a turn for."""
+        return any(
+            job.finished and not job.told and not job.by_person and job.owner == owner
+            for job in self.jobs.values()
+        )
+
     def adopt(self, owner: str) -> None:
         """Make the jobs `owner` started the session's own, as when a subagent is done: what
         it left running is then the session's agent's to hear about."""
@@ -138,8 +163,18 @@ class BackgroundJobs:
         assert job.pump is not None
         await asyncio.wait([job.pump])
         await wait_exit(job.process)  # a job can close its output and run on
-        if self.on_finish is not None and job.finished and not job.told:
+        if job.ended is None:
+            job.ended = time.monotonic()
+        if self.on_finish is not None:
             self.on_finish(job)
+
+    async def _pump(self, job: Job) -> None:
+        stream = job.process.stdout
+        assert stream is not None
+        while chunk := await stream.read(65536):
+            job._feed(chunk)
+            if self.on_output is not None:
+                self.on_output(job, chunk)
 
     def get(self, job_id: str) -> Job:
         job = self.jobs.get(job_id)
@@ -157,11 +192,16 @@ class BackgroundJobs:
             # The last of its output. Longer means something it started holds the output open.
             await asyncio.wait([job.pump], timeout=0.5)
 
-    async def kill(self, job: Job) -> None:
-        """Stop a job and everything it started, even when its shell has already exited."""
-        await self.executor.stop_process(job.process)
+    async def kill(self, job: Job, by_person: bool = False) -> None:
+        """Stop a job and everything it started, even when its shell has already exited.
+        `by_person` says the person stopped it, not the model: the model is then told, unless
+        it was already over, which is no news."""
+        if not by_person:
+            job.told = True  # the model stopped it, so it's news to nobody
+        elif not job.finished:  # else it had finished by itself, and is told as usual
+            job.by_person = True  # before it ends, so whoever hears it ended knows why
         job.stopped = True
-        job.told = True  # stopping it is news to nobody
+        await self.executor.stop_process(job.process)
         if job.pump is not None:
             done, _ = await asyncio.wait([job.pump], timeout=2)
             if not done:
@@ -192,6 +232,11 @@ def note(job: Job) -> str:
         f'{TAG} id="{job.id}">\nZwans adds this note; it isn\'t from the user. Background job '
         f"{job.id} (`{command}`) has finished, with exit code {job.process.returncode}."
     )
+    if job.by_person:
+        head = (
+            f'{TAG} id="{job.id}">\nZwans adds this note. The user stopped background job '
+            f"{job.id} (`{command}`) before it finished, along with everything it started."
+        )
     unread = job.peek_new_output().rstrip()
     if not unread:
         body = "It printed nothing you haven't read."
@@ -209,10 +254,3 @@ def note(job: Job) -> str:
 def is_note(text: str) -> bool:
     """Whether a text block of a user's message is one of these notes, not what they wrote."""
     return text.startswith(TAG)
-
-
-async def _pump(job: Job) -> None:
-    stream = job.process.stdout
-    assert stream is not None
-    while chunk := await stream.read(65536):
-        job._feed(chunk)

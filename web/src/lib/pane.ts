@@ -1,8 +1,8 @@
 /**
  * The pane beside a session's conversation: its tabs, how wide it is and whether it shows.
- * The first tab is always "Under the hood"; the others are pages opened to look at beside
- * the conversation, such as the dev server of the project being worked on. All of it is
- * kept in localStorage, so the pane comes back as it was left.
+ * Four tabs are always there (Under the hood, Changes, Activity and Terminal); the others are
+ * pages opened to look at beside the conversation, such as the dev server of the project
+ * being worked on. All of it is kept in localStorage, so the pane comes back as it was left.
  */
 
 export interface PageTab {
@@ -16,11 +16,15 @@ export interface PaneState {
   open: boolean;
   width: number; // pixels
   pages: PageTab[];
-  active: string; // HOOD, CHANGES, or a page tab's id
+  active: string; // one of FIXED_TABS, or a page tab's id
 }
 
 export const HOOD = "hood";
 export const CHANGES = "changes";
+export const ACTIVITY = "activity";
+export const TERMINAL = "terminal";
+/** The tabs that are always there, in their order. */
+export const FIXED_TABS = [HOOD, CHANGES, ACTIVITY, TERMINAL] as const;
 export const DEFAULT_WIDTH = 320;
 export const MIN_WIDTH = 280;
 export const MIN_MAIN = 420; // what the conversation keeps, however far the pane is dragged
@@ -76,7 +80,7 @@ export function restore(saved: unknown): PaneState {
     .filter((p) => p.url === "" || toUrl(p.url) !== null)
     .slice(0, MAX_PAGES);
   const width = typeof from.width === "number" && Number.isFinite(from.width) ? from.width : DEFAULT_WIDTH;
-  const fixed = from.active === CHANGES || pages.some((p) => p.id === from.active);
+  const fixed = FIXED_TABS.some((t) => t === from.active) || pages.some((p) => p.id === from.active);
   const active = fixed ? String(from.active) : HOOD;
   return { open: from.open !== false, width: Math.max(MIN_WIDTH, Math.round(width)), pages, active };
 }

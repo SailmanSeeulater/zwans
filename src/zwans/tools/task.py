@@ -222,7 +222,7 @@ class TaskTool:
             raise ToolError(f"Couldn't copy the workspace for the subagent: {exc}") from exc
         executor = mover(made.folder)
         moved = [_moved(tool, made.folder) for tool in tools if tool.name not in NOT_ISOLATED]
-        context = ToolContext(executor=executor, jobs=None, ask=ctx.ask)
+        context = ToolContext(executor=executor, jobs=None, ask=ctx.ask, watch=ctx.watch)
         if permissions is not None:
             permissions = replace(
                 permissions,

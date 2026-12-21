@@ -42,6 +42,12 @@ describe("phaseOf", () => {
     });
     expect(phaseOf(turn({ kind: "tool", call: task }))).toEqual({ verb: "Searching", detail: "total" });
   });
+
+  it("doesn't name a call cut off in a turn that has ended", () => {
+    // Stopped while a command waited; the next turn's first event isn't in yet.
+    const [stopped] = turn({ kind: "tool", call: call("Bash", { command: "touch x" }) });
+    expect(phaseOf([{ ...stopped!, stop: { reason: "interrupted", detail: "" } }]).verb).toBe("Thinking");
+  });
 });
 
 describe("turnStartedAt", () => {
@@ -55,6 +61,8 @@ describe("turnStartedAt", () => {
     expect(turnStartedAt(events)).toBe(Date.parse("2026-11-22T10:01:00.000Z"));
     expect(turnStartedAt([{ type: "turn_started" }])).toBeNull();
     expect(turnStartedAt([])).toBeNull();
+    // The last turn ended and the next hasn't started: no clock from the old one.
+    expect(turnStartedAt(events.slice(0, 2))).toBeNull();
   });
 });
 

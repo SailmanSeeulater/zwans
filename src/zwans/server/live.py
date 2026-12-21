@@ -11,6 +11,7 @@ import contextlib
 import logging
 import shutil
 import sqlite3
+import sys
 import uuid
 from collections.abc import Coroutine, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -45,6 +46,10 @@ from zwans.events import (
     ToolResult,
     TurnEnded,
 )
+from zwans.executor.background import Job, JobError
+from zwans.executor.docker import DockerExecutor
+from zwans.executor.jail import JailExecutor
+from zwans.executor.seatbelt import SeatbeltExecutor
 from zwans.loop import gate
 from zwans.looping import parse_loop, run_loop
 from zwans.mcp.apps import app_result
@@ -57,9 +62,12 @@ from zwans.providers.base import ProviderError
 from zwans.providers.catalog import canonical
 from zwans.providers.router import ModelRouter, helper
 from zwans.runtime import OpenedSession, ProviderFactory, choose_agent, is_chat, open_session
+from zwans.server.activity import Activity
+from zwans.server.terminal import Terminals
 from zwans.store import SessionError, SessionStore, title_of
 from zwans.titles import title_model, write_title
 from zwans.tools.base import ToolError
+from zwans.tools.on_demand import split
 
 log = logging.getLogger(__name__)
 
@@ -99,10 +107,18 @@ class Rewound:
 
 
 class LiveSession:
-    def __init__(self, opened: OpenedSession, warnings: list[str], demo: bool = False) -> None:
+    def __init__(
+        self,
+        opened: OpenedSession,
+        warnings: list[str],
+        demo: bool = False,
+        terminals: Terminals | None = None,
+    ) -> None:
         self.opened = opened
         self.warnings = warnings  # MCP servers that didn't start, an untrusted policy, ...
         self.demo = demo  # the scripted replay, with no API calls
+        # The server's terminals (server/terminal.py), when it lets the person open them.
+        self.terminals = terminals
         self.events: list[Message] = transcript.read(opened.transcript.path)
         self.clients: set[asyncio.Queue[Message]] = set()
         self.turn: asyncio.Task[None] | None = None
@@ -117,12 +133,18 @@ class LiveSession:
         # Side questions (/btw) being answered, by the id the client gave each.
         self._asides: dict[str, asyncio.Task[None]] = {}
         self._wakes = 0  # turns started by background jobs since the last message
+        # What its commands print as they run, for the clients; never saved (activity.py).
+        self.activity = Activity(self._broadcast)
+        self._stopping: set[asyncio.Task[None]] = set()  # jobs the person is stopping
         opened.session.listeners.append(self._on_event)
-        if opened.session.ctx.jobs is not None:
-            opened.session.ctx.jobs.on_finish = lambda job: self._wake()
+        jobs = opened.session.ctx.jobs
+        if jobs is not None:
+            jobs.on_start = lambda job: self._broadcast(self.status())
+            jobs.on_output = self.activity.job_output
+            jobs.on_finish = self._job_over
         if opened.session.permissions is not None:
             opened.session.permissions.approver = self.approve
-        opened.session.ctx = replace(opened.session.ctx, ask=self.ask)
+        opened.session.ctx = replace(opened.session.ctx, ask=self.ask, watch=self.activity)
 
     @property
     def id(self) -> str:
@@ -173,7 +195,39 @@ class LiveSession:
             "compact_at": opened.session.compact_at(opened.config.compact_at),
             "redo": self._redo_status(),  # what /redo would bring back, if anything
             "background": sorted(self.background.values()),  # commands' subagents at work
+            "jobs": self._jobs_status(),  # background commands, running or over
+            "terminal": self.terminal_problem() is None,  # whether one can be opened here
         }
+
+    def _jobs_status(self) -> list[Message]:
+        jobs = self.opened.session.ctx.jobs
+        if jobs is None:
+            return []
+        return [
+            {
+                "id": job.id,
+                "command": job.command,
+                "owner": job.owner,
+                "running": job.running,
+                "left_running": job.left_running,
+                "stopped": job.stopped,
+                "exit_code": job.process.returncode,
+                "seconds": round(job.seconds, 1),
+            }
+            for job in jobs.jobs.values()
+        ]
+
+    def terminal_problem(self) -> str | None:
+        """Why the person can't open a terminal for this session, if they can't."""
+        if self.demo:
+            return "The demo has no terminal."
+        if self.opened.chat:
+            return "A chat has no folder to open a terminal in."
+        if sys.platform == "win32":
+            return "Terminals don't work on Windows yet."
+        if self.terminals is None:
+            return "Terminals are off for this server."
+        return None
 
     def _redo_status(self) -> Message | None:
         try:
@@ -234,7 +288,8 @@ class LiveSession:
     def _wake(self) -> None:
         """When a background job has finished and no turn is running, start one to tell the
         model, so it can carry on without waiting for the person. A running turn tells it
-        itself; the terminal chat, waiting at its prompt, tells it with the next message."""
+        itself; the terminal chat, waiting at its prompt, tells it with the next message. A
+        job the person stopped doesn't start one: the model hears of it with what comes next."""
         session = self.opened.session
         if (
             self.running
@@ -243,12 +298,113 @@ class LiveSession:
             or not self.opened.config.background_wake
             or self._wakes >= MAX_WAKES
             or (session.limit is not None and session.limit() is not None)
+            or session.ctx.jobs is None
+            or not session.ctx.jobs.has_news()
             or not session.note_finished_jobs()
         ):
             return
         self._wakes += 1
         self.turn = asyncio.create_task(self._run("", [], []))
         self._broadcast(self.status())
+
+    def _job_over(self, job: Job) -> None:
+        """A background job is over: its last output and its end go to the clients, and the
+        model is told, by a turn started for it when none runs."""
+        self.activity.job_over(job)
+        if self._closing:
+            return
+        self._wake()
+        self._broadcast(self.status())
+
+    def stop_job(self, job_id: str) -> None:
+        """Stop a background job and everything it started, as the person asked. The model is
+        told at its next step or turn; this doesn't start one. Raises JobError."""
+        jobs = self.opened.session.ctx.jobs
+        if jobs is None:
+            raise JobError("This session has no background jobs.")
+        job = jobs.get(job_id)
+        if job.stopped:
+            return
+        stopping = asyncio.create_task(self._stop_job(job))
+        self._stopping.add(stopping)
+        stopping.add_done_callback(self._stopping.discard)
+
+    async def _stop_job(self, job: Job) -> None:
+        jobs = self.opened.session.ctx.jobs
+        assert jobs is not None
+        try:
+            await jobs.kill(job, by_person=True)
+        except Exception:  # its process was already gone, or a bug: say so rather than lose it
+            log.exception("couldn't stop job %s in session %s", job.id, self.id)
+        if not self._closing:
+            self._broadcast(self.status())
+
+    async def environment(self) -> Message:
+        """Where the session runs and with what: its folder and git branch, the sandbox its
+        commands run in, its model and mode, its MCP servers and its tools."""
+        opened = self.opened
+        git: Message | None = None
+        if not opened.chat:
+            state = await shipping.state(Path(opened.info.workspace))
+            if state.repo:
+                git = {"branch": state.branch or None, "base": state.base or None}
+        session = opened.session
+        _, deferred, loaded = split(session.tools, session.messages)
+        return {
+            "workspace": opened.info.workspace,
+            "chat": opened.chat,
+            "demo": self.demo,
+            "git": git,
+            "executor": self._executor_info(),
+            "model": opened.model,
+            "local": self._local(),
+            "mode": opened.policy.policy.mode,
+            "mcp": self._mcp_info(),
+            "tools": [
+                {"name": tool.name, "deferred": tool.name in deferred - loaded}
+                for tool in session.tools
+            ],
+            "terminal": self.terminal_problem() is None,
+        }
+
+    def _executor_info(self) -> Message:
+        executor = self.opened.executor
+        sealed = executor.sealed
+        if self.opened.chat:
+            return {
+                "name": "local",
+                "sealed": sealed,
+                "network": "n/a",
+                "label": "No commands (chat)",
+            }
+        if isinstance(executor, SeatbeltExecutor):
+            name, network, label = "seatbelt", "none", "Seatbelt sandbox, no network"
+        elif isinstance(executor, JailExecutor):
+            name, network, label = "jail", "none", "Jail, no network"
+        elif isinstance(executor, DockerExecutor):
+            name, network = "docker", "allowlist"
+            label = "Docker container, network through an allowlist"
+        else:
+            here = "This Mac" if sys.platform == "darwin" else "This computer"
+            name, network, label = "local", "full", f"{here}, no sandbox"
+        return {"name": name, "sealed": sealed, "network": network, "label": label}
+
+    def _mcp_info(self) -> list[Message]:
+        mcp = self.opened.mcp
+        if mcp is None:
+            return []
+        servers = []
+        for name in mcp.servers:
+            problem = mcp.problems.get(name)
+            tools = sorted(
+                tool.remote_name
+                for (server, _), tool in mcp.tools.items()
+                if server == name and "model" in tool.visibility
+            )
+            servers.append(
+                {"name": name, "started": problem is None, "tools": tools, "problem": problem}
+            )
+        return servers
 
     def set_model(self, name: str) -> None:
         """Switch the model for the next turns. Raises Busy, or ConfigError when the model
@@ -448,7 +604,9 @@ class LiveSession:
         self.question.set_result(text.strip())
         return True
 
-    async def close(self) -> None:
+    async def close(self, keep_terminal: bool = False) -> None:
+        """Stop everything it runs. `keep_terminal` leaves the person's terminal running, for
+        when it's reopened at once, as after an undo."""
         self._closing = True
         if self._titling is not None:
             self._titling.cancel()
@@ -459,7 +617,11 @@ class LiveSession:
         for work in [*self.background, *self._asides.values()]:
             work.cancel()
         await asyncio.gather(*self.background, *self._asides.values(), return_exceptions=True)
+        await asyncio.gather(*self._stopping, return_exceptions=True)
+        if self.terminals is not None and not keep_terminal:
+            await self.terminals.close(self.id)
         await self.opened.close()
+        self.activity.close()
 
     def aside(self, ident: str, question: str) -> None:
         """Answer a side question (/btw) from the conversation so far, without adding to it.
@@ -769,6 +931,7 @@ class HubSettings:
     env: Mapping[str, str]
     make_provider: ProviderFactory | None = None  # tests replace the model
     demo_pace: float = zwans_demo.PACE  # tests replay the demo at full speed
+    terminal: bool = False  # whether the person may open a terminal for a session
 
 
 class SessionHub:
@@ -779,6 +942,8 @@ class SessionHub:
         self.live: dict[str, LiveSession] = {}
         self._opening = asyncio.Lock()  # so two clients resuming at once get one session
         self._checking: set[asyncio.Task[None]] = set()  # races' checks, waiting or running
+        # The person's terminals, one per session at most, when the server allows them.
+        self.terminals = Terminals() if settings.terminal else None
 
     async def create(
         self, workspace: Path, mode: str | None = None, model: str | None = None
@@ -1017,7 +1182,7 @@ class SessionHub:
             )
         if demo:
             warnings.insert(0, zwans_demo.NOTE)
-        live = LiveSession(opened, warnings, demo)
+        live = LiveSession(opened, warnings, demo, self.terminals)
         self.live[live.id] = live
         return live
 
@@ -1080,15 +1245,20 @@ class SessionHub:
     async def _reopen(self, live: "LiveSession", rewind: int | None = None) -> "LiveSession":
         """Close a session and open it again from what's saved, keeping its mode and model."""
         mode, model = live.opened.policy.policy.mode, live.opened.model
-        await self.close(live.id)
-        return await self._open(
-            workspace=Path("."), resume=live.id, rewind=rewind, mode=mode, model=model
-        )
+        await self.close(live.id, keep_terminal=True)  # the person's shell carries on
+        try:
+            return await self._open(
+                workspace=Path("."), resume=live.id, rewind=rewind, mode=mode, model=model
+            )
+        except BaseException:
+            if self.terminals is not None:  # nothing is open to keep it for
+                await self.terminals.close(live.id)
+            raise
 
-    async def close(self, session_id: str) -> None:
+    async def close(self, session_id: str, keep_terminal: bool = False) -> None:
         live = self.live.pop(session_id, None)
         if live is not None:
-            await live.close()
+            await live.close(keep_terminal)
 
     async def delete(self, session_id: str) -> None:
         """Delete a saved session for good: its conversation, its transcript and the tool
@@ -1141,5 +1311,7 @@ class SessionHub:
     async def close_all(self) -> None:
         for checking in list(self._checking):
             checking.cancel()
+        if self.terminals is not None:  # first, as they're the quickest to go
+            await self.terminals.close_all()
         for session_id in list(self.live):
             await self.close(session_id)

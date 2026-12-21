@@ -55,6 +55,14 @@ def serve(
         str | None,
         typer.Option(help="Let a `next dev` server at this origin call the API.", hidden=True),
     ] = None,
+    terminal: Annotated[
+        bool | None,
+        typer.Option(
+            "--terminal/--no-terminal",
+            help="Let the web UI open a terminal: a shell as you, outside any sandbox. "
+            "Default: on when the server listens on this machine only.",
+        ),
+    ] = None,
 ) -> None:
     """Start the server for the web UI and `zwans attach`, on this machine only."""
     config, env = load_settings()
@@ -72,6 +80,9 @@ def serve(
         reports=reports.resolve(),
         web_dir=(web or default_ui()).resolve(),
         dev_origin=dev_origin,
+        # A shell for anyone with the token is too much to hand out beyond this machine
+        # unless asked for.
+        terminal=host in LOOPBACK if terminal is None else terminal,
     )
     app = create_app(settings)
     shown = "localhost" if host in LOOPBACK else host

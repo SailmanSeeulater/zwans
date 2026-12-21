@@ -20,6 +20,25 @@ running or waits for an answer. A client may send:
     {"type": "mode", "mode": "auto"}      (read-only, ask or auto, from the next call on)
     {"type": "agent", "name": "reviewer"} (work as that agent type; null for none)
     {"type": "compact"}                   (/compact: summarize the older messages now)
+    {"type": "job_stop", "job": "bg1"}    (stop a background job; the model hears at its next
+                                           step or turn, and no turn starts for it)
+
+Beside the events, and never saved or in the backlog, the server sends what commands print
+while they run (server/activity.py): {"type": "command_output", "call_id", "command",
+"text"} for a Bash call, then {"type": "command_done", "call_id", "exit_code", "timed_out"};
+and {"type": "job_output", "job", "text", "replace"} for a background job. Right after the
+status, a client is sent one job_output per job with "replace": true and the end of its
+output so far; the status lists the jobs.
+
+GET /api/sessions/{id}/environment says where a session runs: its folder, git branch,
+sandbox and network, model, mode, MCP servers and tools.
+
+/api/sessions/{id}/terminal is a WebSocket to the person's own shell in the session's folder
+(server/terminal.py), authorized as the events one is; the auth message may carry "cols" and
+"rows". Output and input are binary frames. The server sends {"type": "started", "shell",
+"cwd"} on each attach, then the recent output, and {"type": "exit", "code"} when the shell
+exits. A client may send {"type": "resize", "cols", "rows"} and {"type": "restart"}. Closing
+the socket leaves the shell running until the session closes.
 
 An MCP app's view (mcp/apps.py) calls its server through POST /api/sessions/{id}/apps/call
 and /apps/read, which answer with the server's result.
@@ -36,7 +55,7 @@ import dataclasses
 import json
 import os
 import secrets
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -77,6 +96,7 @@ from zwans import demo as zwans_demo
 from zwans.attachments import AttachmentError
 from zwans.config import ConfigError
 from zwans.copies import CopyError, NoWorkspace
+from zwans.executor.background import JobError
 from zwans.executor.docker import DockerError
 from zwans.executor.local import OutsideWorkspaceError
 from zwans.ext.agents import agent_folders, find_agents
@@ -102,11 +122,14 @@ from zwans.server.live import (
 )
 from zwans.server.rooms import MAX_TURNS, LiveRoom, RoomHub
 from zwans.server.rooms import act as act_in_room
+from zwans.server.terminal import Sink, Terminal
 from zwans.store import SessionError, SessionStore
 
 AUTH_TIMEOUT = 10.0  # seconds a WebSocket has to send the token
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_NOT_FOUND = 4404
+CLOSE_REFUSED = 4403
+CLOSE_TOO_MANY = 4429
 MAX_PROMPT_IMAGES = 5  # per message; each is up to 3.75 MB, so about 25 MB of base64
 MAX_SHOWN_IMAGE_BYTES = 20_000_000  # a picture in the workspace that a reply shows
 SHOWN_MEDIA = {  # what's served from Zwans's pictures folder
@@ -130,6 +153,9 @@ class ServerSettings(HubSettings):
     reports: Path = Path("evals/reports")
     web_dir: Path | None = None  # the built UI (web/out); None serves a note instead
     dev_origin: str | None = None  # a `next dev` server allowed to call the API
+    # Whether the person may open a terminal for a session: a shell as them, outside any
+    # sandbox. `zwans serve` turns it off when it listens beyond this machine.
+    terminal: bool = True
 
 
 class NewSession(BaseModel):
@@ -216,6 +242,8 @@ def create_app(settings: ServerSettings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
+        if hub.terminals is not None:  # the person's shells first: they go quickest
+            await hub.terminals.close_all()
         await rooms.close_all()
         await hub.close_all()
 
@@ -520,6 +548,11 @@ def create_app(settings: ServerSettings) -> FastAPI:
         """The project's branch and remote, with a branch, title and body to ship with."""
         return await _live(hub, session_id).git()
 
+    @api.get("/sessions/{session_id}/environment")
+    async def session_environment(session_id: str) -> dict[str, Any]:
+        """Where the session runs and with what, for the activity panel."""
+        return await _live(hub, session_id).environment()
+
     @api.post("/sessions/{session_id}/ship")
     async def session_ship(session_id: str, body: Ship) -> dict[str, Any]:
         """Commit what the session changed on a branch, then push it and open a PR."""
@@ -722,12 +755,12 @@ def create_app(settings: ServerSettings) -> FastAPI:
 
     app.include_router(api)
 
-    async def authorized(ws: WebSocket) -> bool:
+    async def authorized(ws: WebSocket) -> dict[str, Any] | None:
         """Accept the socket if it comes from the UI's own page and its first message carries
-        the token; close it otherwise."""
+        the token, and return that message; close it otherwise."""
         if not _same_origin(ws, settings.dev_origin):
             await ws.close(code=status.WS_1008_POLICY_VIOLATION)
-            return False
+            return None
         await ws.accept()
         try:
             first = await asyncio.wait_for(ws.receive_json(), AUTH_TIMEOUT)
@@ -737,12 +770,12 @@ def create_app(settings: ServerSettings) -> FastAPI:
             first.get("token")
         ):
             await ws.close(code=CLOSE_UNAUTHORIZED)
-            return False
-        return True
+            return None
+        return first
 
     @app.websocket("/api/rooms/{room_id}/events")
     async def room_events(ws: WebSocket, room_id: str) -> None:
-        if not await authorized(ws):
+        if await authorized(ws) is None:
             return
         live = rooms.live.get(room_id)
         if live is None:
@@ -771,15 +804,20 @@ def create_app(settings: ServerSettings) -> FastAPI:
 
     @app.websocket("/api/sessions/{session_id}/events")
     async def session_events(ws: WebSocket, session_id: str) -> None:
-        if not await authorized(ws):
+        if await authorized(ws) is None:
             return
         live = hub.live.get(session_id)
         if live is None:
             await ws.close(code=CLOSE_NOT_FOUND, reason="That session isn't open.")
             return
+        # The end of each background job's output, taken just before subscribing, with no
+        # await between, so no piece of it is both in these and sent after them.
+        replays = live.activity.replays(live.opened.session.ctx.jobs)
         backlog, queue = live.subscribe()
         try:
             await ws.send_json(live.status())
+            for replay in replays:
+                await ws.send_json(replay)
             await ws.send_json({"type": "backlog", "events": backlog})
             async with anyio.create_task_group() as tasks:
 
@@ -798,6 +836,45 @@ def create_app(settings: ServerSettings) -> FastAPI:
             pass
         finally:
             live.unsubscribe(queue)
+
+    @app.websocket("/api/sessions/{session_id}/terminal")
+    async def session_terminal(ws: WebSocket, session_id: str) -> None:
+        first = await authorized(ws)
+        if first is None:
+            return
+        live = hub.live.get(session_id)
+        if live is None:
+            await ws.close(code=CLOSE_NOT_FOUND, reason="That session isn't open.")
+            return
+        problem = live.terminal_problem()
+        if problem is not None or hub.terminals is None:
+            await ws.close(code=CLOSE_REFUSED, reason=problem or "Terminals are off.")
+            return
+        terminals = hub.terminals
+        terminal = terminals.get(session_id, live.opened.executor.root)
+        terminal.resize(first.get("cols"), first.get("rows"))
+        if not await terminal.ensure_started(terminals.has_room):
+            await ws.close(code=CLOSE_TOO_MANY, reason="Too many terminals are open.")
+            return
+        sink = terminal.attach()
+        try:
+            async with anyio.create_task_group() as tasks:
+
+                async def send() -> None:
+                    try:
+                        await _send_terminal(ws, terminal, sink)
+                    except (WebSocketDisconnect, RuntimeError):
+                        pass  # the page went away mid-send
+                    finally:
+                        tasks.cancel_scope.cancel()
+
+                tasks.start_soon(send)
+                await _type_into(ws, terminal, sink, terminals.has_room)
+                tasks.cancel_scope.cancel()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            terminal.detach(sink)  # the shell runs on, for the next page to attach
 
     if settings.web_dir is not None and settings.web_dir.is_dir():
         app.mount("/", WebUI(directory=settings.web_dir, html=True), name="web")
@@ -877,6 +954,45 @@ def _same_origin(ws: WebSocket, dev_origin: str | None) -> bool:
 async def _send(ws: WebSocket, queue: asyncio.Queue[Message]) -> None:
     while True:
         await ws.send_json(await queue.get())
+
+
+async def _send_terminal(ws: WebSocket, terminal: Terminal, sink: Sink) -> None:
+    """What the shell prints, as binary frames, and news of it, as JSON, until the session
+    closes."""
+    while True:
+        item = await sink.get()
+        if item is None:  # the session has closed, and the terminal with it
+            await ws.close()
+            return
+        if isinstance(item, bytes):
+            await ws.send_bytes(item)
+            terminal.drained()
+        else:
+            await ws.send_json(item)
+
+
+async def _type_into(
+    ws: WebSocket, terminal: Terminal, sink: Sink, has_room: Callable[[], bool]
+) -> None:
+    """What the page sends: keys as binary frames, a resize or restart as JSON. Replies go
+    through the page's sink, so only one task ever writes to the socket."""
+    while True:
+        message = await ws.receive()
+        if message["type"] == "websocket.disconnect":
+            return
+        data = message.get("bytes")
+        if data is not None:
+            terminal.write(data)
+            continue
+        try:
+            control = json.loads(message.get("text") or "")
+        except ValueError:
+            continue
+        kind = control.get("type") if isinstance(control, dict) else None
+        if kind == "resize":
+            terminal.resize(control.get("cols"), control.get("rows"))
+        elif kind == "restart" and not await terminal.restart(has_room):
+            sink.put({"type": "exit", "code": None})  # no room for another: it stays stopped
 
 
 async def _listen(ws: WebSocket, live: LiveSession, replies: asyncio.Queue[Message]) -> None:
@@ -988,6 +1104,11 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
             return str(exc)
     elif kind == "aside_stop":
         live.stop_aside(str(message.get("id", "")))
+    elif kind == "job_stop":
+        try:
+            live.stop_job(str(message.get("job", "")))
+        except JobError as exc:
+            return str(exc)
     else:
         return f"Unknown message type: {kind!r}"
     return None

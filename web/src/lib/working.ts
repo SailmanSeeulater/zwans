@@ -74,19 +74,24 @@ function ofCall(call: ToolCall): Phase {
 
 /** The phase a running turn is in, from the last thing in it: a call still running names
  * itself, text still arriving is "Writing", and anything finished means the model is
- * thinking about what comes next. */
+ * thinking about what comes next. A turn that has ended isn't the one running: until the
+ * next one's first event arrives, a call it was cut off in the middle of would otherwise
+ * read as running still. */
 export function phaseOf(turns: Turn[]): Phase {
-  const last = turns.at(-1)?.items.at(-1);
+  const turn = turns.at(-1);
+  const last = turn?.stop ? undefined : turn?.items.at(-1);
   if (!last) return THINKING;
   if (last.kind === "tool") return last.call.result ? THINKING : ofCall(last.call);
   if (last.kind === "text") return { verb: "Writing", detail: "" };
   return THINKING;
 }
 
-/** When the turn that's running began, in ms, or null when the events carry no times. */
+/** When the turn that's running began, in ms, or null when the events carry no times or
+ * it hasn't begun yet (the last turn has ended and the next one's start isn't in). */
 export function turnStartedAt(events: RawEvent[]): number | null {
   for (let i = events.length - 1; i >= 0; i -= 1) {
     const event = events[i];
+    if (event?.type === "turn_ended") return null;
     if (event?.type !== "turn_started") continue;
     const at = event.time ? Date.parse(event.time) : NaN;
     return Number.isNaN(at) ? null : at;

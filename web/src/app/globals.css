@@ -5771,3 +5771,300 @@ td.wf-time {
   color: var(--bad);
   margin: -4px 0 0;
 }
+
+/* -- the side pane's fixed tabs: an icon each, with its name only on the one showing, so
+   all four and some pages fit in a pane 280px wide (SidePane.tsx) */
+.pane-tab-fixed {
+  gap: 5px;
+  padding: 5px 8px;
+}
+.pane-tab-fixed svg {
+  flex: none;
+}
+.pane-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-tab-badge[data-tab="activity"] {
+  background: var(--ok);
+}
+
+/* -- the Activity tab: where the session runs, and what its commands print. Not .activity,
+   which is the activity strip's. */
+.act-panel {
+  gap: 14px;
+  padding: 12px 10px 16px;
+}
+.act-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.act-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.act-heading:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.act-heading[aria-expanded="true"] .changes-chevron,
+.env-fold[data-open] .changes-chevron,
+.out-row[data-open] .changes-chevron {
+  transform: rotate(90deg);
+}
+.act-heading-still {
+  cursor: default;
+}
+.act-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  text-align: right;
+}
+.act-empty {
+  margin: 2px 6px;
+}
+.env-rows,
+.env-fold-body,
+.out-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.env-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+.env-key {
+  flex: 0 0 82px;
+  font-size: 12px;
+}
+.env-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.env-fold-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+button.env-fold-row:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.env-fold-row .env-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.env-fold-body {
+  padding: 0 6px 6px 98px;
+  animation: changes-open 0.2s ease-out;
+}
+.env-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.env-sub-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.env-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0;
+}
+.env-tool {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--code);
+  font-size: 11px;
+}
+.env-tool[data-deferred] {
+  opacity: 0.55;
+}
+.env-tools-note {
+  flex-basis: 100%;
+  margin-top: 2px;
+}
+.env-dot,
+.out-dot {
+  flex: none;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ink-2);
+}
+:is(.env-dot, .out-dot)[data-state="ok"] {
+  background: var(--ok);
+}
+:is(.env-dot, .out-dot)[data-state="failed"] {
+  background: var(--bad);
+}
+.out-dot[data-state="stopped"] {
+  background: var(--warn);
+}
+.env-dot[data-state="idle"] {
+  background: var(--edge);
+}
+.out-dot[data-state="running"] {
+  background: var(--accent);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+.out-row {
+  border-radius: 10px;
+  transition: background 0.15s;
+}
+.out-row[data-open] {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.out-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.out-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.out-head:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.out-cmd {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.out-job {
+  margin-right: 6px;
+  color: var(--ink-2);
+}
+.out-meta {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.out-row[data-state="failed"] .out-meta {
+  color: var(--bad);
+}
+.out-stop {
+  flex: none;
+  margin-right: 4px;
+}
+.out-text {
+  max-height: 280px;
+  margin: 0 6px 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  animation: changes-open 0.2s ease-out;
+}
+.out-none {
+  margin: 0 6px 8px 33px;
+}
+
+/* -- the Terminal tab: xterm.js fills the pane below a one-line note */
+.pane-terminal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pane-terminal[hidden] {
+  display: none;
+}
+.term {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.term-note {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  border-bottom: 1px solid var(--edge);
+}
+.term-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  background: var(--accent-soft);
+  font-size: 12.5px;
+}
+.term-notice span {
+  flex: 1;
+  min-width: 0;
+}
+.term-screen {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 4px 4px 10px;
+  background: var(--base);
+  overflow: hidden;
+}
+.term-screen .xterm {
+  height: 100%;
+}
+/* While the pane's edge is dragged, the terminal doesn't catch the pointer. */
+.session[data-resizing] .term-screen {
+  pointer-events: none;
+}

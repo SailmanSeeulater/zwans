@@ -1,7 +1,7 @@
 """How tools touch files and run commands. Swapping the executor swaps the sandbox."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -20,6 +20,11 @@ class CommandResult:
     timed_out: bool = False
 
 
+# Given each piece of a command's output as it arrives, raw bytes and stdout and stderr
+# together, for people watching it run. The result still carries all of it at the end.
+type OutputHook = Callable[[bytes], None]
+
+
 class Executor(Protocol):
     """Paths are relative to the workspace root, or absolute paths inside it."""
 
@@ -36,11 +41,16 @@ class Executor(Protocol):
 
     async def write_bytes(self, path: str, data: bytes) -> None: ...
 
-    async def run(self, argv: Sequence[str], timeout: float) -> CommandResult:
-        """Run a program in the workspace root. Cancelling the call stops the program."""
+    async def run(
+        self, argv: Sequence[str], timeout: float, on_output: OutputHook | None = None
+    ) -> CommandResult:
+        """Run a program in the workspace root. Cancelling the call stops the program.
+        `on_output` sees its output as it comes."""
         ...
 
-    async def run_shell(self, command: str, timeout: float) -> CommandResult: ...
+    async def run_shell(
+        self, command: str, timeout: float, on_output: OutputHook | None = None
+    ) -> CommandResult: ...
 
     async def spill(self, name: str, text: str) -> str:
         """Save text that is too long for the conversation. Returns a path Read can open."""

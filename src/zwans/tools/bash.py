@@ -4,6 +4,7 @@ and KillBash look after commands left running in the background."""
 from pydantic import BaseModel, Field
 
 from zwans.executor.background import BackgroundJobs, Job, JobError
+from zwans.executor.base import CommandResult
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 
 MAX_WAIT = 300  # seconds BashOutput may wait for a job
@@ -49,7 +50,7 @@ class BashTool:
                 f"finishes. Read its output sooner with BashOutput, and stop it with KillBash "
                 f"when it's no longer needed."
             )
-        result = await ctx.executor.run_shell(args.command, timeout=args.timeout)
+        result = await _run_watched(args, ctx)
         output = result.output.rstrip() or "(no output)"
         if result.timed_out:
             stopped = f"Stopped after {args.timeout}s because it hadn't finished."
@@ -109,6 +110,27 @@ class KillBashTool:
         return ToolOutput(
             content=f"{job.id} had exited with code {code}; stopped anything it left running."
         )
+
+
+async def _run_watched(args: BashInput, ctx: ToolContext) -> CommandResult:
+    """Run the command, showing its output to whoever watches as it comes (ctx.watch)."""
+    watch, call_id = ctx.watch, ctx.call_id
+    if watch is None or not call_id:
+        return await ctx.executor.run_shell(args.command, timeout=args.timeout)
+    result: CommandResult | None = None
+    try:
+        result = await ctx.executor.run_shell(
+            args.command,
+            timeout=args.timeout,
+            on_output=lambda chunk: watch.command_output(call_id, args.command, chunk),
+        )
+    finally:
+        # Also when it's interrupted or couldn't start, so nobody waits on it.
+        if result is None:
+            watch.command_done(call_id, None, False)
+        else:
+            watch.command_done(call_id, result.exit_code, result.timed_out)
+    return result
 
 
 def _jobs(ctx: ToolContext) -> BackgroundJobs:

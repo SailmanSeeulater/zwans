@@ -22,6 +22,19 @@ class ToolError(Exception):
 type Asker = Callable[[str, Sequence[str]], Awaitable[str | None]]
 
 
+class CommandWatcher(Protocol):
+    """Someone watching the commands a session runs, as the web UI does: it sees each one's
+    output while it runs, rather than only the result once it's done."""
+
+    def command_output(self, call_id: str, command: str, chunk: bytes) -> None:
+        """A piece of a running command's output, raw, stdout and stderr together."""
+        ...
+
+    def command_done(self, call_id: str, exit_code: int | None, timed_out: bool) -> None:
+        """The command has ended; `exit_code` is None when it was stopped before it did."""
+        ...
+
+
 @dataclass(frozen=True)
 class ToolContext:
     # What a tool can use while it runs. The policy decision joins it in Phase 4.
@@ -31,6 +44,9 @@ class ToolContext:
     # Whose background jobs these calls start: "" for the session's own agent, or a name a
     # running subagent was given, so each is told only when its own jobs finish.
     job_owner: str = ""
+    # The call being run, set for each one by the loop, and who watches the commands it runs.
+    call_id: str = ""
+    watch: CommandWatcher | None = None
 
 
 @dataclass(frozen=True)

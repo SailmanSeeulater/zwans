@@ -95,6 +95,8 @@ def handshake(ws: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     ws.send_json({"type": "auth", "token": TOKEN})
     status = ws.receive_json()
     backlog = ws.receive_json()
+    while backlog["type"] == "job_output":  # the end of each background job's output so far
+        backlog = ws.receive_json()
     assert (status["type"], backlog["type"]) == ("status", "backlog")
     return status, backlog["events"]
 
@@ -109,8 +111,12 @@ def until(ws: Any, kind: str) -> list[dict[str, Any]]:
             return seen
 
 
+# Sent as things happen, beside the session's events: what commands print as they run.
+LIVE_ONLY = ("status", "text_delta", "command_output", "command_done", "job_output")
+
+
 def types(messages: list[dict[str, Any]]) -> list[str]:
-    return [m["type"] for m in messages if m["type"] not in ("status", "text_delta")]
+    return [m["type"] for m in messages if m["type"] not in LIVE_ONLY]
 
 
 def test_everything_but_health_needs_the_token(server: Server) -> None:

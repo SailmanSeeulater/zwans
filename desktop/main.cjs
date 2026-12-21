@@ -2,10 +2,11 @@
 //
 // It runs the Zwans installed from this checkout, on a free port, from the checkout's folder
 // (so the server finds its .env and eval reports), and stops it on quit. Everything you see
-// is the web UI in web/out; what it adds is in preload.cjs: a folder picker, and keeping the
-// window's buttons and the page's top strip in step when the page is zoomed.
+// is the web UI in web/out; what it adds is in preload.cjs: a folder picker, keeping the
+// window's buttons and the page's top strip in step when the page is zoomed, and pages in the
+// side pane shown in a <webview>, so sites that refuse to be framed still load there.
 
-const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, screen, session, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -28,6 +29,13 @@ const BUTTONS_X = 22; // the window's buttons, from its left
 const BAR_PX = 60; // the strip they sit in, at the top of the web UI
 // How tall macOS draws them: 14px since macOS 26 (Darwin 25), 12 before.
 const BUTTON_PX = Number(os.release().split(".")[0]) >= 25 ? 14 : 12;
+// The side pane's pages browse in a session of their own, apart from the app's (which holds
+// the server's token), and keep their sign-ins between runs. PageView.tsx names it too.
+const BROWSE_PARTITION = "persist:zwans-browse";
+// What a page in the pane may ask for. Everything else (camera, microphone, location,
+// notifications, reading the clipboard, devices) is refused without asking.
+const BROWSE_PERMISSIONS = new Set(["fullscreen", "clipboard-sanitized-write"]);
+const POPUP_GAP_MS = 1_000; // a page opens at most one tab in the browser this often
 const buttonsAt = (bar) => ({ x: BUTTONS_X, y: Math.round((bar - BUTTON_PX) / 2) });
 
 let window = null;
@@ -268,9 +276,18 @@ function serverDied(code) {
   failed(`The Zwans server stopped unexpectedly (exit code ${code}).`);
 }
 
+/** Whether a URL is a web page: the only kind the window or a pane page may go to. */
+function isWeb(url) {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function openOutside(url) {
-  const { protocol } = new URL(url);
-  if (protocol === "http:" || protocol === "https:") shell.openExternal(url);
+  if (isWeb(url)) shell.openExternal(url);
 }
 
 /** Links in the agent's replies open in the browser; this window stays on the server. */
@@ -284,6 +301,100 @@ function keepWindowHome(contents) {
     event.preventDefault();
     openOutside(url);
   });
+}
+
+/** The pages in the side pane are <webview>s, the one way to show a site that won't be framed.
+ * A page there is anyone's site, so it gets nothing of the app: no preload, no Node, a sandbox,
+ * a locked-down session of its own (lockBrowsing), and only http and https. Only the app's own
+ * page, on the server, may make one, whatever attributes the tag was given. */
+function guardWebviews(contents) {
+  contents.on("will-attach-webview", (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    delete webPreferences.preloadURL;
+    delete params.preload;
+    Object.assign(webPreferences, {
+      nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      partition: BROWSE_PARTITION,
+      // Electron drops window.open and target=_blank links for a webview without
+      // allowpopups before the handler below hears of them. Letting them through to it
+      // means a link that opens a new tab opens in the browser; no window is ever made here.
+      disablePopups: false,
+    });
+    params.partition = BROWSE_PARTITION;
+    delete params.allowpopups;
+    delete params.disablewebsecurity;
+    let home = false;
+    try {
+      home = origin !== null && new URL(contents.getURL()).origin === origin;
+    } catch {
+      // not a page of ours
+    }
+    if (!home || !isWeb(params.src)) event.preventDefault();
+  });
+
+  contents.on("did-attach-webview", (_event, guest) => {
+    // New windows and tabs open in the browser instead, and only just after a click or a key
+    // in the page: Electron has no popup blocker, and a page left alone mustn't open tabs.
+    guest.on("input-event", (_e, input) => {
+      if (GESTURES.has(input.type)) gestures.set(guest, Date.now());
+    });
+    guest.setWindowOpenHandler(({ url }) => {
+      openForGuest(guest, url);
+      return { action: "deny" };
+    });
+    // A page's "Leave site?" would otherwise cancel a reload or a typed address silently,
+    // with no dialog to say so.
+    guest.on("will-prevent-unload", (event) => event.preventDefault());
+    // The page itself goes only to web pages. Frames inside it may also be blank or built
+    // from data the page already has (about:, data:, blob:), as many sites' widgets are.
+    const refuse = (event, url) => {
+      const target = event.url ?? url;
+      if (isWeb(target)) return;
+      if (event.isMainFrame === false && /^(about|data|blob):/i.test(target ?? "")) return;
+      event.preventDefault();
+    };
+    guest.on("will-navigate", refuse);
+    guest.on("will-redirect", refuse);
+    guest.on("will-frame-navigate", refuse);
+  });
+}
+
+/** What a page in the side pane may do beyond showing itself: go full screen and copy, and no
+ * more. A download opens in the browser rather than landing in a folder unasked. */
+function lockBrowsing() {
+  const browse = session.fromPartition(BROWSE_PARTITION);
+  browse.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(BROWSE_PERMISSIONS.has(permission));
+  });
+  browse.setPermissionCheckHandler(() => false);
+  browse.setDevicePermissionHandler(() => false);
+  browse.on("will-download", (event, item, contents) => {
+    event.preventDefault();
+    openForGuest(contents, item.getURL());
+  });
+}
+
+const GESTURES = new Set(["mouseDown", "mouseUp", "keyDown", "keyUp", "char", "touchStart", "touchEnd"]);
+const GESTURE_MS = 1_000; // how recent a click or key must be for a page to open something
+const gestures = new WeakMap(); // a side-pane page -> when it last had a click or a key
+const opened = new WeakMap(); // a side-pane page -> when it last opened something outside
+
+/** Open a URL a side-pane page asked for (a new window, a download) in the browser: only just
+ * after the person clicked or typed in that page, and not more than once a second, so a page
+ * can't open tabs by itself or flood the browser with them. */
+function openForGuest(guest, url) {
+  const now = Date.now();
+  const touched = guest ? (gestures.get(guest) ?? 0) : 0;
+  if (now - touched > GESTURE_MS) return;
+  if (now - (opened.get(guest) ?? 0) < POPUP_GAP_MS) return;
+  opened.set(guest, now);
+  openOutside(url);
 }
 
 function createWindow() {
@@ -314,9 +425,11 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: true, // for the side pane's pages, guarded by guardWebviews
     },
   });
   keepWindowHome(window.webContents);
+  guardWebviews(window.webContents);
   snapToHalves(window);
   window.on("page-title-updated", (event) => event.preventDefault());
   window.on("close", saveBounds);
@@ -350,7 +463,10 @@ if (!app.requestSingleInstanceLock()) {
       window.focus();
     }
   });
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    lockBrowsing();
+    createWindow();
+  });
   // Closing the window ends the app: the sessions live in its server.
   app.on("window-all-closed", () => app.quit());
   app.on("before-quit", (event) => {

@@ -804,7 +804,8 @@ async def _run_tool(
     except ValidationError as exc:
         return ToolOutput(content=invalid_input(tool, call.input, exc, tools), is_error=True)
     try:
-        output = await tool.run(args, ctx)
+        # Which call this is, so what its command prints can be shown under it as it runs.
+        output = await tool.run(args, replace(ctx, call_id=call.id))
     except ToolError as exc:
         return ToolOutput(content=str(exc), is_error=True)
     except OSError as exc:  # missing file, permission denied, path outside the workspace, ...

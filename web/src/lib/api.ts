@@ -13,7 +13,7 @@ export const TOKEN_EVENT = "zwans:token";
 declare global {
   interface Window {
     /** Set only inside the desktop app (desktop/preload.cjs). */
-    zwansDesktop?: { pickFolder(): Promise<string | null>; zoom?(): number; setBarHeight?(px: number): void };
+    zwansDesktop?: { pickFolder(): Promise<string | null>; zoom?(): number; setBarHeight?(px: number): void; browse?: boolean };
   }
 }
 
@@ -158,12 +158,23 @@ export function roomSocket(id: string): WebSocket {
   return socketTo(`/api/rooms/${encodeURIComponent(id)}/events`);
 }
 
-function socketTo(path: string): WebSocket {
+/**
+ * The session's terminal: a shell in its folder, authenticated the same way. The first
+ * message also says the terminal's size, so the shell starts at the size it is shown at.
+ * Output and keystrokes go as binary frames; control messages as JSON text.
+ */
+export function terminalSocket(id: string, cols: number, rows: number): WebSocket {
+  const ws = socketTo(`/api/sessions/${encodeURIComponent(id)}/terminal`, { cols, rows });
+  ws.binaryType = "arraybuffer";
+  return ws;
+}
+
+function socketTo(path: string, extra: Record<string, unknown> = {}): WebSocket {
   const base = API_BASE || window.location.origin;
   const url = base.replace(/^http/, "ws") + path;
   const ws = new WebSocket(url);
   ws.addEventListener("open", () => {
-    ws.send(JSON.stringify({ type: "auth", token: readToken() ?? "" }));
+    ws.send(JSON.stringify({ type: "auth", token: readToken() ?? "", ...extra }));
   });
   return ws;
 }
@@ -270,6 +281,48 @@ export interface SessionStatus {
   redo?: { turn: number; prompt: string } | null;
   /** Commands whose subagents are working in the background, as "/scan". */
   background?: string[];
+  /** Commands the session started in the background (Bash with run_in_background). */
+  jobs?: JobInfo[];
+  /** Whether a terminal can be opened for this session. */
+  terminal?: boolean;
+}
+
+/** A background job, as the session's status lists it. */
+export interface JobInfo {
+  id: string; // "bg1"
+  command: string;
+  /** Who started it: the session, or one of its subagents. */
+  owner: string;
+  running: boolean;
+  /** Its shell has exited, but something it started still runs (a server put in the background). */
+  left_running: boolean;
+  /** The person stopped it. */
+  stopped: boolean;
+  exit_code: number | null;
+  /** Since it started; frozen when it finished, when that's known. */
+  seconds: number;
+}
+
+/** Where a session runs and what it can use (GET /api/sessions/{id}/environment). */
+export interface SessionEnvironment {
+  workspace: string;
+  chat: boolean;
+  demo: boolean;
+  /** Null for a chat, or a folder that isn't a git repository. */
+  git: { branch: string | null; base: string | null } | null;
+  executor: {
+    name: "local" | "seatbelt" | "docker" | "jail";
+    sealed: boolean;
+    network: "full" | "none" | "allowlist" | "n/a";
+    /** In plain words, such as "Seatbelt sandbox, no network". */
+    label: string;
+  };
+  model: string;
+  local: boolean;
+  mode: string;
+  mcp: { name: string; started: boolean; tools: string[]; problem: string | null }[];
+  tools: { name: string; deferred: boolean }[];
+  terminal: boolean;
 }
 
 export interface DemoInfo {

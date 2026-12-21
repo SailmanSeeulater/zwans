@@ -9,6 +9,7 @@ import { shortcut, useIsMac } from "@/lib/platform";
 import { arrange } from "@/lib/sessions";
 import { closeDrawer, toggleSidebar } from "@/lib/sidebar";
 import { chooseTheme, readChoice, THEMES, type ThemeChoice } from "@/lib/theme";
+import { SESSION_CHANGED } from "@/lib/signals";
 import { useApi, useHasToken } from "./useApi";
 import { useSidebarShows } from "./useSidebar";
 import { StatusDot } from "./Working";
@@ -47,6 +48,10 @@ export function Sidebar() {
 
   // In a narrow window the sidebar is a drawer: it closes once it has taken you somewhere.
   useEffect(() => closeDrawer(), [path, currentId]);
+  useEffect(() => {
+    window.addEventListener(SESSION_CHANGED, reload);
+    return () => window.removeEventListener(SESSION_CHANGED, reload);
+  }, [reload]);
   // An export whose folder isn't on this machine, waiting for one to be chosen.
   const [placing, setPlacing] = useState<{ data: unknown; workspace: string } | null>(null);
 
@@ -430,7 +435,10 @@ export function SidebarToggle() {
   const shows = useSidebarShows();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+      // In the terminal, Ctrl+B is the shell's (back a character, tmux's prefix).
+      const inTerminal = event.target instanceof Element && event.target.closest(".term-screen");
+      const ctrlInTerminal = inTerminal && event.ctrlKey && !event.metaKey;
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b" && !ctrlInTerminal) {
         event.preventDefault();
         toggleSidebar();
       } else if (event.key === "Escape" && document.documentElement.dataset.drawer) {
