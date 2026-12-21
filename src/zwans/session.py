@@ -281,22 +281,33 @@ class Session:
         stop = self.limit() if self.limit is not None else None
         if stop is not None:
             raise AsideError(stop)
+        # First as the session's own request, to reuse its prompt cache; if the model calls a
+        # tool instead of answering, once more as plain text with no tools to call.
+        attempts = [
+            (aside.request(self.messages, question), self.tools),
+            (aside.plain(self.messages, question), []),
+        ]
         response: ModelResponse | None = None
-        said = False
-        asked = aside.request(self.messages, question)
-        async for item in self.provider.stream(self.system, asked, self.tools):
-            if isinstance(item, ModelResponse):
-                response = item
-            elif isinstance(item, TextDelta) and item.text:
-                said = True
-                yield item.text
-        if response is not None:
-            self.emit(response.usage_event().model_copy(update={"purpose": "aside"}))
-        if not said:
+        for asked, tools in attempts:
+            response = None
+            said = False
+            async for item in self.provider.stream(self.system, asked, tools):
+                if isinstance(item, ModelResponse):
+                    response = item
+                elif isinstance(item, TextDelta) and item.text:
+                    said = True
+                    yield item.text
+            if response is not None:
+                self.emit(response.usage_event().model_copy(update={"purpose": "aside"}))
+            if said:
+                return
             whole = aside.answer_of(response)
-            if not whole.strip():
-                raise AsideError(aside.no_answer(response))
-            yield whole
+            if whole.strip():
+                yield whole
+                return
+            if not aside.tried_tools(response):
+                break
+        raise AsideError(aside.no_answer(response))
 
     def emit(self, event: Event) -> None:
         for listener in self.listeners:

@@ -133,7 +133,8 @@ def test_a_side_question_is_answered_from_the_conversation_and_leaves_it_alone(
 
 def test_a_side_question_can_be_refused_or_go_unanswered(tmp_path: Path) -> None:
     call = ToolUseBlock(id="c1", name="Bash", input={"command": "ls"})
-    opened, events, _ = opened_with(tmp_path, ModelResponse(content=[call], stop_reason="tool_use"))
+    tried = ModelResponse(content=[call], stop_reason="tool_use")
+    opened, events, _ = opened_with(tmp_path, tried, tried)
     try:
         with pytest.raises(AsideError, match="Say what to ask"):
             asyncio.run(answer(opened, "   "))
@@ -145,7 +146,48 @@ def test_a_side_question_can_be_refused_or_go_unanswered(tmp_path: Path) -> None
             asyncio.run(answer(opened, "anything?"))
     finally:
         asyncio.run(opened.close())
-    assert [e.purpose for e in events if isinstance(e, UsageUpdated)] == ["aside"]
+    # Asked twice, the second time with no tools; both calls are counted.
+    assert [e.purpose for e in events if isinstance(e, UsageUpdated)] == ["aside", "aside"]
+
+
+def test_the_conversation_as_plain_text_has_no_tool_blocks_and_keeps_what_they_said() -> None:
+    long = "x" * (aside.RESULT_CHARS + 50)
+    running = [
+        user("Fix the bug."),
+        assistant(
+            TextBlock(text="Reading."), ToolUseBlock(id="c0", name="Read", input={"path": "a.py"})
+        ),
+        Message(role="user", content=[ToolResultBlock(tool_use_id="c0", content=long)]),
+        assistant(ToolUseBlock(id="c1", name="Bash", input={"command": "touch b.txt"})),
+    ]
+    told = aside.plain(running, "what are you doing?")
+    assert [m.role for m in told] == ["user", "assistant", "user", "assistant", "user"]
+    assert all(isinstance(block, TextBlock) for m in told for block in m.content)
+    assert text_of(told[1]) == 'Reading.\n\n[Called Read with {"path": "a.py"}]'
+    assert text_of(told[2]).endswith("[… 50 more characters]]")
+    # The call still waiting for its result stays in, so the answer can speak of it.
+    assert text_of(told[3]) == '[Called Bash with {"command": "touch b.txt"}]'
+    assert text_of(told[4]) == f"{NOTE}\n\nwhat are you doing?"
+
+
+def test_a_model_that_calls_a_tool_is_asked_again_with_no_tools(tmp_path: Path) -> None:
+    call = ToolUseBlock(id="c1", name="Bash", input={"command": "touch b.txt"})
+    opened, events, provider = opened_with(
+        tmp_path, say("Done."), ModelResponse(content=[call], stop_reason="tool_use"), say("b.txt.")
+    )
+
+    async def scenario() -> str:
+        await opened.session.send("Make b.txt.")
+        return await answer(opened, "which file?")
+
+    try:
+        assert asyncio.run(scenario()) == "b.txt."
+    finally:
+        asyncio.run(opened.close())
+    assert provider.last_request is not None and not provider.last_request["tools"]
+    retold = provider.requests[2]
+    assert all(isinstance(block, TextBlock) for m in retold for block in m.content)
+    assert [e.purpose for e in events if isinstance(e, UsageUpdated)] == ["turn", "aside", "aside"]
 
 
 def test_btw_in_the_terminal_prints_the_answer_and_says_it_isnt_kept(
