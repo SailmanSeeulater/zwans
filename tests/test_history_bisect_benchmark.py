@@ -275,9 +275,10 @@ def test_benchmark_stops_on_a_failing_command(tmp_path: Path) -> None:
 
 
 def test_benchmark_compares_two_commands(tmp_path: Path) -> None:
-    args = BenchmarkInput(command="sleep 0.01", against="sleep 0.06", runs=5, warmup=0)
+    # Far enough apart to stand out from a slow shell's start, about 50 ms on Windows in CI.
+    args = BenchmarkInput(command="sleep 0.01", against="sleep 0.5", runs=5, warmup=0)
     out = run(BenchmarkTool(), args, context(tmp_path))
-    assert "A: sleep 0.01" in out.content and "B: sleep 0.06" in out.content
+    assert "A: sleep 0.01" in out.content and "B: sleep 0.5" in out.content
     assert "in turns" in out.content
     assert "B is " in out.content and "x slower than A" in out.content
     assert "beyond noise" in out.content
