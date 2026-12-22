@@ -123,7 +123,7 @@ from zwans.server.live import (
 from zwans.server.rooms import MAX_TURNS, LiveRoom, RoomHub
 from zwans.server.rooms import act as act_in_room
 from zwans.server.terminal import BUSY, Sink, Terminal
-from zwans.store import SessionError, SessionStore
+from zwans.store import SessionError, SessionInfo, SessionStore
 
 AUTH_TIMEOUT = 10.0  # seconds a WebSocket has to send the token
 CLOSE_UNAUTHORIZED = 4401
@@ -275,12 +275,17 @@ def create_app(settings: ServerSettings) -> FastAPI:
         return {"ok": True, "version": __version__}
 
     @api.get("/sessions")
-    def list_sessions() -> dict[str, Any]:
-        store = SessionStore(settings.config.home / "sessions.db")
-        try:
-            saved = store.recent(100)
-        finally:
-            store.close()
+    async def list_sessions() -> dict[str, Any]:
+        def recent() -> list[SessionInfo]:
+            store = SessionStore(settings.config.home / "sessions.db")
+            try:
+                return store.recent(100)
+            finally:
+                store.close()
+
+        # Only the reading is done in a thread. What's open is asked for here, on the loop
+        # that opens and closes it: from a thread, it could change halfway through.
+        saved = await asyncio.to_thread(recent)
         return {
             "live": [live.status() for live in hub.live.values()],
             "saved": [
@@ -391,8 +396,8 @@ def create_app(settings: ServerSettings) -> FastAPI:
         return live.status()
 
     @api.get("/sessions/{session_id}")
-    def get_session(session_id: str) -> Message:
-        return _live(hub, session_id).status()
+    async def get_session(session_id: str) -> Message:
+        return _live(hub, session_id).status()  # on the loop, as above
 
     @api.get("/sessions/{session_id}/request")
     def last_request(session_id: str) -> dict[str, Any]:

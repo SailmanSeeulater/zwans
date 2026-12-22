@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -1380,3 +1381,19 @@ def test_the_browser_asks_for_the_ui_again_but_keeps_its_hashed_files(tmp_path: 
     assert again.status_code == 304
     script = client.get("/_next/static/app-1a2b.js")
     assert "immutable" in script.headers["cache-control"]
+
+
+def test_the_list_of_sessions_holds_while_sessions_open(server: Server) -> None:
+    # It was built in a thread, so one opening meanwhile failed it: "dictionary changed size".
+    server.scripts += [FakeProvider([]) for _ in range(20)]
+
+    def open_or_list(number: int) -> int:
+        if number % 3 == 0:
+            body = {"workspace": str(server.workspace)}
+            return server.client.post("/api/sessions", json=body, headers=AUTH).status_code
+        return server.client.get("/api/sessions", headers=AUTH).status_code
+
+    with ThreadPoolExecutor(8) as pool:
+        codes = set(pool.map(open_or_list, range(60)))
+
+    assert codes == {200, 201}
