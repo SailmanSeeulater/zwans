@@ -49,6 +49,10 @@ def invalid_input(
         if other is not tool and keys and _fits(keys, other):
             message += f" That input fits {other.name}: call {other.name} instead."
             break
+    else:
+        if not unknown and any(found["type"] == "missing" for found in error.errors()):
+            ask = "ask with AskUser" if "AskUser" in tools else "ask the user"
+            message += f" If you don't know what's missing, look it up or {ask}: don't make it up."
     return message
 
 

@@ -249,6 +249,8 @@ Things to know:
   tried, in about a second each. A model the server can't constrain (Ollama says
   "structured output is unavailable") gets the old treatment: input that isn't JSON is asked
   for again whole, and input that doesn't fit reaches the tool, whose error it then reads.
+  A required value the model never gave isn't asked for this way, since the schema would make
+  it invent one: the tool's error says what's missing, and to look it up or ask.
 - A local model that ends its turn by announcing a step ("I'll now update the import.") or
   by showing code it never wrote to a file is sent back to do it, up to twice a turn
   (`follow_through`). Errors also say what a tool takes and where a guessed path's file
