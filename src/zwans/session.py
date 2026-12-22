@@ -18,6 +18,7 @@ from zwans.events import (
     Suggested,
     TextDelta,
     ThinkingDelta,
+    ToolCallRequested,
     TurnEnded,
     TurnStarted,
     UsageUpdated,
@@ -31,14 +32,17 @@ from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
 from zwans.providers.base import ModelResponse, Provider
+from zwans.study import Study, Watch
 from zwans.suggestions import Suggester
 from zwans.tools import pointers
 from zwans.tools.base import Tool, ToolContext
+from zwans.tools.github import GitHubTool
 from zwans.tools.goal import GoalTool
 from zwans.tools.meaning import MODEL as EMBEDDER
 from zwans.tools.meaning import Meaning
 from zwans.tools.on_demand import descriptions, split, to_offer
 from zwans.tools.skill import SkillTool
+from zwans.tools.study import StudyTool
 from zwans.tools.task import TaskTool
 from zwans.tools.web_local import WebFetchTool
 
@@ -87,6 +91,11 @@ class Session:
         self.before_turn: Callable[[int], Awaitable[None]] | None = None
         self.planning = False  # plan mode (planning.py)
         self.goal: Goal | None = None  # worked towards until it's done (goal.py)
+        self.study: Study | None = None  # what it's learning, or has (study.py)
+        # Says when a message is about something studied before (study.suggestion).
+        self.recall: Callable[[str], str] | None = None
+        self._studied = False  # whether this turn has used the Study tool
+        self._watch = Watch()  # sees which sources the study's calls really opened
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
         self._compares: Meaning | None = None
@@ -101,8 +110,10 @@ class Session:
         self._agent_note: str | None = None  # for the next prompt, once an agent is off
         self._model_before: str | None = None  # what the agent's model replaced
         for tool in self.tools:
-            if isinstance(tool, TaskTool | WebFetchTool | GoalTool):
+            if isinstance(tool, TaskTool | WebFetchTool | GoalTool | StudyTool | GitHubTool):
                 tool.parent = self
+        if self.compactor is not None:
+            self.compactor.standing = self._standing
         self._measure_overhead()
 
     def set_planning(self, on: bool, approved: bool = False) -> bool:
@@ -200,6 +211,7 @@ class Session:
         An empty prompt sends only the notes Zwans has for the model, as when a background
         job that finished wakes the session (server/live.py)."""
         self.turn += 1
+        self._studied = False
         self._measure_overhead()  # MCP tools may have joined since
         if self.before_turn is not None:
             await self.before_turn(self.turn)
@@ -214,6 +226,8 @@ class Session:
         local = getattr(self.provider, "local", False)  # Claude looks for a tool by itself
         if local and (names := await to_offer(prompt, self.tools, self.messages, self._meaning())):
             content.append(TextBlock(text=pointers.note(names)))
+        if prompt and self.recall is not None and (hint := self.recall(prompt)):
+            content.append(TextBlock(text=hint))
         note = planning.PLANNING if self.planning else self._note
         self._note = None
         if note:
@@ -246,6 +260,7 @@ class Session:
             hooks=self.hooks,
             follow_through=self.follow_through() if self.follow_through else 0,
             steer=self._take_steering,
+            left_off=self._left_off,
             limit=self.limit,
             repeat_limit=self.repeat_limit,
             servers=self.servers,
@@ -344,6 +359,24 @@ class Session:
                 break
         raise AsideError(aside.no_answer(response))
 
+    def _left_off(self, reply: str) -> str | None:
+        """What to tell a model whose turn stops partway through a study. Only in a turn that
+        worked on it: one the person has moved on from is left alone."""
+        return self.study.left_off(reply) if self.study is not None and self._studied else None
+
+    def _standing(self) -> str:
+        """What a compaction must not lose: kept as data, so it goes back in word for word
+        after the summary a model wrote."""
+        parts = []
+        if self.goal is not None and self.goal.status == "active":
+            parts.append(self.goal.note())
+        if self.study is not None and (study := self.study.standing()):
+            parts.append(study)
+        return "\n\n".join(parts)
+
     def emit(self, event: Event) -> None:
+        self._watch.on_event(self.study, event)
+        if isinstance(event, ToolCallRequested) and event.name == StudyTool.name:
+            self._studied = True
         for listener in self.listeners:
             listener(event)

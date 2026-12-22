@@ -4,6 +4,8 @@ import { ArrowUp, ChevronUp, Cpu, Folder, FolderOpen, MessageCircle, Play, Plus,
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { CommandLine } from "@/components/CommandLine";
+import { HomeMark } from "@/components/HomeMark";
 import { ModelMenu } from "@/components/ModelPicker";
 import { Ticks } from "@/components/Ticks";
 import { TokenMissing, useApi, useHasToken } from "@/components/useApi";
@@ -207,9 +209,7 @@ export default function HomePage() {
       <h1 className="sr-only">{chat ? "What do you want to ask?" : "What should Zwans work on?"}</h1>
       <div className="home-empty">
         <div className="starters">
-          <svg className="starters-mark" viewBox="286 225 452 574" aria-hidden="true">
-            <path d="M286.530 798.720V788.290L588.020 242.660H422.940Q394.270 242.660 376.460 255.690Q358.650 268.720 344.750 293.920L304.780 364.300H296.090L302.170 225.280H727.040V235.710L425.550 781.340H614.960Q643.630 781.340 660.570 767.880Q677.520 754.410 691.420 729.210L728.780 659.700H737.470L731.380 798.720Z" />
-          </svg>
+          <HomeMark written={task.length} />
           <button type="button" className="starter" onClick={() => void startDemo()} disabled={busy !== null}>
             <Play size={15} aria-hidden="true" />
             <span className="starter-what">{busy === "demo" ? "Starting the demo…" : "Watch the demo"}</span>
@@ -260,7 +260,8 @@ export default function HomePage() {
         <div className="dock-anchor">
         {demo?.credential_problem && (
           <div id="dock-key" className="dock-tray dock-help" data-open={tray === "key" || undefined} inert={tray !== "key"}>
-            <Ticks text={demo.credential_problem} /> Then restart <code>zwans serve</code>. A local model and the demo need no key.
+            <Ticks text={demo.credential_problem} /> Then restart Zwans. A local model and the demo need no key.
+            <CommandLine command="zwans serve" />
           </div>
         )}
         <div
@@ -394,7 +395,7 @@ export default function HomePage() {
               aria-label={busy === "start" ? "Starting" : chat ? "Start chat" : "Start"}
               title={ready ? "Start (Return)" : "Choose a folder to work in first"}
             >
-              <ArrowUp size={16} aria-hidden="true" />
+              <ArrowUp size={16} className={busy === "start" ? "launched" : undefined} aria-hidden="true" />
             </button>
           </div>
         </div>

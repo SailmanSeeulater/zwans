@@ -39,6 +39,28 @@ export function clampWidth(wanted: number, total: number): number {
   return Math.round(Math.min(Math.max(wanted, MIN_WIDTH), most));
 }
 
+/** How far past its narrowest the edge has to be pushed for the pane to shut. */
+export const SHUT_PAST = 110;
+
+/**
+ * What a drag of the pane's edge comes to: the width to show, whether the edge has reached
+ * the end of its travel, and whether it's been pushed so far past the narrowest that letting
+ * go shuts the pane.
+ */
+export function dragTo(wanted: number, total: number): { width: number; stopped: boolean; shut: boolean } {
+  const width = clampWidth(wanted, total);
+  return { width, stopped: Math.round(wanted) !== width, shut: wanted < MIN_WIDTH - SHUT_PAST };
+}
+
+/**
+ * How far the conversation's column, at most `most` wide and centred, moves to the right when
+ * the pane beside it goes. `main` is the conversation's width with the pane there.
+ */
+export function columnShift(main: number, pane: number, most: number): number {
+  const left = (width: number) => (width - Math.min(most, width)) / 2;
+  return Math.round(left(main + pane) - left(main));
+}
+
 /**
  * What someone typed in the address box as a URL to load, or null when it isn't one.
  * "localhost:3000" and "127.0.0.1:8000/docs" get http, since that's what a dev server
@@ -68,6 +90,12 @@ export function tabLabel(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** The same for the tab itself, where there's room for a few letters: a page on this machine
+ * goes by its port, which is what tells one from another. */
+export function tabName(url: string): string {
+  return tabLabel(url).replace(/^(localhost|127\.0\.0\.1)(?=:\d)/, "").replace(/\/$/, "");
 }
 
 /** A saved state made safe to use: whatever is missing or malformed falls back to the default. */

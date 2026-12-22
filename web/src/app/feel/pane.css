@@ -1,0 +1,1364 @@
+/* The feel of the side pane and the inspector: see app/impact.css for the shared motion and its rules. */
+
+/* ---------------------------------------------------------------- the pane coming and going
+
+   By transform only: the layout has already given the pane its room, or takes it back once
+   it's out (SidePane.tsx), so the conversation is laid out once and moved over beside it.
+   A drag writes --pane-width each frame, and nothing here follows it. */
+
+.pane[data-arriving] {
+  animation: pane-slides 0.42s var(--glide) backwards;
+}
+.pane[data-leaving] {
+  animation: pane-leaves 0.26s cubic-bezier(0.35, 0.1, 0.8, 0.6) forwards;
+}
+@keyframes pane-slides {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes pane-leaves {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (min-width: 1101px) {
+  .session:has(> .pane:is([data-arriving], [data-leaving])) {
+    overflow: hidden;
+  }
+  .session:has(> .pane[data-arriving]) :is(.session-column, .composer > *) {
+    animation: column-from 0.42s var(--glide) backwards;
+  }
+  .session:has(> .pane[data-leaving]) :is(.session-column, .composer > *) {
+    animation: column-to 0.26s cubic-bezier(0.35, 0.1, 0.8, 0.6) forwards;
+  }
+}
+@keyframes column-from {
+  from {
+    transform: translateX(var(--column-shift, 0));
+  }
+}
+@keyframes column-to {
+  to {
+    transform: translateX(var(--column-shift, 0));
+  }
+}
+@media (max-width: 1100px) {
+  .session > .pane {
+    animation: pane-slides 0.34s var(--glide) backwards;
+  }
+  .session > .pane[data-leaving] {
+    animation: pane-leaves 0.22s cubic-bezier(0.35, 0.1, 0.8, 0.6) forwards;
+  }
+}
+/* What's in it follows a beat behind, once. */
+.pane[data-arriving] :is(.pane-body, .pane-page) {
+  animation: pane-inside 0.5s 0.05s var(--glide) backwards;
+}
+@keyframes pane-inside {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+/* -- the edge: a light beside the pointer, wherever on it that is */
+.pane-resizer::after {
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 0;
+  background: radial-gradient(
+    circle 150px at 50% var(--y, 50%),
+    var(--accent),
+    color-mix(in srgb, var(--accent) 22%, transparent) 70%,
+    transparent
+  );
+  transition: opacity 0.2s ease;
+}
+.pane-resizer:hover::after {
+  opacity: 0.8;
+}
+.pane-resizer:focus-visible::after,
+.session[data-resizing] .pane-resizer::after {
+  opacity: 1;
+}
+/* At the end of its travel the light draws in, as something held against a stop. */
+.pane-resizer[data-stopped]::after {
+  background: radial-gradient(circle 46px at 50% var(--y, 50%), var(--warn), transparent);
+}
+/* Pushed far enough to shut when it's let go. */
+.pane > * {
+  transition: opacity 0.18s ease;
+}
+.pane[data-shutting] > * {
+  opacity: 0.3;
+}
+.session[data-resizing] .pane-plate {
+  transition: none;
+}
+
+/* ---------------------------------------------------------------- the tabs: one plate, which goes to the tab that's showing */
+
+.pane-tabs {
+  position: relative;
+  isolation: isolate;
+}
+.pane-plate {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  transition:
+    translate 0.42s var(--spring),
+    width 0.42s var(--spring);
+}
+.pane-tab[aria-selected="true"],
+.pane-tab-wrap[data-selected] {
+  background: none;
+}
+.pane-tab > svg {
+  flex: none; /* the name gives way, not the icon */
+}
+.pane-tab-wrap {
+  min-width: 88px; /* a few letters of its name; past that the tabs scroll */
+}
+.pane-tab-fixed svg {
+  transition: scale 0.5s var(--spring);
+}
+.pane-tab-fixed:not([aria-selected="true"]):hover svg {
+  scale: 1.18;
+}
+/* The label keeps its room from the start, so the tabs beside it move once, not all along. */
+.pane-tab-label {
+  animation: label-in 0.32s 0.06s var(--glide) backwards;
+}
+@keyframes label-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+.pane-tab-wrap {
+  animation: land 0.4s var(--spring) backwards;
+}
+.pane-tab:focus-visible {
+  outline-offset: -2px;
+  animation: none; /* the list would cut an outline drawn further out */
+}
+.pane-new:hover svg {
+  rotate: 90deg;
+}
+.pane-hide:hover svg {
+  translate: 2px 0;
+}
+/* On a tab that isn't showing, the badge sits on the icon's shoulder: with both badges out
+   beside their icons, the last tab was cut off in a pane of the usual width. */
+.pane-tab-fixed:not([aria-selected="true"]) {
+  position: relative;
+}
+.pane-tab-fixed:not([aria-selected="true"]) > .pane-tab-badge {
+  position: absolute;
+  top: 1px;
+  right: -1px;
+  min-width: 13px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  font-size: 9px;
+  line-height: 13px;
+}
+/* While something runs, the Activity tab's badge is alive. */
+.pane-tab[data-busy] .pane-tab-badge {
+  animation:
+    land 0.45s var(--spring) both,
+    busy 1.8s 0.45s ease-in-out infinite;
+}
+@keyframes busy {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 0%, transparent);
+  }
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 50%, transparent);
+  }
+}
+
+/* ---------------------------------------------------------------- what opens under a line (Feel.tsx) */
+
+.unfold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.32s var(--glide),
+    opacity 0.2s ease,
+    visibility 0s 0.32s;
+}
+.unfold[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.32s var(--glide),
+    opacity 0.25s 0.04s ease,
+    visibility 0s;
+}
+.unfold-in {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 3px; /* a focus ring's worth */
+}
+.changes-chevron {
+  transition: transform 0.45s var(--spring);
+}
+
+/* ---------------------------------------------------------------- under the hood */
+
+.inspector {
+  overflow-wrap: anywhere; /* a long path in a message breaks rather than running off the pane */
+}
+
+/* The heading's button covers the card, and what can be used in it sits above. */
+.hood-card {
+  position: relative;
+}
+.hood-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hood-open {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+  outline: none;
+}
+.hood-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.hood-open:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.hood-open svg {
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity 0.15s ease,
+    scale 0.4s var(--spring);
+}
+.hood-card:hover .hood-open svg,
+.hood-open:focus-visible svg {
+  opacity: 1;
+  scale: 1;
+}
+.hood-pair {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+}
+.hood-cached {
+  font-size: 12px;
+  text-align: right;
+  color: var(--ink-2);
+}
+.hood-cached-value {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* -- the context, and what each call adds to it */
+.ctx-total {
+  align-items: baseline;
+  gap: 6px;
+}
+.ctx-gain {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ctx-gain[data-fresh] {
+  animation: land 0.5s var(--spring) both;
+}
+.ctx-bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  border-radius: 5px;
+}
+.ctx-bar-empty {
+  background: repeating-linear-gradient(100deg, var(--code) 0 7px, transparent 7px 11px);
+}
+.ctx-part {
+  position: relative;
+  flex: 0 1 0;
+  min-width: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  z-index: 1; /* above the card's button, to be pointed at */
+  transition:
+    flex-grow 0.7s var(--glide),
+    opacity 0.2s ease,
+    scale 0.4s var(--spring);
+}
+.ctx-part:first-child {
+  border-radius: 6px 3px 3px 6px;
+}
+.ctx-part:last-child {
+  border-radius: 3px 6px 6px 3px;
+}
+.ctx-part[data-none] {
+  display: none;
+}
+.ctx-bar[data-looking] .ctx-part:not([data-on]) {
+  opacity: 0.32;
+}
+.ctx-part[data-on] {
+  scale: 1 1.3;
+}
+/* Lit as it comes in, from the end it was added to; then it's part of the rest. */
+.ctx-arrival {
+  position: absolute;
+  inset: 0 0 0 auto;
+  min-width: 3px;
+  background: var(--accent);
+  transform-origin: 100% 50%;
+  opacity: 0;
+  animation: arrives 1.9s var(--glide) both;
+}
+@keyframes arrives {
+  0% {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  35%,
+  55% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.ctx-parts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 2px;
+  margin-inline: -6px;
+  padding: 0;
+  list-style: none;
+}
+.ctx-key {
+  position: relative; /* above the card's button */
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 24px;
+  padding: 0 5px 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: default;
+  transition: background-color 0.15s ease;
+}
+.ctx-key > .swatch {
+  flex: none;
+  margin: 0;
+  transition: scale 0.4s var(--spring);
+}
+.ctx-key > .mono {
+  font-size: 11px;
+}
+.ctx-key-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ctx-key[data-on] {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.ctx-key[data-on] > .swatch {
+  scale: 1.35;
+}
+.ctx-key:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ctx-says {
+  min-height: 1.5em;
+  margin-bottom: 0;
+}
+.ctx-says-in {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: fade-in 0.2s ease;
+}
+.ctx-room {
+  display: inline-block;
+  width: 34px;
+  height: 4px;
+  margin-right: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  vertical-align: 0.12em;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+.ctx-room > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transition: scale 0.7s var(--glide);
+}
+.ctx-room[data-soon] {
+  background: color-mix(in srgb, var(--warn) 22%, transparent);
+}
+.ctx-room[data-soon] > span {
+  background: var(--warn);
+}
+
+/* -- the calls: the line over each is lit for as long as it took */
+.calls {
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+.calls-earlier {
+  padding-bottom: 6px;
+}
+.call-row {
+  position: relative;
+  padding: 6px 0 7px;
+}
+.call-row::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+  transform: scaleX(var(--long, 0));
+  transform-origin: 0 50%;
+  transition: transform 0.5s var(--glide);
+}
+.call-row[data-failed]::before {
+  background: var(--bad);
+}
+.call-row[data-fresh] {
+  animation: enter 0.4s var(--glide) backwards;
+}
+.call-row[data-fresh]::before {
+  animation: line-lights 1.1s var(--glide) backwards;
+}
+@keyframes line-lights {
+  from {
+    transform: scaleX(0);
+    height: 2px;
+    background: var(--accent);
+  }
+  60% {
+    height: 2px;
+    background: var(--accent);
+  }
+}
+.call-asking {
+  animation: enter 0.4s var(--glide) backwards;
+}
+.call-asking .call-row-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+}
+/* Out, with no telling how long: the light just runs. */
+.call-asking::before {
+  width: 28%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  transform: none;
+  animation: along 1.7s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
+}
+@keyframes along {
+  from {
+    left: -28%;
+  }
+  to {
+    left: 100%;
+  }
+}
+.calls {
+  overflow: clip;
+  overflow-clip-margin: 0;
+  padding-top: 2px;
+}
+
+/* -- a compaction, drawn as the conversation draws it (Press.tsx) */
+.ticks {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+}
+.ticks > span {
+  flex: none;
+  width: 2px;
+  height: calc(100% * var(--tall));
+  border-radius: 2px;
+  background: var(--accent);
+  transition:
+    height 0.45s var(--spring),
+    opacity 0.3s ease;
+}
+.ticks > [data-gone] {
+  height: 2px;
+  background: var(--ink-2);
+  opacity: 0.4;
+}
+.ticks[data-fall] > [data-gone] {
+  animation: tick-falls 0.5s calc(var(--from-end) * 11ms + 150ms) cubic-bezier(0.7, 0, 0.2, 1) backwards;
+}
+@keyframes tick-falls {
+  from {
+    height: calc(100% * var(--tall));
+    background: var(--accent);
+    opacity: 1;
+  }
+}
+.ticks[data-fall] > :not([data-gone]) {
+  animation: kept 0.7s calc(var(--gone) * 11ms + 420ms) var(--glide) backwards;
+}
+.hood-card:hover .ticks > [data-gone] {
+  height: calc(72% * var(--tall));
+  opacity: 0.26;
+}
+.hood-squeezed {
+  margin-bottom: 0;
+  font-variant-numeric: tabular-nums;
+}
+.hood-lighter {
+  margin-left: 8px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- changes */
+
+.shimmer-line {
+  animation: fade-in 0.4s 0.3s ease backwards; /* only if it takes a moment */
+}
+.changes-ghost {
+  display: grid;
+  gap: 6px;
+  width: 132px;
+  margin: 0 auto 16px;
+}
+.changes-ghost > span {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--code);
+  transform-origin: 0 50%;
+  animation: ghost-line 0.6s var(--glide) backwards;
+}
+.changes-ghost > :nth-child(1) {
+  width: 62%;
+}
+.changes-ghost > :nth-child(2) {
+  width: 86%;
+  animation-delay: 0.07s;
+}
+.changes-ghost > :nth-child(3) {
+  animation-delay: 0.14s;
+}
+.changes-ghost > :nth-child(4) {
+  width: 46%;
+  animation-delay: 0.21s;
+}
+.changes-ghost > [data-line="del"] {
+  background: var(--diff-del);
+}
+.changes-ghost > [data-line="add"] {
+  background: var(--diff-add);
+}
+@keyframes ghost-line {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+.changes-file {
+  position: relative;
+}
+.changes-file[data-fresh] {
+  animation: enter 0.4s var(--glide) backwards;
+}
+.changes {
+  gap: 10px;
+}
+/* Shut, the box above the list takes no gap either. */
+.changes > .unfold {
+  margin-bottom: 0;
+  transition-property: grid-template-rows, opacity, visibility, margin-bottom;
+  transition-duration: 0.32s, 0.2s, 0s, 0.32s;
+}
+.changes > .unfold:not([data-open]) {
+  margin-bottom: -10px;
+}
+.changes > .unfold .ship {
+  margin: 0 0 4px;
+}
+/* A file that just changed: the light runs along under its line. */
+.changes-lit {
+  position: absolute;
+  z-index: 1;
+  top: 30px;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.changes-lit::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  opacity: 0;
+  animation: runs-once 1s 0.1s cubic-bezier(0.4, 0, 0.3, 1) both;
+}
+@keyframes runs-once {
+  0% {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(100%);
+  }
+}
+.changes-file[data-fresh] .changes-mark {
+  animation: mark-pop 0.45s 0.1s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.diff-blocks > span {
+  animation: block-lands 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.diff-blocks > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.diff-blocks > :nth-child(3) {
+  animation-delay: 80ms;
+}
+.diff-blocks > :nth-child(4) {
+  animation-delay: 120ms;
+}
+.diff-blocks > :nth-child(5) {
+  animation-delay: 160ms;
+}
+@keyframes block-lands {
+  from {
+    transform: scale(0);
+  }
+}
+/* It opens by its height (.unfold), so what's in it needs no entrance of its own. */
+.unfold :is(.changes-diff, .out-text, .env-fold-body, .ship) {
+  animation: none;
+}
+.changes-turns .act-heading {
+  width: 100%;
+  margin-inline: -6px;
+}
+.changes-turns .act-heading h3 {
+  margin: 0;
+  white-space: nowrap;
+}
+.act-heading[aria-expanded="true"] .changes-chevron {
+  transform: rotate(90deg);
+}
+
+/* -- a diff: which side a line is on shows at its edge too, and a row answers the pointer */
+.diff-table .diff-gutter-insert:first-child {
+  box-shadow: inset 2px 0 0 var(--ok);
+}
+.diff-table .diff-gutter-delete:first-child {
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+.diff-table .diff-line:hover > td {
+  background-image: linear-gradient(var(--code), var(--code));
+}
+.diff-hunk-head td {
+  font-family: var(--sans);
+  font-size: 11.5px;
+}
+.diff-within {
+  font-family: var(--mono);
+  opacity: 0.75;
+}
+/* In the pane two columns of numbers would take a third of it. */
+.changes-diff .diff-gutter-col {
+  width: 34px;
+}
+.changes-diff .diff-table {
+  font-size: 11.5px;
+}
+.changes-diff .diff-table td {
+  padding: 0 6px;
+}
+
+/* -- shipping: the light goes along the box's top while it's at it */
+.ship {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.3s ease;
+}
+.ship[data-busy]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -34%;
+  width: 34%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: ship-along 1.3s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
+}
+@keyframes ship-along {
+  to {
+    transform: translateX(400%);
+  }
+}
+.ship[data-done] {
+  overflow: visible;
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--edge));
+}
+.ship-steps li svg {
+  animation: mark-pop 0.4s 0.1s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+
+/* ---------------------------------------------------------------- activity */
+
+.act-heading:focus-visible,
+.env-fold-row:focus-visible,
+.out-head:focus-visible,
+.changes-file-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.act-summary {
+  opacity: 0;
+  transform: translateX(6px);
+  transition:
+    opacity 0.2s ease,
+    transform 0.3s var(--glide);
+}
+.act-summary[data-shown] {
+  opacity: 1;
+  transform: none;
+}
+.act-running {
+  margin-left: auto;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.act-running[data-shown] {
+  opacity: 1;
+}
+.act-more {
+  align-self: flex-start;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.out-meta .roll-place {
+  white-space: pre; /* the space in "1m 5s" */
+}
+.act-empty {
+  display: grid;
+  gap: 8px;
+}
+.act-empty-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--code);
+}
+.out-caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.1em;
+  border-radius: 2px;
+  vertical-align: -0.2em;
+  background: var(--accent);
+  animation: caret 1s steps(1) infinite;
+}
+
+.out-line {
+  position: relative;
+}
+/* Running: the light goes along under its line. */
+.out-row[data-state="running"] .out-line::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 8px;
+  width: calc(100% - 16px);
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 34% 100% no-repeat;
+  animation: out-runs 1.5s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
+}
+@keyframes out-runs {
+  from {
+    background-position: -52% 0;
+  }
+  to {
+    background-position: 152% 0;
+  }
+}
+/* Over: the line is drawn whole in the colour of how it ended, once, and lets go. */
+.out-row[data-landed] .out-line::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ok);
+  transform-origin: 0 50%;
+  opacity: 0;
+  animation: out-ends 1.5s var(--glide) both;
+}
+.out-row[data-landed][data-state="failed"] .out-line::after {
+  background: var(--bad);
+}
+.out-row[data-landed][data-state="stopped"] .out-line::after {
+  background: var(--warn);
+}
+@keyframes out-ends {
+  0% {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  45%,
+  60% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+.out-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-2);
+}
+.out-mark[data-state="ok"] {
+  color: var(--ok);
+}
+.out-mark[data-state="failed"] {
+  color: var(--bad);
+}
+.out-mark[data-state="stopped"] {
+  color: var(--warn);
+}
+.out-row[data-landed] .out-mark {
+  animation: mark-pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.out-row[data-landed][data-state="failed"] .out-mark {
+  animation: no 0.36s ease;
+}
+.out-row[data-landed] .out-meta {
+  animation: enter 0.4s var(--glide) both;
+}
+.out-row[data-state="failed"] .out-cmd {
+  color: var(--ink);
+}
+.out-row[data-state="stopped"] .out-meta {
+  color: var(--warn);
+}
+.out-box {
+  position: relative;
+}
+.out-none {
+  margin-top: 4px;
+}
+/* A piece that has just been printed is lit, and dims into the rest. */
+.out-piece {
+  animation: piece-lands 0.9s ease-out;
+}
+@keyframes piece-lands {
+  from {
+    color: var(--accent);
+  }
+}
+.out-copy {
+  position: absolute;
+  top: 3px;
+  right: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--base) 80%, transparent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.out-box:hover .out-copy,
+.out-copy:focus-within {
+  opacity: 1;
+}
+.out-latest {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-left: -34px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 600 11px/1 var(--sans);
+  cursor: pointer;
+  animation: land 0.35s var(--spring) both;
+}
+
+/* ---------------------------------------------------------------- a page's tab */
+
+.pane-address {
+  position: relative;
+}
+/* Loading: the light goes along the line between the address and the page. */
+.pane-address::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) -60% 0 / 38% 100% no-repeat;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.pane-address[data-loading]::after {
+  opacity: 1;
+  animation: out-runs 1.3s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
+}
+.pane-address .icon-button:not(:disabled):hover svg {
+  scale: 1.12;
+}
+.pane-url {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
+}
+.pane-url:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.pane-url[data-no="1"] {
+  animation: no 0.36s ease;
+}
+.pane-url[data-no="0"] {
+  animation: no-again 0.36s ease;
+}
+.pane-live {
+  position: relative;
+}
+.live-ping {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  animation: live-ping 0.9s var(--glide) both;
+  pointer-events: none;
+}
+@keyframes live-ping {
+  from {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+/* Only worth asking once it has had its chance. */
+.pane-note {
+  transition: opacity 0.4s ease;
+}
+.pane-note[data-early] {
+  opacity: 0;
+}
+.pane-empty > svg {
+  color: var(--accent);
+  opacity: 0.75;
+  animation: land 0.5s var(--spring) backwards;
+}
+.pane-usual {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+
+/* ---------------------------------------------------------------- the inspector */
+
+.inspect {
+  overflow: hidden;
+  animation: inspect-opens 0.36s var(--glide) backwards;
+}
+@keyframes inspect-opens {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+/* A view comes in from the side its tab is on (--from is -1, 0 or 1). */
+.inspect-body {
+  animation: view-in 0.34s var(--glide) backwards;
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--from, 0) * 28px));
+  }
+}
+.inspect-back:hover svg {
+  translate: -3px 0;
+}
+.inspect-live {
+  gap: 7px;
+}
+.inspect-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 56px 24px;
+  text-align: center;
+}
+.inspect-empty p {
+  margin: 0;
+  max-width: 380px;
+}
+
+/* -- the map */
+.map-calls {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.map-calls input {
+  accent-color: var(--accent);
+}
+.map-says {
+  min-height: 1.5em;
+  margin: 10px 0 0;
+}
+.tile {
+  outline: none;
+  transition:
+    left 0.55s var(--glide),
+    top 0.55s var(--glide),
+    width 0.55s var(--glide),
+    height 0.55s var(--glide),
+    opacity 0.2s ease;
+  animation: tile-in 0.5s var(--glide) backwards;
+}
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+.treemap[data-looking] .tile:not([data-on]) {
+  opacity: 0.5;
+}
+.tile:focus-visible {
+  box-shadow:
+    inset 0 0 0 2px var(--accent),
+    inset 0 0 0 4px var(--base);
+}
+.key-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.key-list > li {
+  display: flex;
+  align-items: center;
+}
+.key-name {
+  flex: 1;
+}
+.inspect-side > .key-list + h3 {
+  margin-top: 18px;
+}
+.bars[hidden],
+.bar-legend[hidden] {
+  display: none;
+}
+.cached-bar {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.cached-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transition: scale 0.7s var(--glide);
+}
+
+/* -- the waterfall: each bar draws itself, in the order the calls went out */
+.wf-bar {
+  gap: 2px;
+  transform-origin: 0 50%;
+  animation: bar-draws 0.55s calc(var(--start, 0) * 420ms) var(--glide) backwards;
+}
+@keyframes bar-draws {
+  from {
+    transform: scaleX(0);
+  }
+}
+/* A flex cell has a height of its own, which left its line out of step with the row's. */
+td.wf-time {
+  display: table-cell;
+}
+.wf-track {
+  display: inline-block;
+  width: calc(100% - 62px);
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.waterfall tbody tr {
+  transition: background-color 0.15s ease;
+}
+.waterfall tbody tr:hover {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.waterfall tr[data-fresh] {
+  animation: enter 0.4s var(--glide) backwards;
+}
+.waterfall tr[data-failed] .wf-n {
+  box-shadow: inset 2px 0 0 var(--bad);
+}
+
+/* -- cost: bars grow from their line, and the one pointed at stands out */
+.bar-col {
+  outline: none;
+  transition: opacity 0.2s ease;
+}
+.bar-stack {
+  max-width: 24px;
+  gap: 2px;
+  border-radius: 4px 4px 0 0;
+  transform-origin: 50% 100%;
+  transition: height 0.6s var(--glide);
+  animation: bar-grows 0.6s var(--glide) backwards;
+}
+@keyframes bar-grows {
+  from {
+    transform: scaleY(0);
+  }
+}
+.bars[data-looking] .bar-col:not([data-on]) {
+  opacity: 0.35;
+}
+.bar-col:focus-visible .bar-stack {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bar-turn {
+  min-width: 118px;
+  color: var(--ink);
+}
+
+/* -- the request */
+.part-list > button {
+  transition:
+    background-color 0.15s ease,
+    scale 0.5s var(--spring);
+}
+.part-list > button:active {
+  scale: 0.985;
+  transition-duration: 0.06s;
+}
+.part-list > button:focus-visible,
+.code-lines:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.breakpoint-lit {
+  animation: break-lit 1.2s ease-out;
+}
+@keyframes break-lit {
+  from {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+}
+
+/* -- compaction: the divider from the conversation, each opening to its notes */
+.inspect .ticks {
+  height: 34px;
+}
+.ticks-filling {
+  margin-top: 14px;
+}
+.ticks-filling > :not([data-gone]) {
+  animation: tick-rises 0.5s calc(var(--at) * 9ms) var(--glide) backwards;
+}
+@keyframes tick-rises {
+  from {
+    height: 2px;
+  }
+}
+/* The last one standing is where it's got to. */
+.ticks-filling > [data-last] {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.compact-how {
+  max-width: 620px;
+  margin-bottom: 0;
+}
+.compaction > summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+.compaction > summary::-webkit-details-marker {
+  display: none;
+}
+.compaction > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.compaction > summary > .ticks {
+  flex: 1;
+  min-width: 0;
+}
+.compaction > summary:hover .ticks > [data-gone],
+.compaction[open] > summary .ticks > [data-gone] {
+  height: calc(72% * var(--tall));
+  opacity: 0.26;
+}
+.compaction-turn {
+  flex: none;
+  font-size: 12px;
+}
+.compaction-text {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.compaction-chev {
+  flex: none;
+  color: var(--ink-2);
+  transition: rotate 0.45s var(--spring);
+}
+.compaction[open] .compaction-chev {
+  rotate: 180deg;
+}
+.compaction::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size 0.34s var(--glide),
+    opacity 0.2s ease,
+    content-visibility 0.34s allow-discrete;
+}
+.compaction[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+.compaction-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 28px;
+  padding-top: 16px;
+}
+.compaction-summary {
+  padding-left: 14px;
+  border-left: 2px solid var(--accent);
+}
+.compaction-summary > h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.compaction-body > aside > p {
+  margin: 0 0 10px;
+}
+@media (max-width: 1000px) {
+  .compaction > summary {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+  }
+  .compaction > summary > .ticks {
+    order: 2;
+    flex-basis: 100%;
+  }
+  .compaction-text {
+    flex: 1;
+  }
+  .compaction-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+}
+
+/* In half a screen the timeline was off the side of its own table: the columns it can spare
+   go to the row's tooltip instead. */
+@media (max-width: 1000px) {
+  .waterfall :is(th, td):is(:nth-child(3), :nth-child(6), :nth-child(7)):not([colspan]) {
+    display: none;
+  }
+  .wf-time {
+    min-width: 170px;
+  }
+}

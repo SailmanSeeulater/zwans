@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from zwans.context.instructions import load_instructions
-from zwans.prompt import system_prompt
+from zwans.prompt import chat_prompt, system_prompt
 
 
 def test_user_instructions_come_before_the_projects(tmp_path: Path) -> None:
@@ -65,6 +65,12 @@ def test_the_system_prompt_includes_each_file(tmp_path: Path) -> None:
     prompt = system_prompt(tmp_path, "bash", [(path, "Run tests with `make test`.")])
 
     assert f'<instructions file="{path}">\nRun tests with `make test`.\n</instructions>' in prompt
+
+
+def test_only_the_web_uis_prompt_says_how_to_hand_over_a_command(tmp_path: Path) -> None:
+    assert "```bash" in system_prompt(tmp_path, "bash", [], page=True)
+    assert "```bash" in chat_prompt([], page=True)
+    assert "```bash" not in system_prompt(tmp_path, "bash", []) + chat_prompt([])
 
 
 def test_the_configs_instructions_add_files_by_path_or_glob(tmp_path: Path) -> None:

@@ -114,6 +114,12 @@ export function applyPrefs(prefs: Prefs) {
   Object.assign(document.documentElement.dataset, prefAttributes(prefs));
 }
 
+/** Whether to keep still: the Motion setting or, when that follows the system, the system's. */
+export function lessMotion(): boolean {
+  const { motion } = document.documentElement.dataset;
+  return motion === "reduced" || (motion !== "full" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
 /** Runs in <head> before anything paints. Only the attributes; the rest waits for React. */
 export const PREFS_SCRIPT = `(function(){try{var p=JSON.parse(localStorage.getItem("${KEY}")||"{}"),d=document.documentElement.dataset,c=${JSON.stringify(
   Object.fromEntries(["accent", "text", "density", "width", "motion"].map((k) => [k, CHOICES[k as keyof Prefs]])),

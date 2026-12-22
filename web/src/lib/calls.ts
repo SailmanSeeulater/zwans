@@ -55,11 +55,18 @@ export interface Compaction {
   summary: string;
   /** The model call that wrote the summary. */
   call: ModelCall | null;
+  /** When it happened, in ms since the epoch; NaN when the events carry no times. */
+  at: number;
+  /** How many of the main loop's calls came before it. */
+  after: number;
 }
 
 export interface UnderTheHood {
   calls: ModelCall[];
   compactions: Compaction[];
+  /** A request the model hasn't answered yet, and when it went (NaN without times). Null
+   * while tools run, while a question waits for the person, and between turns. */
+  asking: { since: number } | null;
 }
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -84,7 +91,11 @@ export function buildCalls(events: RawEvent[]): UnderTheHood {
   const compactions: Compaction[] = [];
   const askedBy = new Map<string, ModelCall>(); // tool call id → the model call that asked for it
   let turn = 0;
+  let mains = 0; // the main loop's calls so far
   let lastMain: ModelCall | null = null;
+  let asking: { since: number } | null = null;
+  let owed = 0; // tool results still to come before the next request can go
+  const at = (event: RawEvent) => (event.time ? Date.parse(str(event.time)) : NaN);
 
   const add = (event: RawEvent, subagent: string | null): ModelCall => {
     const call: ModelCall = {
@@ -96,7 +107,7 @@ export function buildCalls(events: RawEvent[]): UnderTheHood {
       stopReason: str(event.stop_reason),
       seconds: num(event.seconds),
       firstTokenSeconds: typeof event.first_token_seconds === "number" ? event.first_token_seconds : null,
-      endedAt: event.time ? Date.parse(str(event.time)) : NaN,
+      endedAt: at(event),
       input: num(event.input_tokens),
       output: num(event.output_tokens),
       cacheRead: num(event.cache_read_tokens),
@@ -115,6 +126,16 @@ export function buildCalls(events: RawEvent[]): UnderTheHood {
     switch (event.type) {
       case "turn_started":
         turn += 1;
+        asking = { since: at(event) };
+        owed = 0;
+        break;
+      case "turn_ended":
+        asking = null;
+        break;
+      case "text_delta":
+      case "thinking_delta":
+        // Words are coming, so it was asked: again after a reply that didn't end the turn.
+        asking ??= { since: at(event) };
         break;
       case "model_call": {
         const call = add(event, null);
@@ -124,8 +145,12 @@ export function buildCalls(events: RawEvent[]): UnderTheHood {
             last.call = call;
             last.beforeCall = call.n + 1;
           }
+          if (asking) asking = { since: call.endedAt }; // the turn's own request goes next
         } else {
           lastMain = call;
+          mains += 1;
+          owed = call.tools.length;
+          asking = null;
         }
         break;
       }
@@ -140,6 +165,10 @@ export function buildCalls(events: RawEvent[]): UnderTheHood {
       case "tool_result": {
         const call = askedBy.get(str(event.call_id));
         if (call && event.is_error) call.toolError = true;
+        if (call && call === lastMain && owed > 0) {
+          owed -= 1;
+          if (owed === 0) asking = { since: at(event) };
+        }
         break;
       }
       case "context_compacted":
@@ -150,11 +179,13 @@ export function buildCalls(events: RawEvent[]): UnderTheHood {
           tokensAfter: num(event.tokens_after),
           summary: str(event.summary),
           call: null,
+          at: at(event),
+          after: mains,
         });
         break;
     }
   }
-  return { calls, compactions };
+  return { calls, compactions, asking };
 }
 
 export const contextTotal = (c: ContextSplit): number => c.system + c.tools + c.messages + c.tool_results;
@@ -196,6 +227,41 @@ export function uncachedCost(c: ModelCall): number | null {
 /** The main loop's last call: its context is what the conversation holds now. */
 export function latestTurnCall(calls: ModelCall[]): ModelCall | undefined {
   return calls.findLast((c) => c.purpose === "turn" && !c.subagent);
+}
+
+/** What each part of the context gained since the main loop's call before, or since nothing
+ * for the first one. A part that shrank, as after a compaction, gained nothing. */
+export function grown(calls: ModelCall[]): ContextSplit {
+  const mains = calls.filter((c) => c.purpose === "turn" && !c.subagent);
+  const now = mains.at(-1)?.context;
+  const was = mains.at(-2)?.context;
+  const by = (key: keyof ContextSplit) => Math.max(0, (now?.[key] ?? 0) - (was?.[key] ?? 0));
+  return { system: by("system"), tools: by("tools"), messages: by("messages"), tool_results: by("tool_results") };
+}
+
+/**
+ * What the context holds now. That's the last call's own count, except just after a
+ * compaction: nothing has counted it since, so it's the compaction's estimate, whose
+ * messages (the summary and what was kept) can't be told from tool results.
+ */
+export function heldNow({ calls, compactions }: Pick<UnderTheHood, "calls" | "compactions">): {
+  split: ContextSplit;
+  estimated: boolean;
+} | null {
+  const mains = calls.filter((c) => c.purpose === "turn" && !c.subagent);
+  const latest = mains.at(-1);
+  if (!latest) return null;
+  const last = compactions.at(-1);
+  if (!last || last.after < mains.length) return { split: latest.context, estimated: false };
+  const { system, tools } = latest.context;
+  const messages = Math.max(0, last.tokensAfter - system - tools);
+  return { split: { system, tools, messages, tool_results: 0 }, estimated: true };
+}
+
+/** Whether something that ended at `endedAt` did so just now, while the person watched: it
+ * makes an entrance then, and doesn't when an old session is opened. */
+export function justNow(endedAt: number, now: number, within = 4_000): boolean {
+  return Number.isFinite(endedAt) && now - endedAt < within;
 }
 
 /** A short description of what a call asked for. */

@@ -19,6 +19,7 @@ import contextlib
 import errno
 import logging
 import os
+import re
 import signal
 import struct
 import sys
@@ -42,6 +43,10 @@ HIGH_WATER = 1024 * 1024  # bytes waiting for a slow page before the shell's out
 LOW_WATER = 256 * 1024
 HANGUP_WAIT = 2.0  # seconds a shell has to exit after SIGHUP before it's killed
 READ_BYTES = 65536
+BUSY = "The terminal is busy with something. Finish it first, or copy the command."
+SILENT = "This shell doesn't say when it's ready for a command, so copy it instead."
+PASTE = b"\x1b[200~%b\x1b[201~"
+MAX_TYPED = 2_000  # characters of a command put at the prompt for the person
 
 # Runs as the shell's first program: makes the terminal on its stdin its controlling one,
 # then becomes the shell. It's started in a new session (start_new_session), which is what
@@ -51,6 +56,83 @@ SPAWN = (
     "fcntl.ioctl(0, termios.TIOCSCTTY, 0)\n"
     "os.execvp(sys.argv[1], sys.argv[1:])\n"
 )
+
+ESCAPES = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b."
+)
+# A prompt for the rest of a command, as zsh's `quote>` or bash's `> `: what goes in there
+# would be part of what's open.
+OPENED = (
+    "quote dquote bquote cmdsubst subsh cursh pipe for while until if then else elif case select "
+    "function heredoc cmdand cmdor braceparam array math repeat foreach always"
+)
+OPEN_ENDED = re.compile(rf"^(?:(?:{'|'.join(OPENED.split())}) ?)*> ?$")
+# Unicode's characters that are drawn as nothing, which Python counts as printable.
+UNSEEN = re.compile(
+    "[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    "\U000e0000-\U000e0fff]"
+)
+
+
+def shows(text: str) -> bool:
+    """Whether everything in a line can be seen: no control characters or direction marks, no
+    characters drawn as nothing, and no space but the plain one."""
+    return text.isprintable() and not UNSEEN.search(text)
+
+
+class Prompt:
+    """Whether the shell is waiting at a prompt, and an empty one, from what goes by.
+
+    A line editor turns bracketed paste on as it starts to wait for a command and off as it
+    takes one, so a shell that does that (zsh, fish, bash since 5.1) says when it's ready.
+    Which program holds the terminal isn't enough: the shell holds it too while a builtin
+    such as `read` waits, and while its startup files run. An older shell never says."""
+
+    MODES = re.compile(rb"\x1b\[\?(2004|1049|1047|47)([hl])")
+    # What a terminal sends by itself, in answer to a question or as its window gets focus.
+    REPLIES = re.compile(
+        rb"(?:\x1b\[[?>]?[\d;]*[cRn]|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+"
+    )
+
+    def __init__(self) -> None:
+        self.speaks = False  # it has said so at least once
+        self.waiting = False
+        self.typed = False  # something is on the line, or may be
+        self._ahead = False  # typed while it was busy, for the next prompt to pick up
+        self._screen = False  # a full-screen program, such as an editor, is showing
+        self._tail = b""  # the end of the last output, where a code may have been cut
+
+    @property
+    def ready(self) -> bool:
+        return self.waiting and not self._screen
+
+    def printed(self, data: bytes) -> None:
+        text = self._tail + data
+        done = 0
+        for found in self.MODES.finditer(text):
+            done = found.end()
+            on = found.group(2) == b"h"
+            if found.group(1) != b"2004":
+                self._screen = on
+            elif on:
+                self.speaks = self.waiting = True
+                self.typed, self._ahead = self._ahead, False
+            else:
+                self.waiting = False
+        self._tail = text[max(done, len(text) - 9) :]
+
+    def pressed(self, data: bytes) -> None:
+        if self.REPLIES.fullmatch(data):
+            return
+        # What follows the last Return or Ctrl+C is on the line after, not this one.
+        parts = re.split(rb"[\r\n\x03]", data)
+        if len(parts) > 1:
+            self._ahead = bool(parts[-1])
+        elif not self.ready:
+            self._ahead = True
+        if self.ready:
+            self.typed = True
+
 
 type Item = bytes | dict[str, Any] | None  # output, a control message, or the end
 
@@ -117,6 +199,7 @@ class Terminal:
         self.process: asyncio.subprocess.Process | None = None
         self._master: int | None = None
         self._scrollback = bytearray()
+        self.prompt = Prompt()
         self._sinks: set[Sink] = set()
         self._paused = False  # not reading the shell's output until slow pages catch up
         self._ended = False  # the terminal has said nothing more will come
@@ -169,6 +252,7 @@ class Terminal:
         """What a page typed or pasted."""
         if self._master is None or not data:
             return
+        self.prompt.pressed(data)
         if self._unwritten:  # still writing earlier input: keep the order
             self._unwritten += data
             return
@@ -194,6 +278,41 @@ class Terminal:
         del self._unwritten[:written]
         if not self._unwritten:
             asyncio.get_running_loop().remove_writer(self._master)
+
+    def type_command(self, text: object) -> str | None:
+        """Put a command the page shows at the prompt, for the person to look at and run with
+        Return: it never sends one. Returns why it can't.
+
+        A command in a reply is the model's words, so it goes in only at a prompt that's
+        waiting and empty (Prompt), and only if all of it shows. It goes in as a paste, which
+        the shell's line editor takes as text whatever keys it would have been."""
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TYPED:
+            return "That isn't a command."
+        if not shows(text):
+            return "It has characters that don't show, so it wasn't typed."
+        if self._master is None or self.process is None:
+            return "The shell isn't running."
+        if not self.prompt.speaks:
+            return SILENT
+        if not self.prompt.ready or not self._has_keyboard():
+            return BUSY
+        if self.prompt.typed or OPEN_ENDED.search(self._last_line()):
+            return "There's something at the prompt already. Run it or clear it (Ctrl+C) first."
+        self.write(PASTE % text.encode())
+        return None
+
+    def _has_keyboard(self) -> bool:
+        """Whether the shell itself has the terminal, not a program it runs."""
+        if self._master is None or self.process is None:
+            return False
+        if sys.platform != "win32":
+            with contextlib.suppress(OSError):
+                return os.tcgetpgrp(self._master) == self.process.pid
+        return False
+
+    def _last_line(self) -> str:
+        end = bytes(self._scrollback[-2_000:]).decode("utf-8", "replace")
+        return ESCAPES.sub("", end).replace("\r", "\n").rpartition("\n")[2]
 
     def resize(self, cols: object, rows: object) -> None:
         self.cols, self.rows = clamp(cols, self.cols), clamp(rows, self.rows)
@@ -248,6 +367,7 @@ class Terminal:
         os.set_blocking(master, False)
         self._master, self.process = master, process
         self._scrollback.clear()
+        self.prompt = Prompt()
         self._paused = self._ended = False
         self._unwritten.clear()
         asyncio.get_running_loop().add_reader(master, self._read)
@@ -273,6 +393,7 @@ class Terminal:
         self._output(data)
 
     def _output(self, data: bytes) -> None:
+        self.prompt.printed(data)
         self._scrollback += data
         del self._scrollback[: max(0, len(self._scrollback) - SCROLLBACK)]
         self._tell(data)

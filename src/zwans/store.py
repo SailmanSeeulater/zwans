@@ -13,6 +13,7 @@ from zwans.events import (
     ContextCompacted,
     Event,
     GoalChanged,
+    StudyChanged,
     TurnEnded,
     TurnStarted,
     UsageUpdated,
@@ -60,6 +61,7 @@ LATER_COLUMNS = {
     "name": "TEXT NOT NULL DEFAULT ''",  # the person's own name for it, kept over the title
     "pinned": "INTEGER NOT NULL DEFAULT 0",
     "goal": "TEXT NOT NULL DEFAULT ''",  # the session's goal (goal.py) as JSON; '' for none
+    "study": "TEXT NOT NULL DEFAULT ''",  # what it's learning (study.py), the same way
 }
 TITLE_CHARS = 80
 
@@ -122,6 +124,7 @@ class SessionInfo:
     name: str = ""  # given by the person; the title is from the first prompt
     pinned: bool = False
     goal: dict[str, Any] | None = None  # the session's goal, as Goal.as_dict() gave it
+    study: dict[str, Any] | None = None  # and its study, as Study.as_dict() did
 
     @property
     def label(self) -> str:
@@ -135,11 +138,18 @@ class SessionStore:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(SCHEMA)
-        have = {row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")}
-        with self._db:
-            for column, kind in LATER_COLUMNS.items():
-                if column not in have:
+        if self._missing_columns():
+            # Looked at again once nobody else can write: two requests opening it at once,
+            # as when a page loads after an update, would both try to add the same column.
+            self._db.execute("BEGIN IMMEDIATE")
+            with self._db:
+                for column in self._missing_columns():
+                    kind = LATER_COLUMNS[column]
                     self._db.execute(f"ALTER TABLE sessions ADD COLUMN {column} {kind}")
+
+    def _missing_columns(self) -> list[str]:
+        have = {row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")}
+        return [column for column in LATER_COLUMNS if column not in have]
 
     def close(self) -> None:
         self._db.close()
@@ -231,6 +241,12 @@ class SessionStore:
         text = json.dumps(goal) if goal is not None else ""
         with self._db:
             self._db.execute("UPDATE sessions SET goal = ? WHERE id = ?", (text, session_id))
+
+    def set_study(self, session_id: str, study: dict[str, Any] | None) -> None:
+        """Save what the session is learning (study.py), or that it's nothing."""
+        text = json.dumps(study) if study is not None else ""
+        with self._db:
+            self._db.execute("UPDATE sessions SET study = ? WHERE id = ?", (text, session_id))
 
     def set_model(self, session_id: str, model: str) -> None:
         """Record a /model switch, so resuming the session uses the new model."""
@@ -367,6 +383,9 @@ class SessionRecorder:
         if isinstance(event, GoalChanged):
             goal = self.session.goal
             self.store.set_goal(self.session_id, goal.as_dict() if goal is not None else None)
+        # Its steps, and at the end of a turn the pages opened since the last one.
+        if isinstance(event, StudyChanged | TurnEnded) and self.session.study is not None:
+            self.store.set_study(self.session_id, self.session.study.as_dict())
         # Saved as the turn starts and after each model call, not only as it ends, so a turn
         # that Zwans was killed in the middle of still counts, and so does what it cost.
         if isinstance(event, TurnStarted | UsageUpdated | TurnEnded):
@@ -437,4 +456,5 @@ def _info(row: sqlite3.Row) -> SessionInfo:
         name=row["name"],
         pinned=bool(row["pinned"]),
         goal=json.loads(row["goal"]) if row["goal"] else None,
+        study=json.loads(row["study"]) if row["study"] else None,
     )

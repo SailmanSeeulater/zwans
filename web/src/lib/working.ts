@@ -31,6 +31,8 @@ const VERBS: Record<string, string> = {
   Memory: "Remembering",
   Skill: "Using a skill",
   WebFetch: "Fetching",
+  GitHub: "Reading on GitHub",
+  Study: "Learning",
   Video: "Watching",
   NotebookEdit: "Editing the notebook",
   Logs: "Reading the log",
@@ -62,13 +64,30 @@ const VERBS: Record<string, string> = {
   AskUser: "Asking you",
 };
 
+/** Verbs that look, and verbs that put something down. Any other tool runs. */
+const LOOKS = /^(Reading|Searching|Looking|Finding|Fetching|Checking|Reviewing|Watching|Comparing|Inspecting|Querying|Mapping)/;
+const MAKES = /^(Writing|Editing|Renaming|Making|Charting|Planning|Remembering)/;
+
+export type Mood = "think" | "read" | "write" | "run" | "wait" | "press";
+
+/** How the mark moves for a phase. */
+export function moodOf(phase: Phase): Mood {
+  if (phase.verb === THINKING.verb) return "think";
+  if (phase.verb === COMPACTING.verb) return "press";
+  if (phase.verb === "Waiting for you") return "wait";
+  if (LOOKS.test(phase.verb)) return "read";
+  return MAKES.test(phase.verb) ? "write" : "run";
+}
+
+/** While the older messages are being summarized, which the server says (status.compacting). */
+export const COMPACTING: Phase = { verb: "Compacting", detail: "" };
 const THINKING: Phase = { verb: "Thinking", detail: "" };
 
-function ofCall(call: ToolCall): Phase {
+export function phaseOfCall(call: ToolCall): Phase {
   if (call.permission?.state === "asking") return { verb: "Waiting for you", detail: "" };
   // A subagent's latest unfinished call says more than "Handing off".
   const inner = call.subcalls.findLast((sub) => !sub.result);
-  if (inner) return ofCall(inner);
+  if (inner) return phaseOfCall(inner);
   return { verb: VERBS[call.name] ?? `Using ${call.name}`, detail: keyArgument(call) };
 }
 
@@ -81,7 +100,7 @@ export function phaseOf(turns: Turn[]): Phase {
   const turn = turns.at(-1);
   const last = turn?.stop ? undefined : turn?.items.at(-1);
   if (!last) return THINKING;
-  if (last.kind === "tool") return last.call.result ? THINKING : ofCall(last.call);
+  if (last.kind === "tool") return last.call.result ? THINKING : phaseOfCall(last.call);
   if (last.kind === "text") return { verb: "Writing", detail: "" };
   return THINKING;
 }

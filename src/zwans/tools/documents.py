@@ -11,6 +11,7 @@ NotebookEdit, with each output's text cut short and its pictures attached.
 import base64
 import io
 import json
+import logging
 import re
 from typing import Any
 
@@ -23,6 +24,10 @@ MAX_PDF_CHARS = 60_000  # of text, about 15,000 tokens
 SCANNED = 40  # characters of text below which a page is taken for a picture of one
 MAX_IMAGES = 5  # pictures sent with one call
 MAX_OUTPUT_CHARS = 2_000  # of each notebook output's text
+
+# It warns about each font it can't fully read, hundreds of lines for one paper, which would
+# land in the middle of a chat in the terminal. The text comes out all the same.
+logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 
 def is_pdf(data: bytes) -> bool:

@@ -1,9 +1,13 @@
 "use client";
 
-import { ChevronRight, Square } from "lucide-react";
+import { ArrowDown, Check, ChevronRight, Square, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { SessionEnvironment, SessionStatus } from "@/lib/api";
-import { plainOutput, shortDuration, type Entry } from "@/lib/output";
+import { plainOutput, shortDuration, type Entry, type EntryState } from "@/lib/output";
+import { CopyButton } from "./Actions";
+import { Rolling } from "./Impact";
+import { ZMark } from "./Working";
+import { Unfold, useNow } from "./inspector/Feel";
 
 interface Props {
   status: SessionStatus | null;
@@ -40,7 +44,8 @@ function EnvironmentSection({
   environment: SessionEnvironment | null;
   problem: string | null;
 }) {
-  const [open, setOpen] = useState(true);
+  // Folded to what matters of it, so the output, which changes, has the room.
+  const [open, setOpen] = useState(false);
   const folder = (env?.workspace ?? status?.workspace ?? "").split("/").filter(Boolean).at(-1) ?? "";
   const chat = env?.chat ?? status?.chat ?? false;
   const model = status?.model ?? env?.model ?? "";
@@ -52,9 +57,11 @@ function EnvironmentSection({
       <button className="act-heading" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight size={13} className="changes-chevron" aria-hidden="true" />
         <h2>Environment</h2>
-        {!open && env && <span className="act-summary muted">{env.executor.label}</span>}
+        <span className="act-summary muted" data-shown={!open || undefined} aria-hidden={open || undefined}>
+          {[chat ? "" : folder, env?.executor.label ?? problem].filter(Boolean).join(" · ")}
+        </span>
       </button>
-      {open && (
+      <Unfold open={open}>
         <ul className="env-rows">
           {!chat && (
             <Row label="Folder" title={env?.workspace ?? status?.workspace}>
@@ -104,7 +111,7 @@ function EnvironmentSection({
             </Fold>
           )}
         </ul>
-      )}
+      </Unfold>
     </section>
   );
 }
@@ -131,70 +138,152 @@ function Fold({ label, summary, children }: { label: string; summary: string; ch
           <ChevronRight size={12} className="changes-chevron" aria-hidden="true" />
         </span>
       </button>
-      {open && <ul className="env-fold-body">{children}</ul>}
+      <Unfold open={open}>
+        <ul className="env-fold-body">{children}</ul>
+      </Unfold>
     </li>
   );
 }
 
+const ROWS = 8; // the rest fold under a line
+
 function OutputSection({ entries, onStop }: { entries: Entry[]; onStop?: (job: string) => void }) {
-  // Whether each row was opened or closed by hand; otherwise a running one shows its output.
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
-  const anyRunning = entries.some((e) => e.state === "running" && e.startedAt !== null);
-  const now = useNow(anyRunning);
+  const [all, setAll] = useState(false);
+  const now = useNow(entries.some((e) => e.state === "running" && e.startedAt !== null));
+  const running = entries.filter((e) => e.state === "running").length;
+  // What's running always shows, however many that is.
+  const first = Math.max(ROWS, running);
+  const later = entries.slice(first);
+  const row = (entry: Entry) => <OutputRow key={entry.key} entry={entry} now={now} onStop={onStop} />;
 
   return (
     <section className="act-section" aria-label="Output">
       <div className="act-heading act-heading-still">
         <h2>Output</h2>
+        <span className="act-running" data-shown={running > 0 || undefined}>
+          {running > 0 && `${running} running`}
+        </span>
       </div>
       {entries.length === 0 ? (
-        <p className="muted small act-empty">Nothing has run yet. Commands and background jobs show here as they run.</p>
+        <div className="act-empty muted small">
+          <span className="act-empty-line mono" aria-hidden="true">
+            <span className="cmd-prompt">❯</span>
+            <span className="out-caret" />
+          </span>
+          Commands and background jobs show here as they run, with what they print.
+        </div>
       ) : (
-        <ul className="out-rows">
-          {entries.map((entry) => {
-            const open = toggled[entry.key] ?? entry.state === "running";
-            return (
-              <li key={entry.key} className="out-row" data-open={open || undefined} data-state={entry.state}>
-                <div className="out-line">
-                  <button
-                    className="out-head"
-                    aria-expanded={open}
-                    onClick={() => setToggled((was) => ({ ...was, [entry.key]: !open }))}
-                  >
-                    <ChevronRight size={13} className="changes-chevron" aria-hidden="true" />
-                    <span className="out-dot" data-state={entry.state} aria-label={STATE_WORDS[entry.state]} />
-                    <span className="out-cmd mono" title={entry.command}>
-                      {entry.kind === "job" && <span className="out-job">{entry.id}</span>}
-                      {entry.command.split("\n")[0] || "(no command)"}
-                    </span>
-                    <span className="out-meta mono">{meta(entry, now)}</span>
-                  </button>
-                  {entry.kind === "job" && entry.state === "running" && (
-                    <button
-                      className="button button-quiet button-small out-stop"
-                      disabled={!onStop}
-                      onClick={() => onStop?.(entry.id)}
-                      title="Stop this job and anything it started. Zwans hears of it at its next turn."
-                    >
-                      <Square size={10} aria-hidden="true" /> Stop
-                    </button>
-                  )}
-                </div>
-                {open && <OutputText text={entry.text} running={entry.state === "running"} />}
-              </li>
-            );
-          })}
-        </ul>
+        <ul className="out-rows">{entries.slice(0, first).map(row)}</ul>
+      )}
+      {later.length > 0 && (
+        <>
+          <button className="act-heading act-more small muted" aria-expanded={all} onClick={() => setAll(!all)}>
+            <ChevronRight size={13} className="changes-chevron" aria-hidden="true" />
+            {later.length} earlier
+          </button>
+          <Unfold open={all}>
+            <ul className="out-rows">{later.map(row)}</ul>
+          </Unfold>
+        </>
       )}
     </section>
   );
 }
 
+const LINGERS = 2_400; // ms a finished command's output stays open before it folds away
+
+/**
+ * One command or job. It's open while it runs. When it ends in front of you its line says
+ * how, and what it printed stays a moment before folding; it stays for good when it failed,
+ * when you're reading it, or when you opened it.
+ */
+function OutputRow({ entry, now, onStop }: { entry: Entry; now: number; onStop?: (job: string) => void }) {
+  const running = entry.state === "running";
+  const [byHand, setByHand] = useState<boolean | null>(null);
+  const [was, setWas] = useState(entry.state);
+  const [landed, setLanded] = useState(false);
+  const [lingers, setLingers] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const item = useRef<HTMLLIElement>(null);
+  if (entry.state !== was) {
+    setWas(entry.state);
+    setLanded(was === "running");
+    setLingers(was === "running");
+    setStopping(false);
+  }
+  const open = byHand ?? (running || lingers);
+
+  const folds = lingers && entry.state !== "failed";
+  useEffect(() => {
+    if (!folds) return;
+    const timer = setTimeout(() => {
+      if (item.current?.matches(":hover, :focus-within")) setByHand((hand) => hand ?? true);
+      setLingers(false);
+    }, LINGERS);
+    return () => clearTimeout(timer);
+  }, [folds]);
+
+  // It should be gone by now: let it be asked again.
+  useEffect(() => {
+    if (!stopping) return;
+    const timer = setTimeout(() => setStopping(false), 8_000);
+    return () => clearTimeout(timer);
+  }, [stopping]);
+
+  return (
+    <li ref={item} className="out-row" data-open={open || undefined} data-state={entry.state} data-landed={landed || undefined}>
+      <div className="out-line">
+        <button className="out-head" aria-expanded={open} onClick={() => setByHand(!open)}>
+          <ChevronRight size={13} className="changes-chevron" aria-hidden="true" />
+          <OutMark key={entry.state} state={entry.state} />
+          <span className="out-cmd mono" title={entry.command}>
+            {entry.kind === "job" && <span className="out-job">{entry.id}</span>}
+            {entry.command.split("\n")[0] || "(no command)"}
+          </span>
+          <span key={running ? "clock" : "end"} className="out-meta mono">
+            {running && entry.startedAt !== null ? <Rolling value={meta(entry, now)} /> : meta(entry, now)}
+          </span>
+        </button>
+        {entry.kind === "job" && running && (
+          <button
+            className="button button-quiet button-small out-stop"
+            disabled={!onStop || stopping}
+            onClick={() => {
+              setStopping(true);
+              onStop?.(entry.id);
+            }}
+            title="Stop this job and anything it started. Zwans hears of it at its next turn."
+          >
+            <Square size={10} aria-hidden="true" /> {stopping ? "Stopping…" : "Stop"}
+          </button>
+        )}
+      </div>
+      <Unfold open={open}>
+        <OutputText text={entry.text} running={running} />
+      </Unfold>
+    </li>
+  );
+}
+
 const STATE_WORDS = { running: "Running", ok: "Finished", failed: "Failed", stopped: "Stopped" } as const;
+
+/** How it's going, or how it went: a shape for each, so it isn't told by colour alone. */
+function OutMark({ state }: { state: EntryState }) {
+  return (
+    <span className="out-mark" data-state={state} role="img" aria-label={STATE_WORDS[state]} title={STATE_WORDS[state]}>
+      {state === "running" && <ZMark size={12} mood="run" />}
+      {state === "ok" && <Check size={12} strokeWidth={3} aria-hidden="true" />}
+      {state === "failed" && <X size={12} strokeWidth={3} aria-hidden="true" />}
+      {state === "stopped" && <Square size={8} fill="currentColor" aria-hidden="true" />}
+    </span>
+  );
+}
 
 function meta(entry: Entry, now: number): string {
   if (entry.state === "running") {
-    return entry.startedAt === null ? "running" : shortDuration(Math.max(0, now - entry.startedAt) / 1000);
+    if (entry.startedAt === null) return "running";
+    // Whole seconds: a tenth that only moves once a second reads as stuck.
+    return shortDuration(Math.max(0, now - entry.startedAt) / 1000).replace(/\.\ds$/, "s");
   }
   if (entry.timedOut) return "timed out";
   if (entry.state === "stopped") return "stopped";
@@ -202,47 +291,69 @@ function meta(entry: Entry, now: number): string {
   return entry.seconds === null ? "done" : shortDuration(entry.seconds);
 }
 
-/** The time now, ticking once a second while `ticking`, for the running rows' clocks. */
-function useNow(ticking: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!ticking) return;
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0);
-    const timer = setInterval(tick, 1_000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(timer);
-    };
-  }, [ticking]);
-  return now;
-}
-
-/** A command's output. It keeps to its end while it grows, unless the person scrolled up. */
+/** A command's output, with a caret at its end while more may come and each new piece lit as
+ * it lands. It keeps to its end while it grows, unless the person scrolled up. */
 function OutputText({ text, running }: { text: string; running: boolean }) {
   const box = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
+  const [away, setAway] = useState(false);
   const shown = useMemo(() => plainOutput(text), [text]);
+  // How much of it was there before the latest piece. A line that was rewritten, as by a
+  // progress bar, isn't a new piece.
+  const [piece, setPiece] = useState({ shown, from: shown.length });
+  if (piece.shown !== shown) setPiece({ shown, from: shown.startsWith(piece.shown) ? piece.shown.length : shown.length });
 
+  // Each time, not only as text comes: a row that takes another place in the list, as when it
+  // ends, is put back in the page scrolled to its top.
   useLayoutEffect(() => {
     const pre = box.current;
-    if (pre && follow.current) pre.scrollTop = pre.scrollHeight;
-  }, [shown]);
+    if (pre && follow.current && pre.scrollTop + pre.clientHeight < pre.scrollHeight) pre.scrollTop = pre.scrollHeight;
+  });
 
   if (!shown.trim()) {
-    return <p className="out-none muted small">{running ? "Nothing printed yet." : "It printed nothing."}</p>;
+    return (
+      <p className="out-none muted small">
+        {running ? "Nothing printed yet " : "It printed nothing."}
+        {running && <span className="out-caret" aria-hidden="true" />}
+      </p>
+    );
   }
+  const from = Math.min(piece.from, shown.length);
   return (
-    <pre
-      ref={box}
-      className="out-text raw mono"
-      tabIndex={0}
-      onScroll={(event) => {
-        const pre = event.currentTarget;
-        follow.current = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
-      }}
-    >
-      {shown}
-    </pre>
+    <div className="out-box">
+      <pre
+        ref={box}
+        className="out-text raw mono"
+        tabIndex={0}
+        aria-label="What it printed"
+        onScroll={(event) => {
+          const pre = event.currentTarget;
+          follow.current = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+          if (away === follow.current) setAway(!follow.current);
+        }}
+      >
+        {shown.slice(0, from)}
+        {from < shown.length && (
+          <span key={from} className="out-piece">
+            {shown.slice(from)}
+          </span>
+        )}
+        {running && <span className="out-caret" aria-hidden="true" />}
+      </pre>
+      <span className="out-copy">
+        <CopyButton text={shown} label="Copy what it printed" />
+      </span>
+      {running && away && (
+        <button
+          className="out-latest"
+          onClick={() => {
+            const pre = box.current;
+            if (pre) pre.scrollTop = pre.scrollHeight;
+          }}
+        >
+          <ArrowDown size={11} aria-hidden="true" /> Latest
+        </button>
+      )}
+    </div>
   );
 }

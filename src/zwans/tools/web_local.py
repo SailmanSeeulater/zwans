@@ -47,6 +47,7 @@ from zwans.config import WebSearchConfig
 from zwans.events import Event
 from zwans.messages import Message, TextBlock
 from zwans.providers.base import ModelResponse, Provider
+from zwans.providers.router import ModelRouter
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 from zwans.tools.documents import is_pdf, pdf_text
 from zwans.tools.web_page import charset, host_of, needs_script, to_text
@@ -67,6 +68,7 @@ MAX_BYTES = 2_000_000  # of a page's body; the rest isn't downloaded
 PDF_BYTES = 20_000_000  # of a PDF, which can't be read in part
 MAX_CHARS = 60_000  # of a page's text shown at once, for a model with room for it
 READ_CHARS = 150_000  # of a page's text the reader is given at once
+READER_TOKENS = 1_500  # of an answer, from a model on this machine
 MAX_PARTS = 4  # a longer page is read this many parts in, and the rest left
 CHARS_PER_TOKEN = 3  # a careful guess for pages with code, which tokenize densely
 READER_ROOM = 6_000  # tokens of a reader's context kept for its prompt and its answer
@@ -174,16 +176,23 @@ class WebFetchTool:
         return host_of(args.get("url"))
 
     async def run(self, args: WebFetchInput, ctx: ToolContext) -> ToolOutput:
+        said = await self._read(args)
+        study = getattr(self.parent, "study", None)
+        if study is not None:
+            said += study.reminder(self.name, args.model_dump())
+        return ToolOutput(content=said)
+
+    async def _read(self, args: WebFetchInput) -> str:
         page = await self.page(args.url.strip())
         question = (args.question or "").strip()
         notes = list(page.notes)
         if question and page.text.strip():
             try:
-                return ToolOutput(content=await self._answer(question, page))
+                return await self._answer(question, page)
             except Exception as exc:  # the page itself is still worth having
                 why = str(exc) or type(exc).__name__
                 notes.append(f"the question couldn't be answered ({why}), so here is the page")
-        return ToolOutput(content=self._shown(page, args.offset, notes))
+        return self._shown(page, args.offset, notes)
 
     # -- what comes back
 
@@ -261,10 +270,16 @@ class WebFetchTool:
         """One reply from the reader, and the model's name."""
         assert self.parent is not None
         request = [Message(role="user", content=[TextBlock(text=prompt)])]
+        provider = self.parent.subagent_provider
         response = None
-        async for item in self.parent.subagent_provider.stream(system, request, []):
-            if isinstance(item, ModelResponse):
-                response = item
+        if isinstance(provider, ModelRouter) and provider.answers_briefly():
+            # On this machine a model can think for minutes before a few lines about a page:
+            # qwen3.5:4b took 37 s with it and 2 s without, for the same answer.
+            response = await provider.brief(system, request, READER_TOKENS)
+        if response is None:
+            async for item in provider.stream(system, request, []):
+                if isinstance(item, ModelResponse):
+                    response = item
         if response is None:
             raise ToolError("the reply ended early")
         self.parent.emit(response.usage_event())  # so the cost counts wherever cost is counted

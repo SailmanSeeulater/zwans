@@ -22,6 +22,8 @@ interface Props {
 }
 
 const LIVE_DELAY = 700; // ms after the last change before a live page reloads
+// Where dev servers usually are, to save typing one.
+const USUAL = ["localhost:3000", "localhost:5173", "localhost:8000", "localhost:8080"];
 
 // Whether this is the desktop app never changes while the page is open; asking through
 // useSyncExternalStore keeps the server's render (false) and the first client render apart.
@@ -37,12 +39,17 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
   const app = useSyncExternalStore(never, canBrowse, notOnServer);
   const [typed, setTyped] = useState(page.url);
   const [refused, setRefused] = useState(false);
+  const [refusals, setRefusals] = useState(0); // each one shakes the address
   const [loads, setLoads] = useState(0); // a new number loads the iframe again
   const [flash, setFlash] = useState(0); // a new number shows the "reloaded" flash
   const [nav, setNav] = useState({ back: false, forward: false });
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  // Which load of the iframe has finished. Its page is another site's, so that's all that's known.
+  const [framed, setFramed] = useState("");
+  const frame = `${loads} ${page.url}`;
+  const busy = app ? loading : Boolean(page.url) && framed !== frame;
   const input = useRef<HTMLInputElement>(null);
   const seen = useRef(fileChanges);
   const view = useRef<WebviewElement>(null);
@@ -145,10 +152,13 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
     else if (ready.current) view.current?.reload();
   };
 
-  const go = () => {
-    const url = toUrl(typed);
+  const go = (address: string) => {
+    const url = toUrl(address);
     setRefused(url === null);
-    if (url === null) return;
+    if (url === null) {
+      setRefusals((n) => n + 1);
+      return;
+    }
     setTyped(url);
     if (url !== page.url) onUrl(url);
     else if (app && view.current) load(view.current, url, ready.current);
@@ -164,14 +174,15 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
       className="pane-page"
       role="tabpanel"
       aria-label={title || tabLabel(page.url)}
-      aria-busy={(app && loading) || undefined}
+      aria-busy={busy || undefined}
       hidden={hidden}
     >
       <form
         className="pane-address"
+        data-loading={busy || undefined}
         onSubmit={(event) => {
           event.preventDefault();
-          go();
+          go(typed);
         }}
       >
         {app && hasPage && (
@@ -223,6 +234,7 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
         <input
           ref={input}
           className="input pane-url"
+          data-no={refused ? refusals % 2 : undefined}
           value={typed}
           onChange={(event) => {
             setTyped(event.target.value);
@@ -245,6 +257,7 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
           title={page.live ? "Live: reloads when Zwans changes files. Click to stop." : "Reload when Zwans changes files"}
         >
           <Radio size={13} aria-hidden="true" />
+          {flash > 0 && page.live && <span key={flash} className="live-ping" aria-hidden="true" />}
         </button>
         {page.url && (
           <a
@@ -285,10 +298,11 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
                 className="pane-frame"
                 src={page.url}
                 title={tabLabel(page.url)}
+                onLoad={() => setFramed(frame)}
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
                 referrerPolicy="no-referrer"
               />
-              <p className="pane-note muted">
+              <p className="pane-note muted" data-early={busy || undefined}>
                 Blank? Some sites refuse to show inside another page.{" "}
                 <a href={page.url} target="_blank" rel="noreferrer">
                   Open it in your browser
@@ -302,7 +316,14 @@ export function PageView({ page, hidden, onUrl, onLive, fileChanges }: Props) {
         <div className="pane-empty muted">
           <Globe size={22} aria-hidden="true" />
           <p>Open a page beside the conversation: the project&apos;s dev server, its docs, a design.</p>
-          <p className="small">Type an address above and press Enter.</p>
+          <div className="pane-usual" role="group" aria-label="Usual dev server addresses">
+            {USUAL.map((address) => (
+              <button key={address} type="button" className="chip mono" onClick={() => go(address)}>
+                {address.replace("localhost", "")}
+              </button>
+            ))}
+          </div>
+          <p className="small">A port on this machine, or type any address above.</p>
         </div>
       )}
     </div>

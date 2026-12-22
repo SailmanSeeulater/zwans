@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { activity, contextShare, diffBlocks, diffStat, shortTokens, type Mark } from "@/lib/activity";
 import { keyArgument, type Turn } from "@/lib/events";
+import { Rolling } from "./Impact";
 
 const SOON = 0.85; // past this share of the way, compaction is near
 
@@ -16,7 +17,7 @@ export function ContextMeter({ tokens, compactAt, onOpen }: { tokens: number; co
       <span className="context-meter-track" aria-hidden="true">
         <span className="context-meter-fill" style={{ width: `${Math.max(share * 100, share > 0 ? 3 : 0)}%` }} />
       </span>
-      <span className="context-meter-text">{soon ? "compacts soon" : `${Math.round(share * 100)}%`}</span>
+      <span className="context-meter-text">{soon ? "compacts soon" : <Rolling value={`${Math.round(share * 100)}%`} />}</span>
     </button>
   );
 }

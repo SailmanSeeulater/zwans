@@ -15,6 +15,8 @@ running or waits for an answer. A client may send:
     {"type": "typing"}                    (a message is being written: get a local model ready)
     {"type": "loop", "argument": "until pytest -q"}   (/loop: work until a check passes)
     {"type": "goal", "argument": "..."}   (/goal: an objective, pause, resume, clear, rounds <n>)
+    {"type": "study", "argument": "..."}  (/study: a topic to learn properly)
+    {"type": "study_keep"}                (keep what it learned as a guide for later sessions)
     {"type": "budget", "dollars": "2"}    (the spending cap; "off" clears it)
     {"type": "plan", "on": true, "task": "..."}   (plan mode; the task is optional)
     {"type": "go"}                        (approve the plan: plan mode off, carry it out)
@@ -123,8 +125,8 @@ from zwans.server.live import (
 )
 from zwans.server.rooms import MAX_TURNS, LiveRoom, RoomHub
 from zwans.server.rooms import act as act_in_room
-from zwans.server.terminal import Sink, Terminal
-from zwans.store import SessionError, SessionStore
+from zwans.server.terminal import BUSY, Sink, Terminal
+from zwans.store import SessionError, SessionInfo, SessionStore
 
 AUTH_TIMEOUT = 10.0  # seconds a WebSocket has to send the token
 CLOSE_UNAUTHORIZED = 4401
@@ -276,14 +278,19 @@ def create_app(settings: ServerSettings) -> FastAPI:
         return {"ok": True, "version": __version__}
 
     @api.get("/sessions")
-    def list_sessions() -> dict[str, Any]:
-        store = SessionStore(settings.config.home / "sessions.db")
-        try:
-            saved = store.recent(100)
-        finally:
-            store.close()
+    async def list_sessions() -> dict[str, Any]:
+        def recent() -> list[SessionInfo]:
+            store = SessionStore(settings.config.home / "sessions.db")
+            try:
+                return store.recent(100)
+            finally:
+                store.close()
+
+        # Only the reading is done in a thread. What's open is asked for here, on the loop
+        # that opens and closes it: from a thread, it could change halfway through.
+        saved = await asyncio.to_thread(recent)
         return {
-            "live": [live.status() for live in hub.live.values()],
+            "live": [live.status(commands=False) for live in hub.live.values()],
             "saved": [
                 {
                     "id": info.id,
@@ -392,8 +399,8 @@ def create_app(settings: ServerSettings) -> FastAPI:
         return live.status()
 
     @api.get("/sessions/{session_id}")
-    def get_session(session_id: str) -> Message:
-        return _live(hub, session_id).status()
+    async def get_session(session_id: str) -> Message:
+        return _live(hub, session_id).status()  # on the loop, as above
 
     @api.get("/sessions/{session_id}/request")
     def last_request(session_id: str) -> dict[str, Any]:
@@ -975,7 +982,8 @@ async def _send_terminal(ws: WebSocket, terminal: Terminal, sink: Sink) -> None:
 async def _type_into(
     ws: WebSocket, terminal: Terminal, sink: Sink, has_room: Callable[[], bool]
 ) -> None:
-    """What the page sends: keys as binary frames, a resize or restart as JSON. Replies go
+    """What the page sends: keys as binary frames, a resize, a restart or a
+    command to put at the prompt as JSON. Replies go
     through the page's sink, so only one task ever writes to the socket."""
     while True:
         message = await ws.receive()
@@ -992,6 +1000,9 @@ async def _type_into(
         kind = control.get("type") if isinstance(control, dict) else None
         if kind == "resize":
             terminal.resize(control.get("cols"), control.get("rows"))
+        elif kind == "type":
+            problem = terminal.type_command(control.get("text"))
+            sink.put({"type": "typed", "problem": problem, "busy": problem == BUSY})
         elif kind == "restart" and not await terminal.restart(has_room):
             sink.put({"type": "exit", "code": None})  # no room for another: it stays stopped
 
@@ -1044,6 +1055,16 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         try:
             live.goal(str(message.get("argument", "")))
         except (Busy, GoalError) as exc:
+            return str(exc)
+    elif kind == "study":
+        try:
+            live.study(str(message.get("argument", "")))
+        except (Busy, ValueError) as exc:
+            return str(exc)
+    elif kind == "study_keep":
+        try:
+            live.keep_study()
+        except ValueError as exc:
             return str(exc)
     elif kind == "command":
         name = str(message.get("name", ""))

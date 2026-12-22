@@ -2,26 +2,21 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { tokens } from "@/lib/format";
-import { elapsed, type Liveness, type Phase } from "@/lib/working";
+import { elapsed, moodOf, type Liveness, type Mood, type Phase } from "@/lib/working";
+import { Arrived } from "./Impact";
 
-/** Zwans's mark while it works: eight rays that light up in turn. Still, it's a small star. */
-export function Spark({ size = 14, still = false }: { size?: number; still?: boolean }) {
+/** Zwans's mark: a Z with a light running along its stroke while it works. How the light
+ * moves says what kind of work it is (moodOf). Still, it's the whole Z; "done" draws it once. */
+export function ZMark({ size = 14, mood = "think" }: { size?: number; mood?: Mood | "still" | "done" }) {
   return (
-    <svg className="spark" data-still={still || undefined} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      {Array.from({ length: 8 }, (_, i) => (
-        <line
-          key={i}
-          x1="12"
-          y1="2.5"
-          x2="12"
-          y2="8"
-          transform={`rotate(${i * 45} 12 12)`}
-          style={{ animationDelay: `${i * 0.11}s` }}
-        />
-      ))}
+    <svg className="zmark" data-mood={mood} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path className="zmark-bed" d={Z} pathLength={100} />
+      <path className="zmark-light" d={Z} pathLength={100} />
     </svg>
   );
 }
+
+const Z = "M5 5H19L5 19H19";
 
 /** The line under the conversation while a turn runs: what it's doing, on what, for how
  * long, and what the turn has written so far. */
@@ -34,7 +29,7 @@ export function WorkingLine({ phase, startedAt, outputTokens }: { phase: Phase; 
   const seconds = startedAt === null ? null : (now - startedAt) / 1000;
   return (
     <div className="working" role="status" aria-live="polite" aria-label={`${phase.verb} ${phase.detail}`.trim()}>
-      <Spark />
+      <ZMark size={16} mood={moodOf(phase)} />
       {/* Keyed by the verb, so a new phase slides in. */}
       <span key={phase.verb} className="working-verb shimmer">
         {phase.verb}
@@ -64,5 +59,7 @@ export function StatusDot({ state }: { state: Liveness }) {
  * there when the page loaded doesn't move. */
 export function Enter({ live, children }: { live: boolean; children: ReactNode }) {
   const [fresh] = useState(live); // decided once, when it first appears
-  return fresh ? <div className="enter">{children}</div> : <>{children}</>;
+  return (
+    <Arrived.Provider value={fresh}>{fresh ? <div className="enter">{children}</div> : children}</Arrived.Provider>
+  );
 }

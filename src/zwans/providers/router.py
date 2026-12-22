@@ -53,13 +53,13 @@ class ModelRouter:
         return self.resolved.context_window
 
     @property
+    def last_request(self) -> dict[str, Any] | None:
+        return self.current.last_request
+
+    @property
     def local(self) -> bool:
         """Whether the current model runs on this machine."""
         return self.resolved.info is not None and self.resolved.info.local
-
-    @property
-    def last_request(self) -> dict[str, Any] | None:
-        return self.current.last_request
 
     def stream(
         self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]

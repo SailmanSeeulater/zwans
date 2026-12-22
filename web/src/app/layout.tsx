@@ -9,6 +9,11 @@ import { SIDEBAR_SCRIPT } from "@/lib/sidebar";
 import { THEME_SCRIPT } from "@/lib/theme";
 import { ZOOM_SCRIPT } from "@/lib/zoom";
 import "./globals.css";
+import "./impact.css";
+import "./feel/rooms.css";
+import "./feel/evals.css";
+import "./feel/shell.css";
+import "./feel/pane.css";
 
 export const metadata: Metadata = {
   title: "Zwans",

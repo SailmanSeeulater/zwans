@@ -7,6 +7,7 @@ where the model's provider offers that). Everything else is the same, so chats a
 listed, resumed and metered like any session, and where a session works says which it is."""
 
 import contextlib
+import functools
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -50,6 +51,7 @@ from zwans.store import (
     load_session,
     new_id,
 )
+from zwans.study import Study, guides, suggestion
 from zwans.suggestions import Suggester
 from zwans.tools.archives import ArchiveTool
 from zwans.tools.ask_user import AskUserTool
@@ -73,6 +75,7 @@ from zwans.tools.diagnostics import DiagnosticsTool
 from zwans.tools.docs import DocsTool
 from zwans.tools.edit import EditTool
 from zwans.tools.env_vars import EnvTool
+from zwans.tools.github import GitHubTool
 from zwans.tools.glob import GlobTool
 from zwans.tools.goal import GoalTool
 from zwans.tools.grep import GrepTool
@@ -105,6 +108,7 @@ from zwans.tools.refs import ReferencesTool, RenameTool
 from zwans.tools.run_tests import RunTestsTool
 from zwans.tools.show_changes import ShowChangesTool
 from zwans.tools.skill import SkillTool
+from zwans.tools.study import StudyTool
 from zwans.tools.task import TaskTool
 from zwans.tools.todo import TodoWriteTool
 from zwans.tools.video import VideoTool
@@ -216,6 +220,7 @@ def open_session(
     asker: Asker | None = None,
     ask_later: bool = False,
     suggest: bool = False,
+    page: bool = False,
 ) -> OpenedSession:
     """A new session in `workspace`, a new chat (`chat`, which ignores `workspace`), or the
     saved one `resume` names. Raises ConfigError (JailError among them), SessionError or
@@ -223,7 +228,8 @@ def open_session(
 
     `asker` puts the model's questions to the person, which gives it the AskUser tool.
     `ask_later` gives it the tool with the asker still to come, as the server's is.
-    `suggest` offers next prompts after each turn, for a person at the keyboard."""
+    `suggest` offers next prompts after each turn, for a person at the keyboard. `page` is set
+    for one the web UI shows, whose prompt says how to hand the user a command."""
     model = canonical(model) if model else None
     store = SessionStore(config.home / "sessions.db")
     messages: list[Message] = []
@@ -268,23 +274,54 @@ def open_session(
         instructions = load_instructions(root, config.home, extra)
         followed = [path for path, _ in instructions]
         notes = read_notes(config.home, root) if "Memory" not in config.disabled_tools else []
+        studied = [g.slug for g in guides(config.home)] if config.web and config.study else None
+        shown: dict[str, Any] = {"page": page, "studied": studied}
         if chat:
-            system = chat_prompt(instructions, config.web)
+            system = chat_prompt(instructions, config.web, page)
         elif config.executor == "docker":
             system = system_prompt(
-                root, "bash", instructions, SANDBOX_OS, skills, config.web, notes
+                root,
+                "bash",
+                instructions,
+                SANDBOX_OS,
+                skills,
+                config.web,
+                notes,
+                **shown,
             )
         elif config.executor == "jail":
-            system = system_prompt(root, "bash", instructions, JAIL_OS, skills, config.web, notes)
+            system = system_prompt(
+                root,
+                "bash",
+                instructions,
+                JAIL_OS,
+                skills,
+                config.web,
+                notes,
+                **shown,
+            )
         elif config.executor == "seatbelt":
             shell = describe_shell(config.shell)
             system = system_prompt(
-                root, shell, instructions, SEATBELT_OS, skills, config.web, notes
+                root,
+                shell,
+                instructions,
+                SEATBELT_OS,
+                skills,
+                config.web,
+                notes,
+                **shown,
             )
         else:
             shell = describe_shell(config.shell)
             system = system_prompt(
-                root, shell, instructions, skills=skills, web=config.web, notes=notes
+                root,
+                shell,
+                instructions,
+                skills=skills,
+                web=config.web,
+                notes=notes,
+                **shown,
             )
         info = SessionInfo(
             id=session_id, workspace=str(root), model=model or config.model, system=system
@@ -415,6 +452,8 @@ def open_session(
             isolation = Isolation(root, config.home, info.id, problem=no_copies)
             subagents = [agent for agent in agents if agent.subagent]
             tools.append(TaskTool(config.subagent_max_steps, subagents, isolation))
+        if config.web and config.study:
+            tools += [GitHubTool(), StudyTool(config.home, info.id)]
     # Charts are drawn in the web UI, for a session or a chat; the terminal gets their summary.
     tools.append(ChartTool())
     pictures = config.image_generation
@@ -473,6 +512,9 @@ def open_session(
     if unsaved_model is not None:
         session.listeners.append(_ModelSaver(store, info, provider, unsaved_model).on_event)
     recorder.save()  # saves the answers to any cut-off tool calls right away
+    session.study = Study.from_dict(info.study)
+    if any(isinstance(tool, StudyTool) for tool in tools):
+        session.recall = functools.partial(suggestion, config.home)
     saved_goal = Goal.from_dict(info.goal)
     if saved_goal is not None:
         # Paused if it was active, so a session opened again doesn't start working by itself.

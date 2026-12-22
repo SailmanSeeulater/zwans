@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from collections.abc import AsyncIterator, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -1162,6 +1163,18 @@ def test_the_leaderboard_pools_runs_of_the_same_tasks_and_ranks_them(server: Ser
     assert small["rows"][0]["low"] == pytest.approx(0.438, abs=0.005)  # Wilson, 3 of 3
 
 
+def test_the_leaderboard_leaves_out_attempts_that_couldnt_be_made(server: Server) -> None:
+    # As the runner does: an API that was down says nothing about the agent.
+    report = _eval_run({"solo": [True, False, False]}, dollars=0.01)
+    report.attempts[1].status, report.attempts[2].status = "errored", "stopped"
+    (server.reports / "run").mkdir(parents=True)
+    (server.reports / "run" / "report.json").write_text(report.model_dump_json())
+
+    [board] = server.client.get("/api/evals/leaderboard", headers=AUTH).json()
+
+    assert [(row["attempts"], row["passed"]) for row in board["rows"]] == [(1, 1)]
+
+
 def test_without_a_built_ui_the_root_says_how_to_build_it(server: Server) -> None:
     assert "npm run build" in server.client.get("/").text
 
@@ -1386,3 +1399,19 @@ def test_the_browser_asks_for_the_ui_again_but_keeps_its_hashed_files(tmp_path: 
     assert again.status_code == 304
     script = client.get("/_next/static/app-1a2b.js")
     assert "immutable" in script.headers["cache-control"]
+
+
+def test_the_list_of_sessions_holds_while_sessions_open(server: Server) -> None:
+    # It was built in a thread, so one opening meanwhile failed it: "dictionary changed size".
+    server.scripts += [FakeProvider([]) for _ in range(20)]
+
+    def open_or_list(number: int) -> int:
+        if number % 3 == 0:
+            body = {"workspace": str(server.workspace)}
+            return server.client.post("/api/sessions", json=body, headers=AUTH).status_code
+        return server.client.get("/api/sessions", headers=AUTH).status_code
+
+    with ThreadPoolExecutor(8) as pool:
+        codes = set(pool.map(open_or_list, range(60)))
+
+    assert codes == {200, 201}

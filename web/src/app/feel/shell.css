@@ -1,0 +1,1031 @@
+/* The feel of the sidebar, palette, settings and about: see app/impact.css for the shared motion and its rules. */
+
+/* ---------------------------------------------------------------- the sidebar */
+
+/* Its edge is where the light lives: beside the page you're on, and running along to the next
+   one when you go there (useEdgeLight). */
+.sidebar {
+  isolation: isolate; /* so the highlight can lie under the rows and over the glass */
+}
+@media (min-width: 720px) {
+  .sidebar {
+    position: relative;
+  }
+}
+.sidebar-light,
+.sidebar-plate {
+  position: absolute;
+  top: 0;
+  pointer-events: none;
+}
+.sidebar-light {
+  right: -1px;
+  z-index: 2;
+  width: 2px;
+  height: 100px; /* scaled to the row's height */
+  transform-origin: 0 0;
+  background: linear-gradient(transparent, var(--accent) 28% 72%, transparent);
+  opacity: 0;
+  transition: opacity 0.25s ease;
+}
+.sidebar-light::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 -12px;
+  background: radial-gradient(closest-side at 100% 50%, color-mix(in srgb, var(--accent) 34%, transparent), transparent);
+}
+.sidebar-plate {
+  left: 10px;
+  z-index: -1;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  opacity: 0;
+}
+.sidebar[data-travel] .sidebar-link {
+  transition-property: scale;
+}
+.sidebar[data-travel] .sidebar-link[aria-current="page"] {
+  background: transparent;
+}
+
+.sidebar button.sidebar-link {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sidebar button.sidebar-link:hover {
+  background: var(--code);
+}
+.sidebar button.sidebar-link[aria-current="page"] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.sidebar .sidebar-quiet {
+  color: var(--ink-2);
+}
+.sidebar .sidebar-quiet:hover {
+  color: var(--ink);
+}
+.sidebar-quiet .kbd {
+  margin-left: auto;
+}
+.sidebar-link[data-icon="plus"]:hover svg {
+  rotate: 90deg;
+}
+.sidebar-link[data-icon="up"]:hover svg {
+  translate: 0 -2px;
+}
+.sidebar-places .sidebar-link:hover svg {
+  scale: 1.12;
+}
+.sidebar-search {
+  transition: border-color 0.2s ease, box-shadow 0.3s ease;
+}
+.sidebar-search:focus-within {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* The name says when anything at all is working, wherever the list is scrolled to. */
+.sidebar-brand {
+  gap: 7px;
+}
+.sidebar-brand-mark {
+  display: inline-flex;
+  animation: land 0.45s var(--spring) both;
+}
+
+/* -- a session's row */
+.sidebar-row > .sidebar-link {
+  scroll-margin-block: 38px; /* clear of the pill for one that needs you */
+}
+.sidebar-row {
+  border-radius: 10px;
+}
+.sidebar-words {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar-link .sidebar-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The button over the row's end doesn't cover what's there: the words make room. */
+.sidebar-more {
+  background: transparent;
+  transition: opacity 0.15s ease, background-color 0.15s ease, scale 0.5s var(--spring);
+}
+.sidebar-row:hover > .sidebar-link,
+.sidebar-row:has(> .sidebar-more:is(:focus-visible, [aria-expanded="true"])) > .sidebar-link {
+  padding-right: 34px;
+}
+.sidebar-more svg {
+  transition: rotate 0.35s var(--spring);
+}
+.sidebar-more[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+.sidebar-actions .sidebar-action {
+  animation: land 0.35s var(--spring) backwards;
+}
+.sidebar-actions .sidebar-action:nth-child(2) {
+  animation-delay: 30ms;
+}
+.sidebar-actions .sidebar-action:nth-child(3) {
+  animation-delay: 60ms;
+}
+.sidebar-actions .sidebar-action:nth-child(4) {
+  animation-delay: 90ms;
+}
+.sidebar-confirm,
+.sidebar-row > .sidebar-rename,
+.sidebar-import,
+.sidebar-problem {
+  animation: enter 0.3s var(--glide) both;
+}
+.sidebar-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 11px;
+  margin: 0 6px 0 -2px;
+  vertical-align: -0.1em;
+}
+.sidebar-done {
+  color: var(--ok);
+}
+.sidebar-burst {
+  position: absolute; /* over the tick */
+  top: 17px;
+  left: 14px;
+}
+.sidebar-done svg {
+  animation: mark-pop 0.45s var(--spring) both;
+}
+
+/* It needs you. A light goes round the row once as it starts to, and then the row holds its
+   colour, still, until you've been: hard to miss, and nothing blinks. */
+.sidebar-row[data-needs] {
+  --round: 0deg;
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 38%, transparent);
+}
+.sidebar-row[data-needs]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--round), transparent 0 60%, var(--warn) 92%, transparent 100%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  opacity: 0;
+  animation: once-round 1.8s 0.15s ease-in-out both;
+}
+@keyframes once-round {
+  0% {
+    --round: 0deg;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    --round: 540deg;
+    opacity: 0;
+  }
+}
+.sidebar-row[data-needs] .sidebar-title {
+  font-weight: 600;
+}
+.sidebar-row[data-needs] .sidebar-sub {
+  color: var(--warn);
+}
+.sidebar-row[data-needs] .sidebar-badge {
+  background: var(--warn);
+  color: var(--base);
+}
+.sidebar-badge {
+  animation: land 0.5s var(--spring) both;
+}
+
+/* One that needs you, and has scrolled out of the list. */
+.sidebar-away {
+  position: sticky;
+  bottom: -4px;
+  z-index: 3;
+  align-self: center;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 12px 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 12%, var(--base));
+  color: var(--warn);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px var(--shadow);
+  animation: ask-in 0.45s var(--spring) both;
+}
+.sidebar-away[data-up] {
+  order: -1; /* at the top edge, where it is */
+  top: 0;
+  bottom: auto;
+  margin: 0 0 6px;
+}
+.sidebar-away .sidebar-title {
+  min-width: 0;
+}
+.sidebar-away svg {
+  flex: none;
+}
+
+/* With the sidebar away, its button carries it. */
+.sidebar-toggle::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 26%, transparent);
+  scale: 0;
+  transition: scale 0.5s var(--spring);
+}
+html[data-needs][data-sidebar="hidden"] .sidebar-toggle::after {
+  scale: 1;
+}
+@media (max-width: 719px) {
+  html[data-needs]:not([data-drawer]) .sidebar-toggle::after {
+    scale: 1;
+  }
+}
+
+/* -- the theme, at its foot */
+.theme-box {
+  position: relative;
+}
+.theme-now {
+  animation: enter 0.35s var(--glide) both;
+}
+.theme-option {
+  transition: background-color 0.15s ease;
+}
+.theme-option .theme-swatch {
+  transition: scale 0.35s var(--spring);
+}
+.theme-option:hover .theme-swatch {
+  scale: 1.2;
+}
+.theme-option > svg:last-child {
+  animation: mark-pop 0.35s var(--spring) both;
+}
+
+/* -- a change of colours spreads from where it was pressed (spreadFrom in lib/theme.ts) */
+html[data-spreading]::view-transition {
+  pointer-events: none; /* the next choice can be pressed while this one arrives */
+}
+html[data-spreading]::view-transition-group(root) {
+  animation: none;
+}
+html[data-spreading]::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-spreading]::view-transition-new(root) {
+  mix-blend-mode: normal;
+  animation: spread 0.65s cubic-bezier(0.45, 0.05, 0.25, 1) both;
+}
+@keyframes spread {
+  from {
+    clip-path: circle(0 at var(--spread-x) var(--spread-y));
+  }
+  to {
+    clip-path: circle(var(--spread-r) at var(--spread-x) var(--spread-y));
+  }
+}
+/* The desktop's page lets the window behind through, which would show the old one through the new. */
+html[data-desktop][data-spreading] body {
+  background: var(--base);
+}
+
+/* ---------------------------------------------------------------- the palette */
+
+.palette-backdrop {
+  /* Not kept once it's done: an opacity still held by an animation cuts the panel's blur off
+     from the page, whose text then showed through sharp. */
+  animation-fill-mode: backwards;
+}
+.palette {
+  background: color-mix(in srgb, var(--base) 90%, var(--glass));
+  box-shadow:
+    inset 0 1px 0 var(--spec),
+    0 24px 70px var(--shadow);
+  animation-duration: 150ms;
+}
+.palette-search input::placeholder {
+  color: var(--ink-2);
+}
+.palette-search {
+  position: relative;
+}
+/* A light runs along the edge under the search as it opens. */
+.palette-search::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat 0 0 / 45% 100%;
+  opacity: 0;
+  animation: along 0.8s 0.05s var(--glide);
+}
+@keyframes along {
+  from {
+    background-position: -80% 0;
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  to {
+    background-position: 180% 0;
+    opacity: 0;
+  }
+}
+.palette-list {
+  position: relative;
+  isolation: isolate;
+  scroll-padding: 34px 0 6px; /* a group's name shows with its first */
+}
+.palette-item {
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+}
+.palette-item[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+@supports (anchor-scope: --picked) and (left: anchor(--picked left)) {
+  .palette-list {
+    anchor-scope: --picked;
+  }
+  .palette-item[aria-selected="true"] {
+    anchor-name: --picked;
+    background: transparent;
+  }
+  .palette-list:has([aria-selected="true"])::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: anchor(--picked top);
+    left: 6px;
+    right: 6px;
+    height: anchor-size(--picked height);
+    border-radius: 10px;
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+    transition: top 0.16s var(--glide);
+  }
+}
+.palette-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  color: var(--ink-2);
+  transition: color 0.15s ease;
+}
+.palette-icon .status-dot {
+  margin: 0;
+}
+.palette-icon .theme-swatch {
+  color: var(--ink);
+}
+.palette-item[aria-selected="true"] .palette-icon {
+  color: var(--accent);
+}
+.palette-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-label mark {
+  background: none;
+  color: var(--accent);
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
+.palette-hint {
+  flex: 1 1 0;
+  min-width: 30%;
+  opacity: 1;
+  color: var(--ink-2);
+}
+.palette-enter {
+  flex: none;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  color: var(--accent);
+}
+.palette-item[aria-selected="true"] .palette-enter {
+  width: 12px;
+  opacity: 1;
+}
+.palette-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-2);
+}
+.palette-problem {
+  margin: 8px;
+}
+
+/* ---------------------------------------------------------------- the shortcuts */
+
+.shortcuts-backdrop {
+  background: color-mix(in srgb, var(--base) 40%, transparent);
+}
+.shortcuts:focus {
+  outline: none; /* it holds the keyboard; there's nothing in it to point at */
+}
+.shortcuts.glass {
+  box-shadow: 0 24px 70px var(--shadow);
+}
+.shortcuts-try {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.shortcut-row {
+  align-items: center;
+  padding: 7px 0;
+  border-top: 0;
+}
+.shortcut-row dt {
+  display: flex;
+  gap: 4px;
+  width: 82px;
+}
+.shortcut-row dd {
+  transition: color 0.15s ease;
+}
+.keycap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 7px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--raised);
+  box-shadow:
+    inset 0 1px 0 var(--spec),
+    0 2px 0 color-mix(in srgb, var(--ink) 20%, var(--base));
+  font: 600 11.5px/1 var(--sans);
+  color: var(--ink);
+  transition:
+    translate 0.4s var(--spring),
+    box-shadow 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+.shortcut-row[data-down] .keycap {
+  translate: 0 2px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
+  transition-duration: 0.05s;
+}
+.shortcut-row[data-down] dd {
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- folds: a line that opens (settings, about) */
+
+.folds {
+  margin-top: 22px;
+  border-bottom: 1px solid var(--edge);
+}
+.fold {
+  border-top: 1px solid var(--edge);
+}
+.fold > summary {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 50px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 8px;
+}
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+/* The light, along the edge of the fold you reach for, and staying while it's open. */
+.fold > summary::before {
+  content: "";
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent), transparent);
+  transform: scaleX(0);
+  transform-origin: 0 0;
+  transition: transform 0.45s var(--glide);
+}
+.fold > summary:hover::before,
+.fold[open] > summary::before {
+  transform: none;
+}
+.fold-title {
+  flex: none;
+  font-weight: 600;
+}
+.fold-now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  transition: opacity 0.2s ease;
+}
+.fold[open] > summary > .fold-now {
+  opacity: 0; /* what's inside says it */
+}
+.fold-chev {
+  flex: none;
+  color: var(--ink-2);
+  transition: rotate 0.4s var(--spring);
+}
+.fold > summary:hover > .fold-chev {
+  color: var(--accent);
+}
+.fold[open] > summary > .fold-chev {
+  rotate: 180deg;
+}
+.fold::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px;
+  transition:
+    block-size 0.35s var(--glide),
+    opacity 0.25s ease,
+    content-visibility 0.35s allow-discrete;
+}
+.fold[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+.fold-body {
+  padding: 2px 0 16px;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+.settings,
+.about {
+  max-width: none;
+  padding-inline: max(28px, calc((100% - 760px) / 2));
+}
+.settings-preview {
+  margin: 16px 0 22px;
+}
+.theme-grid {
+  position: relative;
+  isolation: isolate;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 14px 12px;
+  width: 100%;
+}
+.theme-card {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: color 0.15s ease, scale 0.5s var(--spring);
+}
+.theme-card:is(:hover, [aria-checked="true"]) {
+  color: var(--ink);
+}
+.theme-card[aria-checked="true"] {
+  font-weight: 600;
+}
+.theme-card:active {
+  scale: 0.94;
+  transition-duration: 0.06s;
+}
+.theme-card-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.theme-pages {
+  position: relative;
+  display: block;
+  height: 62px;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 1px 3px var(--shadow);
+  transition: translate 0.45s var(--spring), box-shadow 0.25s ease;
+}
+.theme-card:hover .theme-pages {
+  translate: 0 -3px;
+  box-shadow:
+    0 0 0 1px var(--edge),
+    0 8px 18px var(--shadow);
+}
+.theme-page {
+  position: absolute;
+  inset: 0;
+  background: var(--base);
+}
+/* Match system: the day's page and the night's, met along the mark's diagonal. */
+.theme-page + .theme-page {
+  clip-path: polygon(68% 0, 100% 0, 100% 100%, 32% 100%);
+}
+.theme-page > span {
+  position: absolute;
+  border-radius: 3px;
+}
+.theme-page > .theme-page-side {
+  inset: 0 76% 0 0;
+  border-radius: 0;
+  border-right: 1px solid var(--edge);
+  background: var(--glass);
+}
+.theme-page-said {
+  top: 11px;
+  right: 9px;
+  width: 34%;
+  height: 11px;
+  background: var(--accent);
+  transform-origin: 100% 50%;
+  transition: scale 0.45s var(--spring);
+}
+.theme-card:hover .theme-page-said {
+  scale: 1.18;
+}
+.theme-page-line {
+  left: 34%;
+  right: 20%;
+  top: 33px;
+  height: 4px;
+  background: var(--ink);
+  opacity: 0.7;
+}
+.theme-page-line + .theme-page-line {
+  right: 34%;
+  top: 43px;
+  opacity: 0.32;
+}
+.theme-card[aria-checked="true"] .theme-pages {
+  box-shadow: 0 0 0 2px var(--base), 0 0 0 4px var(--accent);
+}
+.theme-card:focus-visible,
+.accent-swatch:focus-visible {
+  outline: none;
+}
+.theme-card:focus-visible .theme-pages {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+/* One frame, which goes from the theme you had to the one you pressed. */
+@supports (anchor-scope: --worn) and (left: anchor(--worn left)) {
+  .theme-grid,
+  .accent-row {
+    anchor-scope: --worn;
+  }
+  .theme-card[aria-checked="true"] .theme-pages {
+    anchor-name: --worn;
+    box-shadow: 0 0 0 1px var(--edge);
+  }
+  .theme-grid::before,
+  .accent-row::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: calc(anchor(--worn top) - 4px);
+    left: calc(anchor(--worn left) - 4px);
+    width: calc(anchor-size(--worn width) + 8px);
+    height: calc(anchor-size(--worn height) + 8px);
+    box-sizing: border-box;
+    border: 2px solid var(--accent);
+    border-radius: 14px;
+    pointer-events: none;
+    transition:
+      top 0.5s var(--glide),
+      left 0.5s var(--glide);
+  }
+  .theme-card[aria-checked="true"]:hover .theme-pages {
+    translate: none; /* it's framed where it is */
+  }
+}
+
+.accent-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+.accent-name {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  animation: enter 0.35s var(--glide) both;
+}
+.accent-row {
+  position: relative;
+  gap: 12px;
+  margin-left: auto;
+}
+.accent-swatch {
+  color: var(--base);
+  border: 0;
+  transition: scale 0.45s var(--spring);
+}
+.accent-swatch:hover {
+  transform: none;
+  scale: 1.14;
+}
+.accent-swatch[aria-checked="true"] {
+  outline: 2px solid var(--ink);
+  scale: none;
+}
+.accent-swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+}
+.accent-swatch > svg {
+  animation: mark-pop 0.4s var(--spring) both;
+}
+/* The theme's own accent on its own page, as the theme's dot has it in the sidebar. */
+.accent-swatch[data-swatch="theme"] {
+  background: radial-gradient(circle, var(--accent) 0 56%, var(--base) 60%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent);
+  color: var(--accent-ink);
+}
+@supports (anchor-scope: --worn) and (left: anchor(--worn left)) {
+  .accent-swatch[aria-checked="true"] {
+    anchor-name: --worn;
+  }
+  .accent-swatch[aria-checked="true"]:not(:focus-visible) {
+    outline: none;
+  }
+  .accent-row::before {
+    border-color: var(--ink);
+    border-radius: 50%;
+  }
+}
+.settings .fold-body .settings-row:first-child {
+  border-top: 0;
+}
+.settings-row-control:has(> .toggle) {
+  display: flex;
+}
+.toggle:focus-visible {
+  outline-offset: 3px;
+}
+.settings-model {
+  gap: 6px;
+}
+.settings-foot {
+  margin: 14px 0 0 -10px;
+}
+.settings-foot .button:hover svg {
+  rotate: -90deg;
+}
+
+/* ---------------------------------------------------------------- Wtf is Zwans */
+
+/* What a turn does, as the three strokes of the letter: written once when the page opens, and
+   again when it's reached for. */
+.strokes {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  margin: 26px 0 30px;
+}
+.strokes svg {
+  flex: none;
+  width: 112px;
+  height: 112px;
+  margin: -12px 0 -12px -14px;
+}
+.strokes path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.strokes .stroke-bed {
+  stroke: var(--edge);
+}
+.strokes .stroke-light {
+  stroke-dasharray: 100 100;
+  animation: zmark-sign 0.55s cubic-bezier(0.5, 0, 0.3, 1) backwards;
+}
+.strokes ol {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 84px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+}
+.strokes li {
+  animation: stroke-said 0.5s ease backwards;
+}
+.strokes strong {
+  color: var(--ink);
+}
+.strokes :is(.stroke-light, li):nth-child(3n + 1) {
+  animation-delay: 0.25s;
+}
+.strokes :is(.stroke-light, li):nth-child(3n + 2) {
+  animation-delay: 0.8s;
+}
+.strokes :is(.stroke-light, li):nth-child(3n) {
+  animation-delay: 1.35s;
+}
+.strokes:hover .stroke-light {
+  animation-name: stroke-again;
+}
+.strokes:hover li {
+  animation-name: stroke-said-again;
+}
+@keyframes stroke-again {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes stroke-said {
+  from {
+    opacity: 0.35;
+    transform: translateX(-6px);
+  }
+}
+@keyframes stroke-said-again {
+  from {
+    opacity: 0.35;
+    transform: translateX(-6px);
+  }
+}
+.about-lede {
+  margin: 4px 0 0;
+}
+
+/* Names, one chosen, and what's behind it on the line below them all: each name and its text
+   are one item, whose text is put after every name. */
+.pick {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pick-one {
+  display: contents;
+}
+.pick label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    scale 0.5s var(--spring);
+}
+.pick label:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
+}
+.pick label:active {
+  scale: 0.95;
+  transition-duration: 0.06s;
+}
+.pick label:has(:checked) {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.pick label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.pick input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pick-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.pick-body {
+  order: 1;
+  flex: 1 0 100%;
+  display: none;
+  min-width: 0;
+  padding: 10px 2px 0;
+}
+.pick-one:has(:checked) > .pick-body {
+  display: block;
+  animation: enter 0.35s var(--glide) both;
+}
+.pick-body > p {
+  max-width: 64ch;
+  min-height: 4.5em; /* so what's below keeps still from one to the next */
+  margin: 0;
+  line-height: 1.5;
+}
+@supports (anchor-scope: --picked) and (left: anchor(--picked left)) {
+  .pick {
+    anchor-scope: --picked;
+  }
+  .pick label:has(:checked) {
+    anchor-name: --picked;
+    background: transparent;
+  }
+  .pick::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: anchor(--picked top);
+    left: anchor(--picked left);
+    width: anchor-size(--picked width);
+    height: anchor-size(--picked height);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+    transition:
+      top 0.4s var(--glide),
+      left 0.4s var(--glide),
+      width 0.4s var(--glide);
+  }
+}
+.about .folds {
+  margin-top: 12px;
+}
+.about-tools {
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px 28px;
+}
+.about-tools code {
+  font-weight: 600;
+}
+.about-tools dd {
+  color: var(--ink-2);
+}
+.about-try p {
+  margin: 10px 0 -2px;
+}
+.about-end {
+  margin-top: 18px;
+  font-size: 13px;
+}

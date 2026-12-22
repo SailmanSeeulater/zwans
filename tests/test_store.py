@@ -1,4 +1,6 @@
 import asyncio
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ from zwans.providers.fake import FakeProvider
 from zwans.runtime import OpenedSession, open_session
 from zwans.session import Session
 from zwans.store import (
+    SCHEMA,
     SessionError,
     SessionInfo,
     SessionRecorder,
@@ -393,3 +396,17 @@ def test_an_older_database_gets_names_and_pins(tmp_path: Path) -> None:
     assert [(i.label, i.pinned) for i in store.recent()] == [("Before names", False)]
     store.mark("old", name="Now named")
     assert SessionStore(path).get("old").label == "Now named"
+
+
+def test_an_older_database_opened_by_several_at_once_is_updated_once(tmp_path: Path) -> None:
+    for number in range(8):
+        path = tmp_path / f"{number}.db"
+        old = sqlite3.connect(path)
+        old.executescript(SCHEMA)  # as the first release made it, without the later columns
+        old.close()
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda _: SessionStore(path).close(), range(8)))  # noqa: B023
+
+        store = SessionStore(path)
+        assert store.recent(10) == []
+        store.close()

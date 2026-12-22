@@ -43,15 +43,17 @@ import { budgetLevel, COMMANDS, describeAgents, fromFiles, loopState, matching, 
 import { dollars as money } from "@/lib/format";
 import { currentTodos } from "@/lib/todos";
 import { sessionChanged } from "@/lib/signals";
-import { livenessOf, phaseOf, tabTitle, turnStartedAt } from "@/lib/working";
+import { COMPACTING, livenessOf, phaseOf, tabTitle, turnStartedAt } from "@/lib/working";
 import { AskBar, Conversation, type Answer } from "./Conversation";
 import { AppSessionContext, type AppSession } from "./AppView";
 import { JumpToLatest, typing } from "./Actions";
 import { FileChip, MediaSessionContext } from "./Media";
 import { ActivityStrip, ContextMeter } from "./Glance";
 import { ActivityPanel } from "./ActivityPanel";
-import { TerminalPanel } from "./TerminalPanel";
-import { Spark, WorkingLine } from "./Working";
+import { TerminalPanel, type Typed } from "./TerminalPanel";
+import { TypeInTerminal } from "./CommandLine";
+import { StudyBar } from "./Study";
+import { WorkingLine, ZMark } from "./Working";
 import { Inspector, isTab, type InspectorTab } from "./inspector/Inspector";
 import { ModelPicker } from "./ModelPicker";
 import { Reply } from "./Markdown";
@@ -301,6 +303,17 @@ export function SessionView() {
     },
     [narrow, changePane, pane.open],
   );
+  // A command someone asked to have at their terminal's prompt: its tab opens, and it goes
+  // there once the shell is up (TerminalPanel.tsx).
+  const [shelved, setShelved] = useState<string | null>(null); // a finished study put away
+  const [typed, setTyped] = useState<(Typed & { id: string }) | null>(null); // for that session only
+  const typeInTerminal = useCallback(
+    (command: string) => {
+      updatePane({ ...pane, open: true, active: TERMINAL });
+      setTyped({ id, command, from: document.activeElement, done: () => setTyped(null) });
+    },
+    [id, pane, updatePane],
+  );
   // What the session has changed: asked for whenever it settles, and as tool calls finish
   // while the Changes tab is showing, so the list grows as the files do.
   const finished = useMemo(() => events.filter((e) => e.type === "tool_result").length, [events]);
@@ -485,6 +498,14 @@ export function SessionView() {
       }
       pinned.current = true;
       send({ type: "goal", argument: command.argument });
+    } else if (command.name === "study") {
+      if (!command.argument) {
+        setNotice("Say what to learn: /study how CRDTs merge text");
+        return;
+      }
+      pinned.current = true;
+      setShelved(null);
+      send({ type: "study", argument: command.argument });
     } else if (command.name === "compact") {
       pinned.current = true;
       send({ type: "compact" });
@@ -789,6 +810,7 @@ export function SessionView() {
   const hasPane = Boolean(status) || connection !== "closed";
 
   return (
+    <TypeInTerminal.Provider value={terminalAllowed && live ? typeInTerminal : null}>
     <div className="session" style={{ "--pane-width": `${pane.width}px` } as CSSProperties}>
       <div
         className="session-main"
@@ -962,7 +984,7 @@ export function SessionView() {
                 onAnswer={connection === "open" ? answer : undefined}
                 undoable={running ? undefined : new Set(undoable?.turns.map((t) => t.turn) ?? [])}
                 onUndo={connection === "open" ? setUndoing : undefined}
-                streaming={running}
+                streaming={running && !turns.at(-1)?.stop}
                 animate={animate}
                 onRetry={connection === "open" && !running ? (turn) => void undo(turn, true) : undefined}
                 onFork={connection === "open" && !running && !status?.demo && !forking ? (turn) => void fork(turn) : undefined}
@@ -972,7 +994,7 @@ export function SessionView() {
             )}
             {offerHandoff && status?.handoff_model && (
               <div className="handoff" role="group" aria-label="Hand off">
-                <Spark size={16} still />
+                <ZMark size={16} mood="still" />
                 <div className="handoff-text">
                   <strong>{modelName(status.model)} seems stuck.</strong> It {stuck}. Hand the task to{" "}
                   {modelName(status.handoff_model)}? It picks up with the whole conversation so far, and its calls
@@ -990,9 +1012,9 @@ export function SessionView() {
             )}
             {running && waiting.length === 0 && !question && (
               <WorkingLine
-                phase={phaseOf(turns)}
+                phase={status?.compacting ? COMPACTING : phaseOf(turns)}
                 startedAt={turnStartedAt(events)}
-                outputTokens={turns.at(-1)?.outputTokens ?? 0}
+                outputTokens={status?.compacting ? 0 : (turns.at(-1)?.outputTokens ?? 0)}
               />
             )}
           </div>
@@ -1088,9 +1110,17 @@ export function SessionView() {
               onClear={() => send({ type: "goal", argument: "clear" })}
             />
           )}
+          {status?.study && status.study.status !== "dropped" && shelved !== status.study.topic && (
+            <StudyBar
+              study={status.study}
+              ready={connection === "open"}
+              onKeep={() => send({ type: "study_keep" })}
+              onDismiss={() => setShelved(status.study?.topic ?? null)}
+            />
+          )}
           {(status?.background?.length ?? 0) > 0 && (
             <div className="loop-chip" role="status">
-              <Spark size={13} />
+              <ZMark size={13} mood="run" />
               <span>
                 {status?.background?.join(", ")} working in the background: {status?.background?.length === 1 ? "its report goes" : "their reports go"} to
                 Zwans with your next message
@@ -1110,7 +1140,7 @@ export function SessionView() {
           )}
           {running && loop?.active && (
             <div className="loop-chip" role="status">
-              <Spark size={13} />
+              <ZMark size={13} mood="run" />
               <span>
                 Looping until <span className="mono">{loop.check}</span>
               </span>
@@ -1233,7 +1263,7 @@ export function SessionView() {
               ))}
             </div>
           )}
-          <div className="composer-field">
+          <div className="composer-field" data-running={(running && waiting.length === 0 && !question) || undefined} data-waiting={waiting.length > 0 || Boolean(question) || undefined}>
           {attached.length > 0 && (
             <div className="attachments" aria-label="Attached files">
               {attached.map((a) => (
@@ -1350,7 +1380,7 @@ export function SessionView() {
                 ))}
               </div>
             )}
-            <span className="muted small">
+            <span className="muted small composer-state">
               {connection === "connecting"
                 ? "Connecting…"
                 : running
@@ -1379,7 +1409,7 @@ export function SessionView() {
               </button>
             )}
             {running ? (
-              <button className="button button-danger" onClick={() => send({ type: "interrupt" })}>
+              <button className="button button-danger stop-button" onClick={() => send({ type: "interrupt" })}>
                 <Square size={12} aria-hidden="true" />
                 Stop
               </button>
@@ -1429,6 +1459,7 @@ export function SessionView() {
                 sessionId={id}
                 folder={status.workspace}
                 shown={paneOpen && pane.active === TERMINAL}
+                typed={typed?.id === id ? typed : null}
               />
             ) : undefined
           }
@@ -1438,6 +1469,7 @@ export function SessionView() {
         />
       )}
     </div>
+    </TypeInTerminal.Provider>
   );
 }
 

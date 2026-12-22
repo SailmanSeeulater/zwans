@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SavedSession, SessionList, SessionStatus } from "./api";
-import { arrange, matches } from "./sessions";
+import { arrange, finishedUnseen, hit, matches } from "./sessions";
 
 function saved(id: string, more: Partial<SavedSession> = {}): SavedSession {
   return {
@@ -57,5 +57,44 @@ describe("matches", () => {
     const chat = saved("x", { chat: true, workspace: "/Users/me/.zwans/chats/x" });
     expect(matches(chat, "chat")).toBe(true);
     expect(matches(chat, "zwans")).toBe(false);
+  });
+});
+
+describe("finishedUnseen", () => {
+  const live = (id: string, running: boolean) => ({ id, running });
+
+  it("keeps a session that stopped while you were elsewhere, until you go to it", () => {
+    const first = finishedUnseen(new Map([["a", true], ["b", true], ["c", false]]), [live("a", false), live("b", true), live("c", false)], null, new Set());
+    expect([...first]).toEqual(["a"]);
+    const later = finishedUnseen(new Map([["a", false]]), [live("a", false)], "c", first);
+    expect([...later]).toEqual(["a"]);
+    expect(finishedUnseen(new Map(), [live("a", false)], "a", later).size).toBe(0);
+  });
+
+  it("says nothing of the one on screen, one that started again, or one that closed", () => {
+    expect(finishedUnseen(new Map([["a", true]]), [live("a", false)], "a", new Set()).size).toBe(0);
+    expect(finishedUnseen(new Map(), [live("a", true)], null, new Set(["a", "gone"])).size).toBe(0);
+  });
+});
+
+describe("hit", () => {
+  const marked = (query: string, label: string) => hit(query, label)?.at.map((i) => label[i]).join("");
+
+  it("finds a word at the start of the label before one inside it, and that before the hint", () => {
+    const scores = [hit("set", "Settings"), hit("set", "Find a set"), hit("set", "Reset"), hit("set", "Usage", "Set"), hit("set", "Usage", "", "a set")];
+    expect(scores.map((h) => h!.score)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("says which letters matched", () => {
+    expect(hit("run", "Eval runs")?.at).toEqual([5, 6, 7]);
+    expect(marked("stg", "Settings")).toBe("Stg");
+    expect(marked("ev ru", "Eval runs")).toBe("Evru");
+  });
+
+  it("needs every word, and close letters", () => {
+    expect(hit("eval zebra", "Eval runs")).toBeNull();
+    expect(hit("sx", "Some very long title about a box")).toBeNull();
+    expect(hit("se", "Rooms", "", "Several models")).toBeNull();
+    expect(hit("", "Anything")).toEqual({ score: 0, at: [] });
   });
 });

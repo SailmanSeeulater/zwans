@@ -1,0 +1,1490 @@
+/* The feel of rooms and races: see app/impact.css for the shared motion and its rules.
+ *
+ * A race is two lights on two rails, on one clock. A room is one light that goes from seat
+ * to seat, and down the edge of whoever has the floor. */
+
+/* ---------------------------------------------------------------- what both forms share */
+
+.start-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: -4px;
+}
+.start-ideas .chip {
+  color: var(--ink-2);
+  animation: enter 0.35s var(--glide) backwards;
+}
+.start-ideas .chip:nth-child(2) {
+  animation-delay: 40ms;
+}
+.start-ideas .chip:nth-child(3) {
+  animation-delay: 80ms;
+}
+.start-ideas .chip:nth-child(4) {
+  animation-delay: 120ms;
+}
+.start-ideas .chip:hover {
+  color: var(--ink);
+}
+.home-start :is(.input, .select, .textarea, .folder-field, .race-budget-field) {
+  transition: border-color 0.2s ease, box-shadow 0.3s ease;
+}
+.home-start :is(.input, .select, .textarea, .folder-field, .race-budget-field):hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
+}
+/* The same soft ring the message box has, rather than a hard one. */
+.home-start :is(.input, .select, .textarea):focus,
+.home-start :is(.folder-field, .race-budget-field):focus-within {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.ready-button {
+  margin-left: auto;
+  min-width: 148px;
+  white-space: nowrap;
+}
+/* The flag dips as you reach for it, as one does at a start. */
+.ready-button:hover:not(:disabled) .lucide-flag {
+  rotate: 18deg;
+}
+.ready-button .lucide-flag {
+  transform-origin: 20% 100%;
+}
+/* On the accent, the mark takes the button's own ink. */
+.button-primary .zmark {
+  color: inherit;
+}
+
+/* ---------------------------------------------------------------- setting up a race */
+
+.race-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+.race-side {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lane-0) 6%, transparent);
+  transition: border-color 0.2s ease;
+}
+.race-side[data-lane="1"] {
+  background: color-mix(in srgb, var(--lane-1) 6%, transparent);
+}
+.race-side:is(:hover, :focus-within) {
+  border-color: color-mix(in srgb, var(--lane-0) 55%, var(--edge));
+}
+.race-side[data-lane="1"]:is(:hover, :focus-within) {
+  border-color: color-mix(in srgb, var(--lane-1) 55%, var(--edge));
+}
+.race-side .race-letter {
+  transition: scale 0.5s var(--spring);
+}
+.race-side:is(:hover, :focus-within) .race-letter {
+  scale: 1.12;
+}
+.race-side:focus-within {
+  z-index: 2; /* its model menu, over the other side */
+}
+.race-side .model-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+.race-side .model-button {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.race-side .race-agent {
+  margin-left: auto;
+}
+/* They cross over: each comes in from the side it left. */
+.race-side[data-swapped] {
+  animation: cross-left 0.5s var(--spring) backwards;
+}
+.race-side[data-lane="1"][data-swapped] {
+  animation-name: cross-right;
+}
+@keyframes cross-left {
+  from {
+    opacity: 0;
+    transform: translateX(70px);
+  }
+}
+@keyframes cross-right {
+  from {
+    opacity: 0;
+    transform: translateX(-70px);
+  }
+}
+.race-swap {
+  margin: 0;
+}
+.race-swap svg {
+  rotate: calc(var(--turns) * 180deg);
+  transition: rotate 0.5s var(--spring);
+}
+.race-same {
+  margin: 0;
+  animation: enter 0.35s var(--glide) backwards;
+}
+
+/* What judges them and what they may spend: a line that says both, and opens. */
+.race-terms > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 8px;
+  margin-left: -8px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.race-terms > summary::-webkit-details-marker,
+.race-check-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.race-terms > summary:hover {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.race-terms > summary > svg,
+.race-check-fold > summary > svg:last-child {
+  flex: none;
+  transition: rotate 0.3s var(--glide);
+}
+.race-terms[open] > summary > svg,
+.race-check-fold[open] > summary > svg:last-child {
+  rotate: 180deg;
+}
+.race-terms-dot {
+  margin: 0 7px;
+}
+.race-terms [data-bad] {
+  color: var(--bad);
+}
+.race-terms-body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 2px;
+}
+.race-terms-body p {
+  margin: 0 0 6px 74px;
+}
+.race-terms-body .start-ideas {
+  margin: 0 0 0 74px;
+}
+.race-term {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.race-term > span:first-child {
+  flex: 0 0 64px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.race-term > .input {
+  flex: 1;
+  min-width: 0;
+  max-width: 460px;
+}
+:is(.race-terms, .race-check-fold)::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px; /* the ring round a focused field */
+  transition:
+    block-size 0.3s var(--glide),
+    opacity 0.2s ease,
+    content-visibility 0.3s allow-discrete;
+}
+:is(.race-terms, .race-check-fold)[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+.race-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+
+/* Earlier ones */
+.race-row {
+  grid-template-columns: minmax(0, 1fr) auto 118px;
+  align-items: center;
+  transition: background-color 0.15s ease, scale 0.5s var(--spring);
+}
+.race-row:active {
+  scale: 0.99;
+  transition-duration: 0.06s;
+}
+.race-row-prompt {
+  font-weight: 500;
+}
+.race-row-prompt .zmark {
+  margin-right: 7px;
+  vertical-align: -1px;
+}
+.race-row-sides {
+  display: flex;
+  gap: 14px;
+  min-width: 0;
+}
+.race-row-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.race-row-side .race-letter {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.race-row-side[data-kept] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.race-row-side[data-dropped] .race-letter {
+  opacity: 0.45;
+}
+.race-row-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.race-row-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.race-none {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 2px;
+}
+.race-none p {
+  margin: 0;
+}
+.race-none-track {
+  display: grid;
+  gap: 9px;
+  max-width: 300px;
+}
+.race-none-track i {
+  position: relative;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--edge);
+}
+.race-none-track i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--lane-0)) 0 0 / 22% 100% no-repeat;
+  translate: -22% 0;
+  animation: rail-light 5s cubic-bezier(0.4, 0, 0.5, 1) infinite;
+}
+.race-none-track i:last-child::after {
+  background-image: linear-gradient(90deg, transparent, var(--lane-1));
+  animation-duration: 6.4s;
+}
+@keyframes rail-light {
+  to {
+    translate: 100% 0;
+  }
+}
+.race-earlier {
+  --lane-0: var(--accent);
+  --lane-1: color-mix(in srgb, var(--warn) 85%, var(--ink));
+}
+.race-row [data-lane="1"] .race-letter {
+  background: var(--lane-1);
+}
+
+/* ---------------------------------------------------------------- the track */
+
+.race-page {
+  container: race / inline-size;
+}
+.race-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+.race-back:hover {
+  color: var(--ink);
+}
+.race-back svg {
+  transition: translate 0.35s var(--spring);
+}
+.race-back:hover svg {
+  translate: -3px 0;
+}
+.race-head {
+  margin-bottom: 12px;
+}
+.race-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 28px;
+}
+.race-where > .mono {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.race-judge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.race-judge code {
+  color: var(--ink);
+}
+.race-again {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+.race-again:hover:not(:disabled) svg {
+  rotate: 120deg;
+}
+.race-again [data-spin] {
+  animation: again 0.9s linear infinite;
+}
+@keyframes again {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.race-money {
+  width: min(260px, 100%);
+}
+.race-money[data-over] .race-money-bar {
+  animation: no 0.36s ease;
+}
+
+.race-track {
+  /* One grid for both runners, so their rails are the same length and the same moment is at
+     the same place on each. */
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(60px, 1fr) auto;
+  gap: 2px 12px;
+  margin-bottom: 14px;
+  padding: 8px;
+}
+.race-runner {
+  --lane: var(--lane-0);
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 10px 5px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, scale 0.5s var(--spring);
+}
+.race-runner[data-lane="1"] {
+  --lane: var(--lane-1);
+}
+.race-runner:hover {
+  background: color-mix(in srgb, var(--lane) 8%, transparent);
+}
+.race-runner[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--lane) 13%, transparent);
+}
+.race-runner:active {
+  scale: 0.992;
+  transition-duration: 0.06s;
+}
+.race-runner .race-letter {
+  background: var(--lane);
+}
+.race-rail {
+  position: relative;
+  height: 24px;
+}
+/* The road: faint, and as long as the clock both are on. */
+.race-rail::before {
+  content: "";
+  position: absolute;
+  inset: 11px 0 auto;
+  height: 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+/* What's on it is placed by --at, from 0 to 1, and moved by its transform alone. */
+.race-rail-in {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+}
+.race-rail-in > * {
+  position: absolute;
+  left: 0;
+  transform: translateX(calc(var(--at) * (100cqi - 24px)));
+  transition: transform 1s linear;
+}
+.race-run {
+  top: 11px;
+  width: 100%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--lane);
+  transform-origin: 0 50%;
+  transform: scaleX(calc(var(--at) * (1 - 24px / 100cqi)));
+}
+.race-tick {
+  top: 7px;
+  width: 2px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--lane);
+}
+/* A step taken while you watch strikes the rail. */
+.race-tick {
+  animation: strike 0.5s var(--spring) backwards;
+}
+@keyframes strike {
+  from {
+    opacity: 0;
+    scale: 1 2.4;
+  }
+}
+/* Waiting for you isn't running: the rail is broken there. */
+.race-rail-in > .race-wait {
+  top: 10px;
+  width: calc(var(--long) * (100cqi - 24px));
+  height: 4px;
+  background: repeating-linear-gradient(90deg, var(--warn) 0 3px, var(--glass) 3px 7px);
+  background-color: var(--base);
+}
+.race-runner-head {
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.race-runner-head .zmark {
+  box-sizing: border-box;
+  width: 21px;
+  height: 21px;
+  color: var(--lane);
+  padding: 3.5px;
+  border-radius: 7px;
+  background: var(--base);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--lane) 45%, transparent);
+}
+.race-runner[data-state="waiting"] .race-runner-head .zmark {
+  color: var(--warn);
+  box-shadow: 0 0 0 1.5px var(--warn);
+}
+.race-end {
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  color: var(--bad);
+  background: var(--base);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bad) 60%, transparent);
+}
+.race-end[data-crossed] {
+  color: var(--base);
+  background: var(--lane);
+  box-shadow: none;
+}
+.race-end[data-fresh] {
+  animation: land 0.5s var(--spring) both;
+}
+.race-end[data-fresh] svg {
+  transform-origin: 20% 100%;
+  animation: flag-up 0.9s 0.1s var(--spring) backwards;
+}
+@keyframes flag-up {
+  from {
+    transform: rotate(-70deg);
+  }
+}
+.race-facts {
+  line-height: 18px; /* whole pixels, so the rolling digits sit on the line */
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.race-facts .race-time {
+  min-width: 44px;
+  text-align: right;
+  color: var(--ink);
+  font-weight: 600;
+}
+.race-facts .race-steps {
+  min-width: 52px;
+  text-align: right;
+}
+.race-facts .race-cost {
+  min-width: 46px;
+  text-align: right;
+}
+.race-first,
+.race-ahead {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  animation: land 0.5s var(--spring) both;
+}
+.race-first {
+  color: var(--base);
+  background: var(--lane);
+}
+.race-ahead {
+  color: var(--lane);
+  background: color-mix(in srgb, var(--lane) 14%, transparent);
+}
+.race-outcome {
+  grid-column: 1 / -1;
+  min-height: 20px;
+  margin: 2px 10px 3px 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.race-outcome > span {
+  display: inline-block;
+  animation: verb-in 0.35s var(--glide) both;
+}
+.race-outcome[data-kept] {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- the two conversations */
+
+.race-lanes {
+  transition: grid-template-columns 0.45s var(--glide);
+}
+.race-lanes[data-shown="0"] {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+.race-lanes[data-shown="1"] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+}
+.race-lane {
+  --lane: var(--lane-0);
+  position: relative;
+  min-height: 340px;
+  border-top: 1px solid var(--edge);
+  transition: opacity 0.4s ease, box-shadow 0.4s ease;
+}
+.race-lane[data-lane="1"] {
+  --lane: var(--lane-1);
+  border-top-color: var(--edge);
+}
+/* The lane's edge is its light: running along while it works, whole once it's across. */
+.race-lane::before,
+.race-lane::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  pointer-events: none;
+}
+.race-lane::before {
+  background: var(--lane);
+  opacity: 0.25;
+  transition: opacity 0.6s ease, background-color 0.3s ease;
+}
+.race-lane[data-state="done"]::before {
+  opacity: 1;
+}
+.race-lane:is([data-state="budget"], [data-state="error"])::before {
+  background: var(--bad);
+  opacity: 0.8;
+}
+.race-lane[data-state="waiting"]::before {
+  background: var(--warn);
+  opacity: 1;
+  animation: zmark-wait 1.8s ease-in-out infinite;
+}
+.race-lane[data-state="working"]::after {
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--lane));
+  animation: edge-run 2.2s cubic-bezier(0.45, 0.1, 0.45, 1) infinite;
+}
+@keyframes edge-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.race-lane-head {
+  padding: 12px 12px 9px 14px;
+}
+.race-lane-head .race-state .zmark {
+  color: inherit;
+}
+.race-lane .race-state[data-state="working"] {
+  color: var(--lane);
+  background: color-mix(in srgb, var(--lane) 13%, transparent);
+}
+.race-state-word {
+  animation: verb-in 0.28s var(--glide) both;
+}
+.race-open {
+  margin-left: auto;
+  padding: 0 8px;
+}
+.race-open:hover svg {
+  translate: 1.5px -1.5px;
+}
+.race-lane-body {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.race-lane-body:focus-visible {
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.race-lane-body .turn:first-child {
+  margin-top: 6px;
+}
+.race-lane-body .prompt-row {
+  margin-bottom: 14px;
+}
+.race-starting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.race-starting .zmark,
+.race-lane .race-lane-ask .zmark {
+  color: var(--lane);
+}
+.race-lane-ask {
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+  padding: 0 14px;
+}
+.race-lane-ask .ask {
+  border-color: var(--warn);
+}
+.race-answer {
+  flex: 1;
+  min-width: 140px;
+}
+.race-lane-foot {
+  flex-wrap: wrap;
+  min-height: 53px;
+  box-sizing: border-box;
+}
+.race-lane-foot > :last-child {
+  margin-left: auto;
+}
+.race-keep {
+  animation: land 0.45s var(--spring) backwards;
+}
+.race-keep:hover:not(:disabled) svg {
+  rotate: -12deg;
+  scale: 1.15;
+}
+.race-stop:hover:not(:disabled) {
+  color: var(--bad);
+}
+.race-stop:hover:not(:disabled) svg {
+  rotate: 90deg;
+}
+.race-kept-tag .burst-from {
+  margin-right: 2px;
+}
+
+/* The check: its tick is drawn, or it shakes its head. */
+.race-check-fold {
+  min-width: 0;
+}
+.race-check-fold > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+.race-check-fold[open] {
+  flex: 1 0 100%;
+}
+.race-check-fold pre {
+  max-height: 180px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 9px;
+  background: var(--code);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.race-check-tag {
+  margin: 0;
+  gap: 5px;
+}
+.race-check-tag .zmark {
+  color: inherit;
+}
+.race-pass {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.race-pass path {
+  stroke-dasharray: 100 100;
+  animation: zmark-sign 0.5s 0.15s cubic-bezier(0.6, 0, 0.2, 1) backwards;
+}
+.race-check-tag[data-state="passed"] {
+  animation: land 0.45s var(--spring) both;
+}
+.race-check-tag:is([data-state="failed"], [data-state="timed-out"]) {
+  animation: no 0.4s ease;
+}
+
+/* The one you keep takes a lap of light; the other steps back, and comes up if you look. */
+.race-lane[data-kept] {
+  box-shadow:
+    0 0 0 2px var(--ok),
+    0 10px 30px var(--shadow);
+}
+.race-lane[data-kept]::before {
+  background: var(--ok);
+}
+.race-lanes[data-picked] .race-lane:not([data-kept], :hover, :focus-within) {
+  opacity: 0.7;
+}
+.race-lane[data-won]::after {
+  inset: 0;
+  width: auto;
+  height: auto;
+  z-index: 3;
+  padding: 3px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--round), transparent 0 55%, var(--ok) 92%, transparent 100%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: 0;
+  animation:
+    round 1.1s cubic-bezier(0.4, 0, 0.3, 1) 2,
+    lap 2.2s ease both;
+}
+@keyframes lap {
+  0%,
+  85% {
+    opacity: 1;
+  }
+}
+
+@container race (max-width: 1000px) {
+  .race-facts .race-steps {
+    display: none;
+  }
+}
+/* Half a screen has room for one conversation, so the runners above choose which. Both stay
+   in place, one over the other, so neither loses where you'd read to. */
+@media (max-width: 900px) {
+  .race-page {
+    height: 100%;
+  }
+  .race-lanes,
+  .race-lanes[data-shown] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .race-lane {
+    grid-area: 1 / 1;
+    max-height: none;
+    min-height: 0;
+    transition: opacity 0.25s ease, transform 0.4s var(--glide), visibility 0.4s;
+  }
+  .race-lanes:not([data-shown="1"]) > .race-lane[data-lane="1"] {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  .race-lanes[data-shown="1"] > .race-lane[data-lane="0"] {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+  .race-money {
+    width: 100%;
+  }
+  .race-title h1 {
+    font-size: 19px;
+  }
+  .race-title {
+    flex-basis: 100%;
+  }
+  .race-facts {
+    gap: 8px;
+  }
+  .race-sides {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .race-side + .race-side {
+    margin-top: 8px;
+  }
+  .race-swap {
+    z-index: 1;
+    justify-self: center;
+    margin: -8px 0;
+    rotate: 90deg;
+  }
+  .race-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+  .race-row-sides {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+/* ---------------------------------------------------------------- setting up a room */
+
+/* Each agent's colour is the theme's accent turned round the wheel, kept dark enough to read
+   on a light theme and light enough on a dark one. */
+:is(.room-line, .room-agent-row, .room-seat, .room-seats, .room-mention, .room .composer-field, .room-state strong, .room-row-dots .room-dot) {
+  --speaker: oklch(from var(--accent) clamp(0.4, l, 0.43) clamp(0.1, c, 0.15) calc(h + var(--hue, 0)));
+}
+:is([data-theme="graphite"], [data-theme="slate"], [data-theme="mustard"])
+  :is(.room-line, .room-agent-row, .room-seat, .room-seats, .room-mention, .room .composer-field, .room-state strong, .room-row-dots .room-dot) {
+  --speaker: oklch(from var(--accent) clamp(0.76, l, 0.82) clamp(0.09, c, 0.13) calc(h + var(--hue, 0)));
+}
+.room-start h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.room-start > p {
+  margin: -4px 0 0;
+}
+.room-page .race-earlier {
+  margin-top: 16px;
+}
+.room-agents {
+  gap: 0;
+}
+.room-agent-row {
+  position: relative;
+  padding: 4px 0;
+  --speaker-line: color-mix(in srgb, var(--speaker) 45%, var(--edge));
+}
+.room-agent-row[data-added] {
+  animation: enter 0.4s var(--spring) backwards;
+}
+.room-agent-row .model-picker {
+  min-width: 0;
+}
+.room-agent-row:focus-within {
+  z-index: 2; /* its model menu, over the rows below */
+}
+/* The string the dots are on, and the light that goes down it: the order they speak in. */
+.room-string {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  width: 12px;
+  overflow: hidden;
+  margin: -4px 0;
+}
+.room-string::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 5px;
+  width: 2px;
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+}
+.room-agent-row:first-child .room-string::before {
+  top: 50%;
+}
+.room-string::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background: linear-gradient(transparent, var(--speaker));
+  transform: translateY(-101%);
+  animation: down-string 5.6s calc(var(--n) * 0.7s) linear infinite;
+}
+@keyframes down-string {
+  0% {
+    transform: translateY(-101%);
+  }
+  25%,
+  100% {
+    transform: translateY(101%);
+  }
+}
+.room-string .room-dot {
+  position: absolute;
+  z-index: 1;
+  top: calc(50% - 5px);
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  animation: their-turn 5.6s calc(var(--n) * 0.7s) ease infinite;
+}
+@keyframes their-turn {
+  0%,
+  6%,
+  30%,
+  100% {
+    scale: 1;
+  }
+  15% {
+    scale: 1.2;
+  }
+}
+.room-agent-name {
+  transition: color 0.2s ease;
+}
+.home-start .room-agent-name[aria-invalid],
+.home-start .room-agent-name[aria-invalid]:is(:hover, :focus) {
+  border-color: var(--bad);
+}
+.home-start .room-agent-name[aria-invalid]:focus {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--bad) 16%, transparent);
+}
+.room-remove {
+  margin: 0;
+}
+.room-remove:hover:not(:disabled) {
+  color: var(--bad);
+}
+.room-remove:hover:not(:disabled) svg {
+  rotate: 90deg;
+}
+.room-add {
+  align-self: flex-start;
+  margin-left: 8px;
+}
+.room-add:hover:not(:disabled) svg {
+  rotate: 90deg;
+}
+.room-limits,
+.room-go,
+.room-turns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.room-turns {
+  gap: 8px;
+}
+.room-turns .segmented > button {
+  min-width: 32px;
+  justify-content: center;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.room-go {
+  gap: 10px;
+  margin-left: auto;
+}
+
+/* Rooms from before */
+.room-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.2s ease, scale 0.5s var(--spring);
+}
+.room-row:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.room-row:active:not(:disabled) {
+  scale: 0.99;
+  transition-duration: 0.06s;
+}
+.room-row:disabled {
+  cursor: default;
+}
+.room-row-what {
+  min-width: 0;
+}
+.room-row-dots {
+  display: flex;
+  width: 40px;
+}
+.room-row-dots .room-dot {
+  width: 12px;
+  height: 12px;
+  margin-right: -4px;
+  box-shadow: 0 0 0 2px var(--base);
+  transition: margin 0.4s var(--spring);
+}
+/* Reach for one and they make room for you. */
+.room-row:hover:not(:disabled) .room-row-dots .room-dot {
+  margin-right: -2px;
+}
+.room-row .race-row-meta {
+  gap: 16px;
+}
+.room-row .race-row-meta > :last-child {
+  min-width: 62px;
+  text-align: right;
+}
+.room-row-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+}
+.room-none {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.room-none p {
+  margin: 0;
+}
+.room-none-seats {
+  display: inline-flex;
+  gap: 7px;
+}
+.room-none-seats i {
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--ink) 24%, transparent);
+  border-radius: 50%;
+  animation: seat-lit 4.5s ease infinite;
+}
+.room-none-seats i:nth-child(2) {
+  animation-delay: 0.8s;
+}
+.room-none-seats i:nth-child(3) {
+  animation-delay: 1.6s;
+}
+@keyframes seat-lit {
+  0%,
+  36%,
+  100% {
+    background: transparent;
+    border-color: color-mix(in srgb, var(--ink) 24%, transparent);
+  }
+  16% {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+}
+
+/* ---------------------------------------------------------------- the seats, and who has the floor */
+
+.room-seats {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.room-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: color 0.3s ease, background-color 0.15s ease, scale 0.5s var(--spring);
+}
+button.room-seat {
+  cursor: pointer;
+}
+button.room-seat:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--speaker) 10%, transparent);
+}
+button.room-seat:active {
+  scale: 0.95;
+  transition-duration: 0.06s;
+}
+.room-seat :is(.room-dot, .zmark) {
+  color: var(--speaker);
+}
+.room-seat-name {
+  font-weight: 600;
+}
+.room-seat[data-floor] .room-seat-name {
+  color: color-mix(in oklab, var(--speaker) 80%, var(--ink)); /* readable on its own tint */
+}
+.room-seat-model {
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+.room-next {
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 17px;
+  color: color-mix(in oklab, var(--speaker) 80%, var(--ink));
+  background: color-mix(in srgb, var(--speaker) 14%, transparent);
+  animation: land 0.45s var(--spring) both;
+}
+.room-you .room-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink-2);
+}
+.room-you[data-hand] {
+  color: var(--accent);
+}
+.room-you[data-hand] svg {
+  transform-origin: 50% 100%;
+  animation: hand-up 0.6s var(--spring) both;
+}
+@keyframes hand-up {
+  from {
+    transform: translateY(8px) rotate(-30deg);
+  }
+}
+/* One plate, which goes from seat to seat as the floor does. Where a browser can't tie it to
+   a seat, the seat has its own. */
+.room-seat[data-floor] {
+  background: color-mix(in srgb, var(--speaker) 11%, transparent);
+}
+@supports (anchor-scope: --floor) and (left: anchor(--floor left)) {
+  .room-seats {
+    anchor-scope: --floor;
+  }
+  .room-seat[data-floor] {
+    anchor-name: --floor;
+    background: transparent;
+  }
+  .room-seats::before,
+  .room-seats[data-live]::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: anchor(--floor left);
+    top: anchor(--floor top);
+    width: anchor-size(--floor width);
+    height: anchor-size(--floor height);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--speaker) 11%, transparent);
+    transition:
+      left 0.6s var(--spring),
+      top 0.6s var(--spring),
+      width 0.6s var(--spring),
+      background-color 0.5s ease;
+  }
+  /* While they speak, the light goes round it. */
+  .room-seats[data-live]::after {
+    box-sizing: border-box;
+    padding: 1.5px;
+    background: conic-gradient(from var(--round), transparent 0 60%, var(--speaker) 94%, transparent 100%);
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+    animation: round 2.6s linear infinite;
+  }
+}
+
+/* ---------------------------------------------------------------- the talk */
+
+.room-talk {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.room-line {
+  position: relative;
+  margin: 0;
+  padding: 11px 0 11px 18px;
+  border-left: 0;
+}
+/* The edge of whoever has the floor. It comes down out of the last speaker's colour, so the
+   conversation is one line that changes hands. */
+.room-line::before,
+.room-line[data-live]::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--speaker);
+}
+.room-line[data-from="agent"]::before {
+  --from: oklch(from var(--speaker) l c calc(h - var(--hue) + var(--from-hue)));
+  background: linear-gradient(var(--from), var(--speaker) 42px);
+}
+.enter > .room-line::before {
+  transform-origin: 0 0;
+  animation: edge-down 0.7s var(--glide) backwards;
+}
+@keyframes edge-down {
+  from {
+    transform: scaleY(0);
+  }
+}
+.room-line[data-live]::before {
+  opacity: 0.35;
+}
+.room-line[data-live]::after {
+  background: linear-gradient(transparent, var(--speaker)) 0 0 / 100% 70px no-repeat;
+  background-position: 0 -70px;
+  animation: down-edge 1.9s cubic-bezier(0.45, 0.1, 0.45, 1) infinite;
+}
+@keyframes down-edge {
+  to {
+    background-position: 0 calc(100% + 70px);
+  }
+}
+.room-name {
+  font-weight: 650;
+}
+.room-asked {
+  color: var(--ink-2);
+}
+.room-asked::before {
+  content: "\21B3";
+  margin-right: 4px;
+  color: var(--speaker);
+}
+.room-line-cost {
+  font-variant-numeric: tabular-nums;
+}
+.enter .room-line-cost {
+  animation: fade-in 0.5s ease backwards;
+}
+.room-line-model {
+  opacity: 0.85;
+}
+.room-line .streaming .markdown > :last-child::after {
+  background: var(--speaker);
+}
+.room-thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 2px;
+}
+.room-thinking .zmark {
+  color: var(--speaker);
+}
+.room-yours {
+  padding: 14px 0;
+}
+.room-stopped {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  animation: enter 0.35s var(--glide) backwards;
+}
+.room-stopped::before,
+.room-stopped::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--edge);
+}
+.room-quiet {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 12vh 0 20px;
+  text-align: center;
+}
+.room-quiet > * {
+  animation: enter 0.45s var(--glide) backwards;
+}
+.room-quiet > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.room-quiet > :nth-child(3) {
+  animation-delay: 120ms;
+}
+.room-quiet p {
+  margin: 0;
+}
+.room-quiet-topic {
+  max-width: 34ch;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.room-quiet .button {
+  margin-top: 12px;
+}
+.button:hover:not(:disabled) .lucide-step-forward {
+  translate: 2px 0;
+}
+
+/* The box takes the light of whoever is speaking, so it's plain it isn't yours yet. */
+.room .composer-field[data-running]::before {
+  background: conic-gradient(from var(--round), transparent 0 72%, var(--speaker) 92%, transparent 100%);
+}
+.room-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.room-state strong {
+  color: var(--speaker);
+}
+.room-controls {
+  flex-wrap: nowrap;
+  margin-left: auto;
+}
+.room-hand {
+  margin-bottom: 8px;
+  animation: land 0.4s var(--spring) both;
+}
+.room-hand > svg {
+  flex: none;
+  color: var(--accent);
+}
+.room-hand .icon-button {
+  width: 26px;
+  min-height: 26px;
+  margin: 0;
+}
+.room-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  animation: enter 0.25s var(--glide) backwards;
+}
+.room-mention:hover {
+  border-color: var(--speaker);
+}
+.room-mention .kbd {
+  font-weight: 400;
+}
+
+@media (max-width: 900px) {
+  .room-seat-model,
+  .room-turns-word {
+    display: none;
+  }
+  .room-start .room-turns-word {
+    display: inline;
+  }
+  .room-agent-row {
+    padding: 6px 0 6px 20px;
+  }
+  .room-string {
+    position: absolute;
+    inset: 0 auto 0 0;
+    margin: 0;
+  }
+  .room-string .room-dot {
+    top: 18px;
+  }
+  .room-agent-row:first-child .room-string::before {
+    top: 18px;
+  }
+  .room-agent-name {
+    flex: 0 1 110px;
+  }
+  .room-add {
+    margin-left: 12px;
+  }
+  .room-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .room-row .race-row-meta {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+  .room-row .race-row-meta > :last-child {
+    min-width: 0;
+  }
+}
+
+/* ---------------------------------------------------------------- less motion: none of it */
+
+/* A light that doesn't run isn't left lying across an edge. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.race-lane, .race-none-track i, .room-string, .room-line, .room-seats)::after {
+    display: none !important;
+  }
+}
+:root[data-motion="reduced"] :is(.race-lane, .race-none-track i, .room-string, .room-line, .room-seats)::after {
+  display: none !important;
+}

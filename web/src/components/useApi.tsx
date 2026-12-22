@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, readToken, TOKEN_EVENT } from "@/lib/api";
+import { CommandLine } from "./CommandLine";
 
 /** Load one API path, with a way to load it again. `null` waits without loading. With
  * `everyMs`, it loads again on that interval while the page is visible. */
@@ -62,9 +63,10 @@ export function useHasToken(): boolean | null {
 
 export function TokenMissing() {
   return (
-    <div className="notice notice-warn">
-      This browser doesn&apos;t have the server&apos;s current token. <code>zwans serve</code> makes a new one each
-      time it starts: open the link it printed (the part after <code>#token=</code> is the token).
+    <div className="notice">
+      This browser doesn&apos;t have the server&apos;s current token: it makes a new one each time it starts. Open the
+      link it printed, or start it again for a new one.
+      <CommandLine command="zwans serve" />
     </div>
   );
 }

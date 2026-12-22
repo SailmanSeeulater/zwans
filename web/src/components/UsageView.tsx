@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { dollars, plural, tokens } from "@/lib/format";
 import {
   axisTicks,
@@ -13,16 +13,18 @@ import {
   type UsageBucket,
   type UsageTotal,
 } from "@/lib/usage";
+import { radioKeys } from "./Actions";
+import { Rolling } from "./Impact";
+import { Fold, pointerIn, Readout, Scrub, useWidth } from "./LeaderboardView";
 import { UsageCalendar } from "./UsageCalendar";
 import { TokenMissing, useApi, useHasToken } from "./useApi";
 
 type Measure = "tokens" | "dollars";
 const REFRESH_MS = 15_000;
 
-// The chart's drawing, in viewBox units.
-const W = 900;
-const H = 280;
-const PAD = { left: 58, right: 14, top: 16, bottom: 30 };
+const H = 260;
+const PAD = { left: 58, right: 14, top: 18, bottom: 32 };
+const LABEL_ROOM = 88; // a bar's name under it, and some air
 
 /** Tokens and dollars across every session, by day, week, month and year. */
 export function UsageView() {
@@ -30,6 +32,7 @@ export function UsageView() {
   const { data, error } = useApi<Usage>(hasToken ? "/api/usage" : null, REFRESH_MS);
   const [period, setPeriod] = useState<Period>("day");
   const [measure, setMeasure] = useState<Measure>("tokens");
+  const [hot, setHot] = useState<string | null>(null); // the bucket under the pointer, in the chart or the table
 
   if (hasToken === false) {
     return (
@@ -45,15 +48,17 @@ export function UsageView() {
   const used = [...buckets].reverse().filter((b) => b.calls > 0);
   const all = data?.totals.all;
 
+  const choosePeriod = (next: Period) => {
+    setPeriod(next);
+    setHot(null);
+  };
+
   return (
-    <main className="page">
+    <main className="page ev">
       <h1>Usage</h1>
-      <p className="muted">
-        Tokens and cost across every session and chat on this machine, deleted ones included, at today&apos;s prices.
-        Models running on this machine cost nothing. Eval runs and rooms keep their own totals and aren&apos;t counted
-        here.
-      </p>
+      <p className="muted">Tokens and cost across every session and chat on this machine, at today&apos;s prices.</p>
       {error && <div className="notice notice-bad">{error}</div>}
+      {!data && !error && <p className="muted">Loading…</p>}
       {data && all && all.calls === 0 && (
         <div className="panel glass muted">Nothing yet. Once a session has made a model call, it shows up here.</div>
       )}
@@ -61,33 +66,39 @@ export function UsageView() {
       {data && (
         <div className="usage-tiles">
           {PERIODS.map((p) => (
-            <Tile key={p.id} label={p.current} total={data.totals[p.id]} />
+            <Tile key={p.id} label={p.current} total={data.totals[p.id]} measure={measure} on={all!.calls > 0 && p.id === period} />
           ))}
-          <Tile label="All time" total={data.totals.all} since={data.first} />
+          <Tile label="All time" total={data.totals.all} measure={measure} since={data.first} />
         </div>
       )}
 
       {data && all && all.calls > 0 && (
         <>
           <div className="row usage-controls">
-            <div className="segmented" role="radiogroup" aria-label="Group by">
+            <div className="segmented" role="radiogroup" aria-label="Group by" onKeyDown={radioKeys}>
               {PERIODS.map((p) => (
-                <button key={p.id} role="radio" aria-checked={period === p.id} onClick={() => setPeriod(p.id)}>
+                <button key={p.id} role="radio" aria-checked={period === p.id} tabIndex={period === p.id ? 0 : -1} onClick={() => choosePeriod(p.id)}>
                   {p.name}
                 </button>
               ))}
             </div>
-            <div className="segmented" role="radiogroup" aria-label="Show">
-              <button role="radio" aria-checked={measure === "tokens"} onClick={() => setMeasure("tokens")}>
+            <div className="segmented" role="radiogroup" aria-label="Show" onKeyDown={radioKeys}>
+              <button role="radio" aria-checked={measure === "tokens"} tabIndex={measure === "tokens" ? 0 : -1} onClick={() => setMeasure("tokens")}>
                 Tokens
               </button>
-              <button role="radio" aria-checked={measure === "dollars"} onClick={() => setMeasure("dollars")}>
+              <button role="radio" aria-checked={measure === "dollars"} tabIndex={measure === "dollars" ? 0 : -1} onClick={() => setMeasure("dollars")}>
                 Cost
               </button>
             </div>
           </div>
 
-          <Bars buckets={buckets} period={period} measure={measure} />
+          <Bars key={period} buckets={buckets} period={period} measure={measure} hot={hot} onHot={setHot} />
+          {measure === "dollars" && all.unpriced_calls > 0 && (
+            <p className="muted small">{plural(all.unpriced_calls, "call")} ran on a model with no known price, and add nothing here.</p>
+          )}
+
+          <h2>What the tokens were, {chosen.current.toLowerCase()}</h2>
+          <Split total={data.totals[period]} />
 
           {data.calendar && (
             <>
@@ -96,93 +107,103 @@ export function UsageView() {
             </>
           )}
 
-          <h2>What the tokens were, {chosen.current.toLowerCase()}</h2>
-          <Split total={data.totals[period]} />
-
-          <h2>By {chosen.id}</h2>
-          <div className="table-scroll">
-            <table className="table usage-table">
-              <thead>
-                <tr>
-                  <th>{chosen.each}</th>
-                  <th>Tokens</th>
-                  {KINDS.map((k) => (
-                    <th key={k.key}>{k.label}</th>
-                  ))}
-                  <th>Cost</th>
-                  <th>Model calls</th>
-                  <th>Sessions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {used.map((b) => (
-                  <tr key={b.start}>
-                    <td>{bucketLabel(b.start, period)}</td>
-                    <Numbers total={b} />
+          <div className="ev-gap" />
+          <Fold title={`By ${chosen.id}`} note={`${plural(used.length, chosen.id)} with any use`}>
+            <div className="table-scroll ev-table">
+              <table className="table usage-table">
+                <thead>
+                  <tr>
+                    <th>{chosen.each}</th>
+                    <Heads />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {used.length < buckets.length && (
-            <p className="muted small">
-              {period === "year" ? "Years" : `The last ${buckets.length} ${chosen.name.toLowerCase()}`} with nothing used
-              are left out.
-            </p>
-          )}
-
-          <h2>By model, all time</h2>
-          <div className="table-scroll">
-            <table className="table usage-table">
-              <thead>
-                <tr>
-                  <th>Model</th>
-                  <th>Tokens</th>
-                  {KINDS.map((k) => (
-                    <th key={k.key}>{k.label}</th>
+                </thead>
+                <tbody onMouseLeave={() => setHot(null)}>
+                  {used.map((b) => (
+                    <tr key={b.start} data-hot={hot === b.start || undefined} onMouseEnter={() => setHot(b.start)}>
+                      <td>{bucketLabel(b.start, period)}</td>
+                      <Numbers total={b} />
+                    </tr>
                   ))}
-                  <th>Cost</th>
-                  <th>Model calls</th>
-                  <th>Sessions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.models.map((m) => (
-                  <tr key={m.model}>
-                    <td className="mono">{m.model}</td>
-                    <Numbers total={m} />
+                </tbody>
+              </table>
+            </div>
+            {used.length < buckets.length && (
+              <p className="small" style={{ marginTop: 8 }}>
+                {period === "year" ? "Years" : `The last ${buckets.length} ${chosen.name.toLowerCase()}`} with nothing used
+                are left out.
+              </p>
+            )}
+          </Fold>
+          <Fold title="By model, all time" note={plural(data.models.length, "model")}>
+            <div className="table-scroll ev-table">
+              <table className="table usage-table">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <Heads />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {all.unpriced_calls > 0 && (
-            <p className="muted small">
-              {plural(all.unpriced_calls, "call")} ran on a model with no known price, so they add tokens and no cost.
-              Give a hosted model&apos;s price under <span className="mono">prices</span> in its provider&apos;s
-              config.
-            </p>
-          )}
+                </thead>
+                <tbody>
+                  {data.models.map((m) => (
+                    <tr key={m.model}>
+                      <td className="mono">{m.model}</td>
+                      <Numbers total={m} />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {all.unpriced_calls > 0 && (
+              <p className="small" style={{ marginTop: 8 }}>
+                {plural(all.unpriced_calls, "call")} ran on a model with no known price, so they add tokens and no cost.
+                Give a hosted model&apos;s price under <span className="mono">prices</span> in its provider&apos;s config.
+              </p>
+            )}
+          </Fold>
         </>
+      )}
+      {data && (
+        <Fold title="What's counted">
+          <p>
+            Every session and chat on this machine, deleted ones included. Models running on this machine cost nothing.
+            Eval runs and rooms keep their own totals and aren&apos;t counted here.
+          </p>
+        </Fold>
       )}
     </main>
   );
 }
 
-function Tile({ label, total, since }: { label: string; total: UsageTotal; since?: string | null }) {
+/** A period's total: what the switch says to show is the big number, and the other is under it. */
+function Tile({ label, total, measure, on, since }: { label: string; total: UsageTotal; measure: Measure; on?: boolean; since?: string | null }) {
+  const byTokens = measure === "tokens";
   return (
-    <div className="panel glass usage-tile">
+    <div className="panel glass usage-tile" data-on={on || undefined}>
       <span className="stat-label">{label}</span>
       <span className="stat-value" title={`${total.tokens.toLocaleString()} tokens`}>
-        {tokens(total.tokens)}
+        <Rolling value={byTokens ? tokens(total.tokens) : dollars(total.dollars)} />
       </span>
       <span className="muted small">
-        tokens · {dollars(total.dollars)}
+        {byTokens ? `tokens · ${dollars(total.dollars)}` : `for ${tokens(total.tokens)} tokens`}
         <br />
         {plural(total.calls, "call")} in {plural(total.sessions, "session")}
         {since ? ` since ${since}` : ""}
       </span>
     </div>
+  );
+}
+
+function Heads() {
+  return (
+    <>
+      <th>Tokens</th>
+      {KINDS.map((k) => (
+        <th key={k.key}>{k.label}</th>
+      ))}
+      <th>Cost</th>
+      <th>Model calls</th>
+      <th>Sessions</th>
+    </>
   );
 }
 
@@ -202,114 +223,140 @@ function Numbers({ total }: { total: UsageTotal }) {
   );
 }
 
-/** How a period's tokens divide into the four kinds: one bar, with its numbers beside it. */
+/** How a period's tokens divide into the four kinds: one bar, with its numbers beside it.
+ * Pointing at a part, or at its name, brings it out of the rest. */
 function Split({ total }: { total: UsageTotal }) {
+  const [hot, setHot] = useState<string | null>(null);
   if (total.tokens === 0) return <p className="muted small">Nothing used.</p>;
+  const share = (n: number) => `${Math.round((n / total.tokens) * 100)}%`;
   return (
-    <div className="panel glass">
-      <div className="meter" role="img" aria-label="How the tokens divide">
-        {KINDS.map((k) => (
-          <span key={k.key} style={{ width: `${(total[k.key] / total.tokens) * 100}%`, background: k.color }} />
-        ))}
+    <div className="panel glass ev-split" data-hot={hot ? "" : undefined} onMouseLeave={() => setHot(null)}>
+      <div className="ev-split-bar" aria-hidden="true">
+        {KINDS.map(
+          (k) =>
+            total[k.key] > 0 && (
+              <span key={k.key} data-hot={hot === k.key || undefined} style={{ flexGrow: total[k.key], background: k.color }} onMouseEnter={() => setHot(k.key)} />
+            ),
+        )}
       </div>
-      <div className="legend">
+      <ul className="ev-split-key">
         {KINDS.map((k) => (
-          <span key={k.key}>
+          <li key={k.key} data-hot={hot === k.key || undefined} onMouseEnter={() => setHot(k.key)}>
             <span className="swatch" style={{ background: k.color }} />
-            {k.label} <span className="mono muted">{tokens(total[k.key])}</span>
-          </span>
+            {k.label} <strong>{tokens(total[k.key])}</strong> <span className="muted">{share(total[k.key])}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
 
 /** One bar a bucket: its tokens or its cost. A single series, so one colour and no legend. */
-function Bars({ buckets, period, measure }: { buckets: UsageBucket[]; period: Period; measure: Measure }) {
-  const [hover, setHover] = useState<number | null>(null);
+function Bars(props: {
+  buckets: UsageBucket[];
+  period: Period;
+  measure: Measure;
+  hot: string | null;
+  onHot: (start: string | null) => void;
+}) {
+  const { buckets, period, measure, onHot } = props;
+  const [ref, width] = useWidth();
   const value = (b: UsageBucket) => (measure === "tokens" ? b.tokens : b.dollars);
   const show = (n: number) => (measure === "tokens" ? tokens(n) : dollars(n));
   const ticks = axisTicks(Math.max(0, ...buckets.map(value)));
   const top = ticks.at(-1) ?? 1;
-  const plotW = W - PAD.left - PAD.right;
+  const plotW = Math.max(0, width - PAD.left - PAD.right);
   const plotH = H - PAD.top - PAD.bottom;
   const slot = plotW / Math.max(1, buckets.length);
-  const barW = Math.min(46, Math.max(4, slot - 6));
+  const barW = Math.min(24, Math.max(3, slot - 4));
   const y = (n: number) => PAD.top + plotH - (n / top) * plotH;
-  const names = labelled(buckets.length);
-  const active = hover !== null ? buckets[hover] : undefined;
-  const what = measure === "tokens" ? "Tokens" : "Cost";
+  const middle = (i: number) => PAD.left + (i + 0.5) * slot;
+  const names = labelled(buckets.length, Math.max(2, Math.min(8, Math.floor(plotW / LABEL_ROOM))));
+  const at = props.hot === null ? -1 : buckets.findIndex((b) => b.start === props.hot);
+  const active = buckets[at];
+  const label = (b: UsageBucket) => `${period === "week" ? "Week of " : ""}${bucketLabel(b.start, period)}`;
 
   return (
-    <div className="usage-chart" onMouseLeave={() => setHover(null)}>
-      <svg className="chart" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${what} by ${period}. The table below has the numbers.`}>
-        {ticks.map((t) => (
-          <g key={t}>
-            <line className="grid" x1={PAD.left} x2={W - PAD.right} y1={y(t)} y2={y(t)} />
-            <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end">
-              {show(t)}
-            </text>
+    <div
+      ref={ref}
+      className="ev-plot"
+      style={{ height: H }}
+      onPointerMove={(event) => {
+        // The whole column answers, so a short bar is as easy to point at as a tall one.
+        const i = Math.floor((pointerIn(event, width, H).x - PAD.left) / slot);
+        onHot(buckets[Math.max(0, Math.min(buckets.length - 1, i))]?.start ?? null);
+      }}
+      onPointerLeave={() => onHot(null)}
+    >
+      {width > 0 && (
+        <svg className="ev-svg" width={width} height={H} aria-hidden="true">
+          <clipPath id="usage-plot">
+            <rect x={PAD.left} y={0} width={plotW} height={PAD.top + plotH} />
+          </clipPath>
+          {ticks.map((t) => (
+            <g key={t}>
+              <line className="grid" x1={PAD.left} x2={width - PAD.right} y1={y(t)} y2={y(t)} />
+              <text x={PAD.left - 8} y={y(t) + 4} textAnchor="end">
+                {show(t)}
+              </text>
+            </g>
+          ))}
+          {active && <rect className="ev-column" x={middle(at) - slot / 2} y={PAD.top} width={slot} height={plotH} rx={4} />}
+          {/* Each bar is full height and slid down behind the baseline, so going from tokens
+              to cost only moves it, and its rounded top keeps its shape. */}
+          <g clipPath="url(#usage-plot)">
+            {buckets.map((b, i) => {
+              const tall = value(b) > 0 ? Math.max(3, (value(b) / top) * plotH) : 0;
+              return (
+                <g key={b.start} className="ev-bar-in" style={{ "--along": i / buckets.length } as CSSProperties}>
+                  <rect
+                    className="ev-usage"
+                    data-hot={i === at || undefined}
+                    x={middle(i) - barW / 2}
+                    y={PAD.top}
+                    width={barW}
+                    height={plotH + 8}
+                    rx={Math.min(4, barW / 2)}
+                    style={{ transform: `translateY(${tall ? plotH - tall : plotH + 10}px)` }}
+                  />
+                </g>
+              );
+            })}
           </g>
-        ))}
-        {buckets.map((b, i) => {
-          const x = PAD.left + i * slot + (slot - barW) / 2;
-          const height = Math.max(value(b) > 0 ? 2 : 0, (value(b) / top) * plotH);
-          const r = Math.min(4, barW / 2, height);
-          const base = PAD.top + plotH;
-          return (
-            <g key={b.start}>
-              {height > 0 && (
-                // Rounded at the top, square on the baseline.
-                <path
-                  className={hover === i ? "usage-bar usage-bar-on" : "usage-bar"}
-                  d={`M${x},${base} V${base - height + r} Q${x},${base - height} ${x + r},${base - height} H${x + barW - r} Q${x + barW},${base - height} ${x + barW},${base - height + r} V${base} Z`}
-                />
-              )}
-              {names.has(i) && (
-                <text x={x + barW / 2} y={H - 10} textAnchor="middle">
+          {buckets.map(
+            (b, i) =>
+              names.has(i) && (
+                <text key={b.start} x={middle(i)} y={H - 10} textAnchor={i === buckets.length - 1 && slot < 40 ? "end" : "middle"} dx={i === buckets.length - 1 && slot < 40 ? slot / 2 : 0}>
                   {bucketLabel(b.start, period)}
                 </text>
-              )}
-              {/* The whole column takes the pointer, so a short bar is as easy to hit as a tall one. */}
-              <rect
-                x={PAD.left + i * slot}
-                y={PAD.top}
-                width={slot}
-                height={plotH + PAD.bottom}
-                fill="transparent"
-                tabIndex={0}
-                aria-label={`${bucketLabel(b.start, period)}: ${b.tokens.toLocaleString()} tokens, ${dollars(b.dollars)}`}
-                onMouseEnter={() => setHover(i)}
-                onFocus={() => setHover(i)}
-                onBlur={() => setHover(null)}
-              />
-            </g>
-          );
-        })}
-      </svg>
-      {active && hover !== null && (
-        <div
-          className="usage-tip glass"
-          style={{ left: `${((PAD.left + (hover + 0.5) * slot) / W) * 100}%` }}
-          data-side={hover > buckets.length / 2 ? "left" : "right"}
-          role="status"
-        >
-          <strong>
-            {period === "week" ? "Week of " : ""}
-            {bucketLabel(active.start, period)}
-          </strong>
+              ),
+          )}
+        </svg>
+      )}
+      <Scrub
+        label={`${measure === "tokens" ? "Tokens" : "Cost"} by ${period}`}
+        count={buckets.length}
+        at={at < 0 ? null : at}
+        describe={(i) => `${label(buckets[i]!)}: ${buckets[i]!.tokens.toLocaleString()} tokens, ${dollars(buckets[i]!.dollars)}`}
+        onMove={(i) => onHot(i === null ? null : (buckets[i]?.start ?? null))}
+      />
+      {active && (
+        <Readout x={middle(at)} y={Math.max(PAD.top + 14, Math.min(H * 0.45, y(value(active))))} width={width} height={H}>
+          <strong>{measure === "tokens" ? `${active.tokens.toLocaleString()} tokens` : dollars(active.dollars)}</strong>
           <span>
-            {active.tokens.toLocaleString()} tokens · {dollars(active.dollars)}
+            {label(active)} · {measure === "tokens" ? dollars(active.dollars) : `${active.tokens.toLocaleString()} tokens`}
           </span>
-          {KINDS.map((k) => (
-            <span key={k.key} className="muted">
-              {k.label} {active[k.key].toLocaleString()}
-            </span>
-          ))}
+          {active.tokens > 0 &&
+            KINDS.map((k) => (
+              <span key={k.key} className="muted">
+                <span className="swatch" style={{ background: k.color }} />
+                {k.label} {active[k.key].toLocaleString()}
+              </span>
+            ))}
           <span className="muted">
             {plural(active.calls, "call")} in {plural(active.sessions, "session")}
           </span>
-        </div>
+        </Readout>
       )}
     </div>
   );

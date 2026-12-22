@@ -49,5 +49,19 @@ export function closeDrawer() {
   announce();
 }
 
+/** Says how many sessions wait for an answer, other than the one on screen, so the sidebar's
+ * button can carry it while the sidebar is away (data-needs). */
+export function sayNeeds(count: number) {
+  const data = document.documentElement.dataset;
+  if ((data.needs ?? "0") === String(count)) return;
+  if (count) data.needs = String(count);
+  else delete data.needs;
+  announce();
+}
+
+export function needs(): number {
+  return Number(document.documentElement.dataset.needs ?? 0);
+}
+
 /** Runs in <head> before anything paints. */
 export const SIDEBAR_SCRIPT = `(function(){try{if(localStorage.getItem("${KEY}")==="hidden"){document.documentElement.dataset.sidebar="hidden"}}catch(e){}})();`;

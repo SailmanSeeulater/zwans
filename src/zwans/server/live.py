@@ -29,6 +29,7 @@ from zwans import (
     races,
     redo,
     shipping,
+    study,
     transcript,
     usage,
 )
@@ -42,6 +43,7 @@ from zwans.events import (
     Error,
     Event,
     GoalChanged,
+    StudyChanged,
     ToolCallRequested,
     ToolResult,
     TurnEnded,
@@ -68,6 +70,7 @@ from zwans.store import SessionError, SessionStore, title_of
 from zwans.titles import title_model, write_title
 from zwans.tools.base import ToolError
 from zwans.tools.on_demand import split
+from zwans.tools.study import StudyTool
 
 log = logging.getLogger(__name__)
 
@@ -136,7 +139,10 @@ class LiveSession:
         # What its commands print as they run, for the clients; never saved (activity.py).
         self.activity = Activity(self._broadcast)
         self._stopping: set[asyncio.Task[None]] = set()  # jobs the person is stopping
+        self.compacting = False  # the older messages are being summarized
         opened.session.listeners.append(self._on_event)
+        if opened.session.compactor is not None:
+            opened.session.compactor.on_work = self._compaction
         jobs = opened.session.ctx.jobs
         if jobs is not None:
             jobs.on_start = lambda job: self._broadcast(self.status())
@@ -154,7 +160,9 @@ class LiveSession:
     def running(self) -> bool:
         return self.turn is not None and not self.turn.done()
 
-    def status(self) -> Message:
+    def status(self, commands: bool = True) -> Message:
+        """The session as it stands. Without `commands` it reads no files: the list of
+        sessions is asked for every few seconds, by every page."""
         info, opened = self.opened.info, self.opened
         return {
             "type": "status",
@@ -167,6 +175,8 @@ class LiveSession:
             "planning": opened.session.planning,  # plan mode: nothing changes until "go"
             # The session's goal (goal.py), worked towards until the model marks it done.
             "goal": opened.session.goal.as_dict() if opened.session.goal else None,
+            # What it's learning, or has learned (study.py), and how far along it is.
+            "study": opened.session.study.progress() if opened.session.study else None,
             # The session's own agent (primary.py), and the agent types it could be.
             "agent": opened.session.agent.name if opened.session.agent else None,
             "agents": [
@@ -176,9 +186,10 @@ class LiveSession:
             ],
             "executor": opened.config.executor,
             "running": self.running,
+            "compacting": self.compacting,
             "budget": opened.budget.dollars if opened.budget else None,  # the cap, in $
             # Slash commands from Markdown files, and what's wrong with any that aren't.
-            **self._commands_status(),
+            **(self._commands_status() if commands else {}),
             "queued": list(opened.session.steering),  # sent mid-turn, not yet read
             "turns": opened.session.turn,
             "dollars": opened.meter.session_dollars,
@@ -198,6 +209,10 @@ class LiveSession:
             "jobs": self._jobs_status(),  # background commands, running or over
             "terminal": self.terminal_problem() is None,  # whether one can be opened here
         }
+
+    def _compaction(self, working: bool) -> None:
+        self.compacting = working
+        self._broadcast(self.status())
 
     def _jobs_status(self) -> list[Message]:
         jobs = self.opened.session.ctx.jobs
@@ -672,6 +687,27 @@ class LiveSession:
         self.turn = asyncio.create_task(self._run_work(work))
         self._broadcast(self.status())
 
+    def study(self, topic: str) -> None:
+        """/study: have the model learn a topic properly. Raises Busy, or ValueError."""
+        if not topic.strip():
+            raise ValueError("Say what to study: /study how CRDTs merge text")
+        if not any(tool.name == "Study" for tool in self.opened.session.tools):
+            raise ValueError("This session can't study: that needs the web tools, and a folder.")
+        self.prompt(study.prompt(topic.strip()))
+
+    def keep_study(self) -> None:
+        """Keep the finished study as a guide for later sessions: the person's own click, so
+        nothing asks again. Raises ValueError."""
+        session = self.opened.session
+        tool = next((t for t in session.tools if isinstance(t, StudyTool)), None)
+        if tool is None or session.study is None or session.study.status != "finished":
+            raise ValueError("There's no finished study to keep.")
+        try:
+            study.keep(tool.home, session.study, tool.today(), tool.session)
+        except OSError as exc:
+            raise ValueError(f"The guide couldn't be written: {exc}") from exc
+        session.emit(StudyChanged(step="keep", study=session.study.progress()))
+
     def goal(self, argument: str) -> str:
         """/goal: set, pause, resume or clear the session's goal, or set its rounds; a new or
         resumed goal starts its rounds. Returns what /goal alone shows. Raises Busy, or
@@ -871,7 +907,7 @@ class LiveSession:
         message = {"time": time, **event.model_dump(mode="json")}
         self.events.append(message)
         self._broadcast(message)
-        if isinstance(event, GoalChanged):  # the goal's bar shows the status's
+        if isinstance(event, GoalChanged | StudyChanged):  # their bars show the status's
             self._broadcast(self.status())
         if isinstance(event, TurnEnded) and self._wants_title(event):
             self._titling = asyncio.get_running_loop().create_task(self._write_title())
@@ -1168,6 +1204,7 @@ class SessionHub:
             make_provider=make_provider or self.settings.make_provider,
             ask_later=True,  # the live session gives it its asker, in LiveSession
             suggest=True,
+            page=True,
             **kwargs,
         )
         try:

@@ -34,3 +34,12 @@ export function splitDiff(text: string): FileDiff[] {
     return { path, text: part.join("\n") + (n < starts.length - 1 ? "\n" : "") };
   });
 }
+
+/** Where a hunk is, in words: "@@ -12,4 +15,6 @@ def total():" is line 15, in "def total():". */
+export function hunkPlace(header: string): { line: string; within: string } {
+  const found = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@ ?(.*)$/.exec(header.trim());
+  if (!found) return { line: header, within: "" };
+  // With nothing left on the new side, where it was is all there is to say.
+  const line = found[3] === "0" ? found[1] : found[2];
+  return { line: `Line ${line}`, within: found[4]!.trim() };
+}

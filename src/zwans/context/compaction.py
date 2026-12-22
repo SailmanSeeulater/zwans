@@ -6,12 +6,13 @@ present and the API would reject (or drop) them once that history is gone.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from zwans.context.calls import TimedCall, context_split, counted_input
 from zwans.context.tokens import approx_tokens
 from zwans.events import ContextCompacted, Event
 from zwans.messages import (
+    ContentBlock,
     ImageBlock,
     Message,
     RawBlock,
@@ -55,6 +56,12 @@ class Compactor:
         # The system prompt and tool definitions, guessed by the session: they go with every
         # request, but nothing has counted them yet in a session just opened.
         self.overhead = 0
+        # Told True as a summary starts being written and False once it's over, for a page
+        # that shows it: it can take a minute, and nothing else says what the wait is for.
+        self.on_work: Callable[[bool], None] | None = None
+        # What goes back in word for word after the summary, which may drop or blur it: the
+        # session's goal and what it has learned (session.py).
+        self.standing: Callable[[], str] | None = None
 
     @property
     def threshold(self) -> int:
@@ -94,7 +101,13 @@ class Compactor:
         if cut is None:
             return []
 
-        call, request = await self._summarize(messages[:cut])
+        if self.on_work is not None:
+            self.on_work(True)
+        try:
+            call, request = await self._summarize(messages[:cut])
+        finally:
+            if self.on_work is not None:
+                self.on_work(False)
         response = call.response
         assert response is not None
         context = context_split(SUMMARY_SYSTEM, [], request, counted_input(response))
@@ -104,9 +117,11 @@ class Compactor:
             return usage  # e.g. a refusal: carry on uncompacted
         removed = approx_tokens(messages)
         kept = [_without_thinking(message) for message in messages[cut:]]
-        summary_message = Message(
-            role="user", content=[TextBlock(text=SUMMARY_HEADER + summary)], turn=kept[0].turn
-        )
+        content: list[ContentBlock] = [TextBlock(text=SUMMARY_HEADER + summary)]
+        standing = self.standing() if self.standing is not None else ""
+        if standing:
+            content.append(TextBlock(text=standing))
+        summary_message = Message(role="user", content=content, turn=kept[0].turn)
         messages[:] = [summary_message, *kept]
         # Measured like `before`, which counts the system prompt and tools too: only the
         # messages changed.

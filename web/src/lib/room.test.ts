@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RoomLine, RoomStatus } from "./api";
-import { applyRoomMessage, EMPTY, hueOf, mentionAt, nextAgentName, type RoomState } from "./room";
+import { agentProblem, applyRoomMessage, askedBy, EMPTY, hueOf, mentionAt, nextAgentName, nextSpeaker, type RoomState } from "./room";
 
 const status: RoomStatus = {
   type: "room",
@@ -70,5 +70,32 @@ describe("room helpers", () => {
     expect(mentionAt("what does @b", ["Ada", "Bo"])).toEqual(["Bo"]);
     expect(mentionAt("no mention", ["Ada"])).toEqual([]);
     expect(mentionAt("@Bo", ["Bo"])).toEqual([]);
+  });
+
+  it("knows who speaks next, by a mention or by who has waited longest", () => {
+    const three = [{ name: "Ada" }, { name: "Bo" }, { name: "Cy" }];
+    expect(nextSpeaker(three, [])).toBe("Ada");
+    expect(nextSpeaker(three, [line("Ada", "Hi")])).toBe("Bo");
+    expect(nextSpeaker(three, [line("Ada", "@Ada here. @cy?")])).toBe("Cy");
+    expect(nextSpeaker(three, [line("Ada", "a"), line("Cy", "c"), line("Bo", "b")])).toBe("Ada");
+    expect(nextSpeaker(three, [line("Ada", "a"), line("User", "@Nobody")])).toBe("Bo");
+    expect(nextSpeaker([{ name: "Ada" }], [line("Ada", "alone")])).toBe("Ada");
+  });
+
+  it("says who asked for a line, only when they did", () => {
+    const lines = [line("Ada", "@Bo?"), line("Bo", "Yes."), line("Ada", "Good.")];
+    expect(askedBy(status.agents, lines, 1)).toBe("Ada");
+    expect(askedBy(status.agents, lines, 2)).toBeNull();
+    expect(askedBy(status.agents, lines, 0)).toBeNull();
+  });
+
+  it("finds what the server would refuse about the agents", () => {
+    const agent = (name: string, model = "m") => ({ name, model });
+    expect(agentProblem([agent("Ada"), agent("Bo")])).toBeNull();
+    expect(agentProblem([agent("Ada"), agent("ada")])).toEqual({ index: 1, why: "Two agents are called ada" });
+    expect(agentProblem([agent("")])?.why).toBe("Give every agent a name");
+    expect(agentProblem([agent("2b")])?.why).toContain("letter");
+    expect(agentProblem([agent("user")])?.why).toContain("you");
+    expect(agentProblem([agent("Ada", " ")])?.why).toBe("Choose a model for Ada");
   });
 });

@@ -238,6 +238,19 @@ export interface GoalInfo {
   max_rounds: number;
 }
 
+/** What a session is learning, or has learned (src/zwans/study.py). */
+export interface StudyInfo {
+  topic: string;
+  status: "active" | "finished" | "dropped";
+  questions: number;
+  answered: number;
+  /** Pages, files and repositories it has opened. */
+  sources: number;
+  findings: number;
+  /** Saved as a guide for later sessions. */
+  kept: boolean;
+}
+
 export interface SessionStatus {
   type: "status";
   id: string;
@@ -262,6 +275,8 @@ export interface SessionStatus {
   planning?: boolean;
   /** The session's goal (/goal), worked towards until the model marks it done; null for none. */
   goal?: GoalInfo | null;
+  /** What it's learning, or has (/study); null for nothing. */
+  study?: StudyInfo | null;
   /** The agent type the session works as (/agent), and the ones it could. */
   agent?: string | null;
   agents?: { name: string; description: string }[];
@@ -275,6 +290,8 @@ export interface SessionStatus {
   demo?: boolean;
   /** A conversation with no project folder and none of Zwans's tools. */
   chat?: boolean;
+  /** The older messages are being summarized right now. */
+  compacting?: boolean;
   /** Estimated context tokens that trigger a compaction. */
   compact_at?: number;
   /** What /redo would bring back: the turn the last undo took, and its prompt. */
@@ -505,6 +522,8 @@ export interface Summary {
   mean_tool_calls: number;
   tool_error_rate: number;
   mean_seconds: number;
+  /** Attempts that ended in an error, which count for nothing but their cost. */
+  errored?: number;
   planted_attempts?: number;
   planted_runs?: number;
 }
@@ -555,7 +574,7 @@ export interface Attempt {
   task: string;
   category: string;
   repeat: number;
-  status: "passed" | "failed" | "stopped";
+  status: "passed" | "failed" | "stopped" | "errored";
   stop_reason: string;
   dollars: number;
   model_calls: number;

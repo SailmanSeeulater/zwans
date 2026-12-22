@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { askedFor, buildCalls, cacheHitRate, costParts, latestTurnCall, uncachedCost } from "./calls";
+import { askedFor, buildCalls, cacheHitRate, contextTotal, costParts, grown, heldNow, justNow, latestTurnCall, uncachedCost } from "./calls";
 import type { RawEvent } from "./events";
 
 const HAIKU = { input: 0.1, output: 0.5, cache_write: 0.125, cache_read: 0.01 };
@@ -65,4 +65,50 @@ describe("buildCalls", () => {
     ]);
     expect(calls[0]!.subagent).toBe("Find the tests");
   });
+});
+
+describe("what a request is waiting on", () => {
+  const time = "2026-11-16T10:00:00.000Z";
+  const asked = { type: "turn_started", prompt: "One", time };
+  const call = { type: "model_call", stop_reason: "tool_use", tools: ["Bash", "Read"], context: split };
+  const want = (id: string) => ({ type: "tool_call_requested", call_id: id, name: "Bash", args: {} });
+  const got = (id: string, at?: string) => ({ type: "tool_result", call_id: id, content: "", time: at });
+
+  it("is asking until the reply, and again once every tool it asked for is back", () => {
+    const events: RawEvent[] = [asked];
+    expect(buildCalls(events).asking).toEqual({ since: Date.parse(time) });
+    events.push(call, want("a"), got("a"), want("b"));
+    expect(buildCalls(events).asking).toBeNull(); // the second one is still running
+    events.push(got("b", "2026-11-16T10:00:09.000Z"));
+    expect(buildCalls(events).asking).toEqual({ since: Date.parse("2026-11-16T10:00:09.000Z") });
+    events.push({ type: "turn_ended", stop_reason: "interrupted" });
+    expect(buildCalls(events).asking).toBeNull();
+  });
+});
+
+describe("what the context holds", () => {
+  const main = (context: object) => ({ type: "model_call", stop_reason: "end_turn", context });
+
+  it("says what each part gained since the call before", () => {
+    const { calls } = buildCalls([main(split), main({ ...split, messages: 90, tool_results: 40, tools: 150 })]);
+    expect(grown(calls)).toEqual({ system: 0, tools: 0, messages: 40, tool_results: 40 });
+    expect(grown(calls.slice(0, 1))).toEqual(split);
+  });
+
+  it("goes by a compaction's own count until the next call", () => {
+    const compacted = { type: "context_compacted", tokens_before: 2_000, tokens_after: 420, summary: "Notes." };
+    const events: RawEvent[] = [main({ ...split, tool_results: 1_600 }), compacted];
+    const held = heldNow(buildCalls(events))!;
+    expect(held.estimated).toBe(true);
+    expect(contextTotal(held.split)).toBe(420);
+    events.push(main(split));
+    expect(heldNow(buildCalls(events))).toEqual({ split, estimated: false });
+    expect(heldNow(buildCalls([]))).toBeNull();
+  });
+});
+
+it("tells what just happened from what an old session holds", () => {
+  expect(justNow(10_000, 11_000)).toBe(true);
+  expect(justNow(10_000, 60_000)).toBe(false);
+  expect(justNow(NaN, 60_000)).toBe(false);
 });

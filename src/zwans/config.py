@@ -164,6 +164,9 @@ class Config(BaseModel):
     # Offer web search and fetch. The Claude API runs its own (see web.py); other models get
     # WebFetch, and WebSearch when web_search says where to search (see tools/web_local.py).
     web: bool = True
+    # The Study tool, for learning a topic before working on it (study.py), and GitHub, for
+    # reading public repositories. Only with `web`.
+    study: bool = True
     web_search: WebSearchConfig | None = None
     # Offer GenerateImage, which makes a picture with the program this names. None doesn't.
     image_generation: ImageGenerationConfig | None = None

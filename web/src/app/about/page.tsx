@@ -1,4 +1,7 @@
+import { ChevronDown } from "lucide-react";
+import { CommandLine } from "@/components/CommandLine";
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 
 export const metadata: Metadata = { title: "Wtf is Zwans" };
 
@@ -56,7 +59,7 @@ const PARTS: { name: string; about: string }[] = [
   },
 ];
 
-/** The 56 built-in tools the model can call, grouped by what they're for. */
+/** The 58 built-in tools the model can call, grouped by what they're for. */
 const TOOLS: { group: string; tools: [string, string][] }[] = [
   {
     group: "Files",
@@ -135,7 +138,9 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
   {
     group: "The web",
     tools: [
+      ["Study", "Learn a topic from sources it opened, before working on it"],
       ["WebSearch", "Search the web"],
+      ["GitHub", "Search public repositories, and read their READMEs and files"],
       ["ImageSearch", "Find pictures on the web and show them in the chat"],
       ["WebFetch", "Fetch a page's content, or just the answer to a question about it"],
       ["Packages", "A package's latest versions, release notes and known vulnerabilities"],
@@ -146,62 +151,117 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
   },
 ];
 
+const TRY = [
+  { command: "zwans", what: "Chat in this folder" },
+  { command: 'zwans run "make the tests pass" -w path/to/project', what: "One task, from start to finish" },
+  { command: "zwans --mode auto", what: "Edits without asking" },
+  { command: 'zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b', what: "Two agents talk it over" },
+  { command: "zwans eval run --tasks evals/tasks --budget 5", what: "Measure it, for at most $5" },
+];
+
+/** The mark's three strokes, and what a turn does in each: how long it is, along the letter's
+ * hundred, and what the stroke stands for. */
+const STROKES = [
+  { d: "M5 5H19", name: "Reads", about: "the code, to see how it works" },
+  { d: "M19 5L5 19", name: "Changes", about: "it, once you've said yes" },
+  { d: "M5 19H19", name: "Proves", about: "it: the tests run, you see the diff" },
+];
+
+/** Names in a row, one chosen, with what's behind it underneath. They're radio buttons, so the
+ * page needs no script for it and the arrow keys go through them. */
+function Pick({ label, name, options }: { label: string; name: string; options: { title: string; count?: number; body: ReactNode }[] }) {
+  return (
+    <div className="pick" role="radiogroup" aria-label={label}>
+      {options.map((o, i) => (
+        <div key={o.title} className="pick-one">
+          <label>
+            <input type="radio" name={name} defaultChecked={i === 0} />
+            {o.title}
+            {o.count !== undefined && <span className="pick-count">{o.count}</span>}
+          </label>
+          <div className="pick-body">{o.body}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Fold({ title, now, children }: { title: string; now: string; children: ReactNode }) {
+  return (
+    <details className="fold">
+      <summary>
+        <span className="fold-title">{title}</span>
+        <span className="fold-now">{now}</span>
+        <ChevronDown className="fold-chev" size={16} aria-hidden="true" />
+      </summary>
+      <div className="fold-body">{children}</div>
+    </details>
+  );
+}
+
 export default function AboutPage() {
   const count = TOOLS.reduce((n, g) => n + g.tools.length, 0);
   return (
     <main className="page about">
       <h1>Wtf is Zwans</h1>
-      <p className="about-lede">
-        Zwans is a coding agent built from scratch, to use alongside Claude Code or instead of it. Give it a task in a
-        folder and it reads the code, makes the change, runs the tests and shows you the diff. It asks before it changes
-        anything, unless you tell it not to.
-      </p>
+      <p className="about-lede">A coding agent built from scratch. Give it a task in a folder.</p>
 
-      <h2>What it has</h2>
-      <div className="about-grid">
-        {PARTS.map((p) => (
-          <section key={p.name} className="panel glass">
-            <h3>{p.name}</h3>
-            <p className="muted">{p.about}</p>
-          </section>
-        ))}
+      <div className="strokes">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {STROKES.map((s) => (
+            <path key={s.name} className="stroke-bed" d={s.d} />
+          ))}
+          {STROKES.map((s) => (
+            <path key={s.name} className="stroke-light" d={s.d} pathLength={100} />
+          ))}
+        </svg>
+        <ol>
+          {STROKES.map((s) => (
+            <li key={s.name}>
+              <strong>{s.name}</strong> {s.about}
+            </li>
+          ))}
+        </ol>
       </div>
 
-      <h2>Tools ({count})</h2>
-      <p className="muted">
-        The model can call these. Turn some off to save context, or add more with MCP servers.
-      </p>
-      <div className="about-grid">
-        {TOOLS.map((g) => (
-          <section key={g.group} className="panel glass">
-            <h3>{g.group}</h3>
-            <dl className="about-tools">
-              {g.tools.map(([name, about]) => (
-                <div key={name}>
-                  <dt>
-                    <code>{name}</code>
-                  </dt>
-                  <dd className="muted">{about}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
-      </div>
+      <Pick label="What it has" name="part" options={PARTS.map((p) => ({ title: p.name, body: <p>{p.about}</p> }))} />
 
-      <h2>Try it</h2>
-      <pre className="about-try">
-        <code>
-          {`zwans                                   # chat in this folder
-zwans run "make the tests pass" -w path/to/project
-zwans --mode auto                       # edits without asking
-zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b
-zwans eval run --tasks evals/tasks      # measure it`}
-        </code>
-      </pre>
-      <p className="muted">
-        Press <span className="kbd">⌘K</span> (<span className="kbd">Ctrl K</span> off a Mac) to search, or start the demo there: a scripted session with real tools and
-        no API calls.
+      <div className="folds">
+        <Fold title={`${count} tools`} now="Read, Edit, Bash, RunTests, Browser...">
+          <Pick
+            label="Tools"
+            name="tools"
+            options={TOOLS.map((g) => ({
+              title: g.group,
+              count: g.tools.length,
+              body: (
+                <dl className="about-tools">
+                  {g.tools.map(([name, about]) => (
+                    <div key={name}>
+                      <dt>
+                        <code>{name}</code>
+                      </dt>
+                      <dd>{about}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ),
+            }))}
+          />
+        </Fold>
+        <Fold title="Try it" now="zwans, in any folder">
+          <div className="about-try">
+            {TRY.map(({ command, what }) => (
+              <div key={command}>
+                <p className="muted small">{what}</p>
+                <CommandLine command={command} />
+              </div>
+            ))}
+          </div>
+        </Fold>
+      </div>
+      <p className="muted about-end">
+        <span className="kbd">⌘K</span> or <span className="kbd">Ctrl K</span>, then “demo”: a scripted session with real tools and no API calls.
       </p>
     </main>
   );

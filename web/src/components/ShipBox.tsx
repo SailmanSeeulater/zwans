@@ -3,6 +3,8 @@
 import { Check, ExternalLink, GitBranch, GitPullRequest, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type GitInfo, type Shipped } from "@/lib/api";
+import { CommandLine } from "./CommandLine";
+import { Arrived, Burst } from "./Impact";
 
 interface Props {
   sessionId: string;
@@ -71,10 +73,17 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
   const label = !push ? "Commit" : pr && canPr ? "Commit, push and open PR" : "Commit and push";
 
   return (
-    <section className="ship" aria-label="Ship these changes">
+    <section className="ship" aria-label="Ship these changes" data-busy={busy || undefined} data-done={done ? "" : undefined}>
       <header className="ship-head">
-        <GitPullRequest size={15} aria-hidden="true" />
-        <strong>Ship these changes</strong>
+        <span className="burst-from">
+          <GitPullRequest size={15} aria-hidden="true" />
+          {done && done.steps.every((step) => step.ok) && (
+            <Arrived.Provider value>
+              <Burst />
+            </Arrived.Provider>
+          )}
+        </span>
+        <strong>{done ? (done.steps.every((step) => step.ok) ? "Shipped" : "Partly shipped") : "Ship these changes"}</strong>
         <button className="button button-quiet icon-button" onClick={onClose} aria-label="Close">
           <X size={14} aria-hidden="true" />
         </button>
@@ -86,7 +95,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
       )}
       {state && !state.repo && <p className="muted small">{state.problem}</p>}
       {done ? (
-        <div className="ship-done">
+        <div className="ship-done" role="status">
           <ul className="ship-steps">
             {done.steps.map((step) => (
               <li key={step.name} data-ok={step.ok || undefined}>
@@ -147,10 +156,11 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
                 Open a pull request into <span className="mono">{state.base || "the base branch"}</span>
                 {!state.github && state.remote && <span className="muted small"> · origin isn&apos;t on GitHub</span>}
                 {state.github && !state.gh && (
-                  <span className="muted small"> · install gh and run gh auth login</span>
+                  <span className="muted small"> · needs GitHub&apos;s gh, signed in</span>
                 )}
               </span>
             </label>
+            {state.github && !state.gh && <CommandLine command="gh auth login" />}
             <button className="button button-primary" disabled={busy || !ready || files.length === 0}>
               {busy ? "Working…" : label}
             </button>
@@ -158,7 +168,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
           </form>
         )
       )}
-      {problem && <p className="ship-problem small">{problem}</p>}
+      {problem && <p className="ship-problem small" role="alert">{problem}</p>}
     </section>
   );
 }
