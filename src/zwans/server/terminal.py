@@ -223,7 +223,7 @@ class Terminal:
         self._sinks.clear()
 
     async def _start(self) -> None:
-        master, slave = os.openpty()
+        master, slave = _open_pty()
         try:
             _set_size(master, self.cols, self.rows)
             process = await asyncio.create_subprocess_exec(
@@ -338,7 +338,8 @@ class Terminal:
         self._quiet = True
         try:
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(process.pid, signal.SIGHUP)
+                if sys.platform != "win32":  # always: a shell only starts elsewhere
+                    os.killpg(process.pid, signal.SIGHUP)
             if not await wait_exit(process, HANGUP_WAIT):
                 log.info("session %s's shell ignored SIGHUP; killing it", self.session_id)
             await kill_tree(process)
@@ -351,9 +352,16 @@ class Terminal:
             self._tell({"type": "exit", "code": process.returncode})
 
 
+def _open_pty() -> tuple[int, int]:
+    if sys.platform != "win32":  # always: there are no terminals on Windows, refused earlier
+        return os.openpty()
+    raise OSError("There are no terminals on Windows.")
+
+
 def _set_size(fd: int, cols: int, rows: int) -> None:
-    with contextlib.suppress(OSError):
-        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    if sys.platform != "win32":  # the block form, which type checkers on Windows skip
+        with contextlib.suppress(OSError):
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
 class Terminals:

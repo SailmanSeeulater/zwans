@@ -244,6 +244,8 @@ def _stop_background(home: Path) -> None:
 
 
 def _loaded() -> bool:
+    if sys.platform != "darwin":  # launchd's job: only macOS has one
+        return False
     return _launchctl("print", f"gui/{os.getuid()}/{LABEL}").returncode == 0
 
 

@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO, cast
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.auto_suggest import AutoSuggest, Suggestion
@@ -399,17 +399,21 @@ def _terminal_input(stream: TextIO, out: TextIO, echo: bool) -> Iterator[None]:
     if sys.platform != "win32":  # always, by now; it tells type checkers on Windows
         fd = stream.fileno()
         saved = termios.tcgetattr(fd)
-        hidden = not saved[3] & termios.ECHO  # asked inside Composer.typing_ahead()
-        changed = [*saved[:6], list(saved[6])]  # a copy of the control characters too
+        # The input and local flags are ints and the control characters a list; the stubs
+        # type every entry as either, so each is named with the type it has.
+        iflag, lflag = cast(int, saved[0]), cast(int, saved[3])
+        control = list(cast(list[Any], saved[6]))  # a copy, so `saved` restores as it was
+        hidden = not lflag & termios.ECHO  # asked inside Composer.typing_ahead()
         flags = termios.ECHO | termios.ICANON
         if echo:
             termios.tcflush(fd, termios.TCIFLUSH)
-            changed[0] |= termios.ICRNL
-            changed[3] |= flags
+            iflag |= termios.ICRNL
+            lflag |= flags
         else:
-            changed[0] &= ~termios.ICRNL
-            changed[3] &= ~flags
-            changed[6][termios.VMIN], changed[6][termios.VTIME] = 1, 0
+            iflag &= ~termios.ICRNL
+            lflag &= ~flags
+            control[termios.VMIN], control[termios.VTIME] = 1, 0
+        changed = [iflag, saved[1], saved[2], lflag, saved[4], saved[5], control]
         termios.tcsetattr(fd, termios.TCSANOW, changed)
         if hidden or not echo:
             _mark_pastes(out, not echo)

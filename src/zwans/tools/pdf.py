@@ -216,7 +216,9 @@ async def print_pdf(page_html: str, executor: Executor, args: PdfInput) -> bytes
                 page = await context.new_page()
                 await page.route("**/*", serve)
                 await page.goto(ORIGIN + PAGE, wait_until="load", timeout=TIMEOUT)
-                return await page.pdf(
+                # Typed as bytes, as Playwright's own types say, which mypy doesn't see
+                # where Playwright isn't installed.
+                pdf: bytes = await page.pdf(
                     format=args.paper,
                     landscape=args.landscape,
                     print_background=True,
@@ -225,6 +227,7 @@ async def print_pdf(page_html: str, executor: Executor, args: PdfInput) -> bytes
                     footer_template=FOOTER if args.page_numbers else "<span></span>",
                     margin={"top": "18mm", "bottom": "20mm", "left": "16mm", "right": "16mm"},
                 )
+                return pdf
             finally:
                 await browser.close()
     except PlaywrightError as exc:
