@@ -276,7 +276,8 @@ class Study:
             lines += ["", "Finished. What you understood:", self.summary]
             lines += [f"To use it: {self.use}"] if self.use else []
             lines += [f"Watch out for: {self.pitfalls}"] if self.pitfalls else []
-            lines += [f"Tried: {self.checked}"] if self.checked else []
+            told = "Tried" if self.ran else "Only read, not tried"
+            lines += [f"{told}: {self.checked}"] if self.checked else []
             lines += [f"Still unsure: {self.unsure}"] if self.unsure else []
         return "\n".join(lines)
 
@@ -341,7 +342,7 @@ class Study:
         for title, text in (
             ("How to use it", self.use),
             ("Watch out for", self.pitfalls),
-            ("What was tried", self.checked),
+            ("What was tried" if self.ran else "Only read, not tried", self.checked),
             ("Still unsure", self.unsure),
         ):
             if text:

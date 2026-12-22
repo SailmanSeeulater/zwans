@@ -458,6 +458,9 @@ def test_tried_means_something_ran() -> None:
     study.ran = 0
     with pytest.raises(StudyError, match="Nothing has been run"):
         study.finish(**FULL)
+    claimed = Study.from_dict({**study.as_dict(), "refusals": studies.MOST_REFUSALS})
+    assert claimed is not None and claimed.finish(**FULL)
+    assert "Only read, not tried" in claimed.guide(date(2026, 12, 22))
     study.saw("Bash", {"command": "python3 merge.py"})
     assert study.finish(**FULL) == []
 
