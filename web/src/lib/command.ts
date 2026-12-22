@@ -17,16 +17,26 @@ export function shellCommand(language: string, code: string): string | null {
 /** Whether a command can go in the person's terminal: what they see must be all there is, so
  * nothing with characters that don't show (control codes, zero-width and direction marks). */
 export function typable(command: string): boolean {
-  return command.trim().length > 0 && command.length <= MAX_COMMAND && !/[\p{C}\p{Zl}\p{Zp}]/u.test(command);
+  return command.trim().length > 0 && command.length <= MAX_COMMAND && !UNSEEN.test(command);
 }
 
-export type PartKind = "program" | "flag" | "text" | "plain" | "note";
+/** Control characters and direction marks, characters drawn as nothing, and any space but the
+ * plain one. The server checks the same (server/terminal.py, shows). */
+const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]|(?! )\p{Z}/u;
+
+/** The characters in a command outside plain ASCII, once each. Most are honest, as in a
+ * file's name; but the Cyrillic "с" in "сurl" looks just like the "c" it isn't. */
+export function unusual(command: string): string[] {
+  return [...new Set(command.match(/[^\x00-\x7f]/gu) ?? [])];
+}
+
+export type PartKind = "program" | "flag" | "text" | "plain";
 export interface Part {
   kind: PartKind;
   text: string;
 }
 
-const PIECES = /(\s+)|(#.*$)|("(?:[^"\\]|\\.)*"|'[^']*')|([^\s"']+)/g;
+const PIECES = /(\s+)|("(?:[^"\\]|\\.)*"|'[^']*')|([^\s"']+)/g;
 const JOINS = new Set(["|", "||", "&&", ";", "&"]);
 
 /** The command in parts. Joined back together they are the command exactly. */
@@ -42,10 +52,9 @@ export function commandParts(command: string): Part[] {
   for (const match of command.matchAll(PIECES)) {
     if (match.index > end) add("plain", command.slice(end, match.index)); // a lone quote
     end = match.index + match[0].length;
-    const [whole, space, note, quoted, word] = match;
+    const [whole, space, quoted, word] = match;
     const joined = match.index > 0 && !/\s/.test(command[match.index - 1] ?? "");
     if (space) add("plain", space);
-    else if (note && !joined) add("note", note);
     else if (quoted) {
       add("text", quoted);
       first = false;

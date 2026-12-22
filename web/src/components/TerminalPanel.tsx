@@ -13,8 +13,17 @@ interface Props {
   folder: string;
   /** Whether its tab is the one showing: it takes the keyboard when it comes into view. */
   shown: boolean;
-  /** A command to put at the prompt, and a number that goes up with each. */
-  typed?: { command: string; n: number } | null;
+  /** A command to put at the prompt. */
+  typed?: Typed | null;
+}
+
+/** A command on its way to the prompt. */
+export interface Typed {
+  command: string;
+  /** What had the keyboard when it was asked for. */
+  from: Element | null;
+  /** Called once the shell has it, or it can't have it. */
+  done: () => void;
 }
 
 type Problem = { text: string; retry: boolean } | null;
@@ -40,10 +49,9 @@ export function TerminalPanel({ sessionId, folder, shown, typed = null }: Props)
   const [exited, setExited] = useState<number | null | undefined>(undefined); // undefined: still running
   const [problem, setProblem] = useState<Problem>(null);
   const [connected, setConnected] = useState(false);
-  // The command last put at the prompt: waiting for the shell, there, or why it isn't.
-  const [placed, setPlaced] = useState<{ state: "waiting" | "there" | "refused"; why?: string } | null>(null);
+  // How putting a command at the prompt went: null for no problem, else why it isn't there.
+  const [placed, setPlaced] = useState<{ problem: string | null } | null>(null);
   const answer = useRef<((reply: { problem: string | null; busy: boolean }) => void) | null>(null);
-  const done = useRef(0); // the number of the last one, so a reconnect doesn't type it again
 
   useEffect(() => {
     let disposed = false;
@@ -191,16 +199,15 @@ export function TerminalPanel({ sessionId, folder, shown, typed = null }: Props)
     };
   }, [sessionId]);
 
-  // Put the command at the prompt once the shell is there. A shell that has just started may
-  // still be running its startup files, so it's tried for a few seconds before giving up.
+  // Put the command at the prompt once the shell is there and waiting at one. It may still be
+  // starting, so it's tried for a few seconds before giving up. It's over only once the shell
+  // has answered: a connection that drops first tries again, and nothing is ever typed twice.
   useEffect(() => {
-    if (!typed || !connected || typed.n === done.current) return;
-    done.current = typed.n;
+    if (!typed || !connected) return;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const send = () => {
       tries += 1;
-      setPlaced({ state: "waiting" });
       socket.current?.send(JSON.stringify({ type: "type", text: typed.command }));
     };
     answer.current = ({ problem, busy }) => {
@@ -208,8 +215,13 @@ export function TerminalPanel({ sessionId, folder, shown, typed = null }: Props)
         timer = setTimeout(send, TYPE_WAIT);
         return;
       }
-      setPlaced(problem ? { state: "refused", why: problem } : { state: "there" });
-      if (!problem) term.current?.focus();
+      setPlaced(problem ? { problem } : { problem: null });
+      // The keyboard goes along only if it was left where the press put it. Someone who has
+      // gone on to write a message must not have their Return land here.
+      const at = document.activeElement;
+      const left = !at || at === document.body || at === typed.from || host.current?.contains(at);
+      if (!problem && left) term.current?.focus();
+      typed.done();
     };
     timer = setTimeout(send, TYPE_WAIT);
     return () => {
@@ -256,14 +268,14 @@ export function TerminalPanel({ sessionId, folder, shown, typed = null }: Props)
           )}
         </div>
       )}
-      {placed && placed.state !== "waiting" && (
-        <div className="term-placed" data-state={placed.state} role="status">
-          {placed.state === "there" ? (
+      {placed && (
+        <div className="term-placed" data-state={placed.problem ? "refused" : "there"} role="status">
+          {placed.problem === null ? (
             <>
               Yours to run: press <span className="kbd">Return</span>
             </>
           ) : (
-            placed.why
+            placed.problem
           )}
         </div>
       )}

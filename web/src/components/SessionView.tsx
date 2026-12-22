@@ -50,7 +50,7 @@ import { JumpToLatest, typing } from "./Actions";
 import { FileChip, MediaSessionContext } from "./Media";
 import { ActivityStrip, ContextMeter } from "./Glance";
 import { ActivityPanel } from "./ActivityPanel";
-import { TerminalPanel } from "./TerminalPanel";
+import { TerminalPanel, type Typed } from "./TerminalPanel";
 import { TypeInTerminal } from "./CommandLine";
 import { StudyBar } from "./Study";
 import { WorkingLine, ZMark } from "./Working";
@@ -300,13 +300,13 @@ export function SessionView() {
   // A command someone asked to have at their terminal's prompt: its tab opens, and it goes
   // there once the shell is up (TerminalPanel.tsx).
   const [shelved, setShelved] = useState<string | null>(null); // a finished study put away
-  const [typed, setTyped] = useState<{ command: string; n: number } | null>(null);
+  const [typed, setTyped] = useState<(Typed & { id: string }) | null>(null); // for that session only
   const typeInTerminal = useCallback(
     (command: string) => {
       updatePane({ ...pane, open: true, active: TERMINAL });
-      setTyped((last) => ({ command, n: (last?.n ?? 0) + 1 }));
+      setTyped({ id, command, from: document.activeElement, done: () => setTyped(null) });
     },
-    [pane, updatePane],
+    [id, pane, updatePane],
   );
   // What the session has changed: asked for whenever it settles, and as tool calls finish
   // while the Changes tab is showing, so the list grows as the files do.
@@ -1453,7 +1453,7 @@ export function SessionView() {
                 sessionId={id}
                 folder={status.workspace}
                 shown={paneOpen && pane.active === TERMINAL}
-                typed={typed}
+                typed={typed?.id === id ? typed : null}
               />
             ) : undefined
           }

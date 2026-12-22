@@ -138,11 +138,18 @@ class SessionStore:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(SCHEMA)
-        have = {row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")}
-        with self._db:
-            for column, kind in LATER_COLUMNS.items():
-                if column not in have:
+        if self._missing_columns():
+            # Looked at again once nobody else can write: two requests opening it at once,
+            # as when a page loads after an update, would both try to add the same column.
+            self._db.execute("BEGIN IMMEDIATE")
+            with self._db:
+                for column in self._missing_columns():
+                    kind = LATER_COLUMNS[column]
                     self._db.execute(f"ALTER TABLE sessions ADD COLUMN {column} {kind}")
+
+    def _missing_columns(self) -> list[str]:
+        have = {row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")}
+        return [column for column in LATER_COLUMNS if column not in have]
 
     def close(self) -> None:
         self._db.close()

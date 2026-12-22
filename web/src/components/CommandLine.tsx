@@ -2,7 +2,7 @@
 
 import { SquareTerminal } from "lucide-react";
 import { createContext, useContext } from "react";
-import { commandParts, typable } from "@/lib/command";
+import { commandParts, typable, unusual } from "@/lib/command";
 import { CopyButton } from "./Actions";
 
 /** Puts a command at the prompt of the session's Terminal tab, for the person to run with
@@ -16,6 +16,7 @@ export const TypeInTerminal = createContext<((command: string) => void) | null>(
  */
 export function CommandLine({ command }: { command: string }) {
   const type = useContext(TypeInTerminal);
+  const odd = unusual(command);
   return (
     <div className="cmd" role="group" aria-label="Command to run">
       <span className="cmd-prompt" aria-hidden="true">
@@ -27,6 +28,11 @@ export function CommandLine({ command }: { command: string }) {
             {part.text}
           </span>
         ))}
+        {odd.length > 0 && (
+          <span className="cmd-odd">
+            Not plain letters: {odd.slice(0, 6).join(" ")} — check it&apos;s what it looks like.
+          </span>
+        )}
       </code>
       <span className="cmd-actions">
         <CopyButton text={command} label="Copy the command" />

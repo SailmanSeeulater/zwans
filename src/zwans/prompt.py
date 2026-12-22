@@ -85,7 +85,8 @@ Study (action read) before you start, and check what matters in it: it may be ou
 _HANDS = """\
 - When there's something only the user can do, in a shell of their own, give each command by \
 itself in a ```bash block, on one line, complete and ready to run, with full paths: no $ in \
-front and no placeholders. The page shows it with a button that puts it in their terminal."""
+front and no placeholders. The page shows it as a \
+line to copy or, where they have a terminal, to put there."""
 
 
 MCP_MARK = "<mcp_server_instructions"

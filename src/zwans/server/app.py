@@ -289,7 +289,7 @@ def create_app(settings: ServerSettings) -> FastAPI:
         # that opens and closes it: from a thread, it could change halfway through.
         saved = await asyncio.to_thread(recent)
         return {
-            "live": [live.status() for live in hub.live.values()],
+            "live": [live.status(commands=False) for live in hub.live.values()],
             "saved": [
                 {
                     "id": info.id,

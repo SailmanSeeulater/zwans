@@ -519,6 +519,9 @@
 .roll-ghost {
   visibility: hidden; /* holds the digit's place and its baseline */
 }
+.roll-digits > span::before {
+  content: attr(data-digit); /* drawn, not written: selecting or finding text skips them */
+}
 .roll-digits,
 .roll-mark {
   position: absolute;
@@ -721,21 +724,24 @@
   background: none;
   font-size: inherit;
   color: var(--ink);
-  white-space: pre;
-  overflow-x: auto;
-  scrollbar-width: none;
+  white-space: pre-wrap; /* all of it shows: what's cut off could be the part that matters */
+  overflow-wrap: anywhere;
+  padding-block: 6px;
+}
+.cmd-odd {
+  display: block;
+  font-family: var(--sans);
+  font-size: 12px;
+  color: var(--warn);
 }
 .cmd-text [data-part="program"] {
   font-weight: 700;
 }
 .cmd-text [data-part="flag"] {
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent), var(--ink) 25%);
 }
 .cmd-text [data-part="text"] {
   color: var(--ok);
-}
-.cmd-text [data-part="note"] {
-  color: var(--ink-2);
 }
 .cmd-actions {
   flex: none;
@@ -752,7 +758,7 @@
   border: 0;
   border-radius: 7px;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent), var(--ink) 40%); /* small text, on a tint */
   font: 600 12px/1 var(--sans);
   cursor: pointer;
   transition: background-color 0.15s ease, scale 0.5s var(--spring);
@@ -973,4 +979,8 @@
 }
 .study-step:has(> summary > .study-line) > summary > .tool-name {
   flex: none;
+}
+
+:is(.roll-ghost, .roll-mark)::before {
+  content: attr(data-mark);
 }

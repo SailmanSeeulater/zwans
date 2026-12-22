@@ -160,7 +160,9 @@ class LiveSession:
     def running(self) -> bool:
         return self.turn is not None and not self.turn.done()
 
-    def status(self) -> Message:
+    def status(self, commands: bool = True) -> Message:
+        """The session as it stands. Without `commands` it reads no files: the list of
+        sessions is asked for every few seconds, by every page."""
         info, opened = self.opened.info, self.opened
         return {
             "type": "status",
@@ -187,7 +189,7 @@ class LiveSession:
             "compacting": self.compacting,
             "budget": opened.budget.dollars if opened.budget else None,  # the cap, in $
             # Slash commands from Markdown files, and what's wrong with any that aren't.
-            **self._commands_status(),
+            **(self._commands_status() if commands else {}),
             "queued": list(opened.session.steering),  # sent mid-turn, not yet read
             "turns": opened.session.turn,
             "dollars": opened.meter.session_dollars,

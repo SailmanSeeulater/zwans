@@ -4,6 +4,8 @@ the session is open (server/terminal.py)."""
 import asyncio
 import json
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -18,7 +20,7 @@ from test_server import AUTH, TOKEN, Server
 from zwans.config import Config
 from zwans.providers.fake import FakeProvider
 from zwans.server.app import ServerSettings, create_app
-from zwans.server.terminal import Terminals, clamp, shell_env
+from zwans.server.terminal import Prompt, Terminals, clamp, shell_env
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="no terminals on Windows")
 
@@ -319,30 +321,115 @@ def test_a_restart_asked_as_the_session_closes_starts_nothing(
     assert "s1" not in terminals.by_session
 
 
-def test_a_command_from_the_page_waits_at_the_prompt_for_return(server: Server) -> None:
+# -- a command the page puts at the prompt
+
+
+def telling_shells() -> list[str]:
+    """The shells here that say when they're ready: zsh, and bash since 5.1."""
+    found = [shell for name in ("zsh", "bash") if (shell := shutil.which(name))]
+    old = b"version 3."  # macOS's own bash
+    return [
+        shell
+        for shell in found
+        if old not in subprocess.run([shell, "--version"], capture_output=True).stdout
+    ]
+
+
+@pytest.fixture(params=telling_shells())
+def placing(request: Any, server: Server, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """A terminal on such a shell at its first prompt, and a way to place a command there."""
+    monkeypatch.setenv("SHELL", request.param)
+    (tmp_path / ".zshrc").write_text("PS1='ready$ '\n")
+    (tmp_path / ".bash_profile").write_text("PS1='ready$ '\n")
     session_id = server.new_session(FakeProvider([]))
     ws = terminal(server, session_id)
-    try:
-        screen = Screen(ws)
-        screen.control("started")
-        screen.run("echo ready$((0))", 1)
-        ws.send_text(json.dumps({"type": "type", "text": "echo ty$((40+2))ped"}))
-        typed = screen.control("typed")
-        shown = screen.until(b"ped")
-        ws.send_bytes(b"\r")
-        ran = screen.until(b"ty42ped")
-        refused = []
-        for text in ("echo a\recho b", "echo \u202egnp.exe", "", 7):
-            ws.send_text(json.dumps({"type": "type", "text": text}))
-            refused.append(screen.control("typed")["problem"])
-        ws.send_bytes(b"sleep 30\r")
-        time.sleep(0.5)
-        ws.send_text(json.dumps({"type": "type", "text": "echo no"}))
-        busy = screen.control("typed")["problem"]
-    finally:
-        ws.__exit__(None, None, None)
+    screen = Screen(ws)
+    screen.control("started")
 
-    assert typed["problem"] is None
-    assert "ty42ped" not in shown and "ty42ped" in ran  # only Return ran it
-    assert all(refused)
-    assert "program is running" in busy
+    def place(text: object, patience: float = 5.0) -> str | None:
+        end = time.monotonic() + patience
+        while True:
+            ws.send_text(json.dumps({"type": "type", "text": text}))
+            reply = screen.control("typed")
+            problem: str | None = reply["problem"]
+            if problem is None or not reply["busy"] or time.monotonic() > end:
+                return problem
+            time.sleep(0.1)
+
+    screen.run("true", 1)
+    yield screen, place
+    ws.__exit__(None, None, None)
+
+
+def keys(screen: Screen, text: str, wait: float = 0.4) -> None:
+    screen.ws.send_bytes(text.encode())
+    time.sleep(wait)
+
+
+def test_a_command_from_the_page_waits_at_the_prompt_for_return(placing: Any) -> None:
+    screen, place = placing
+    assert place("echo ty$((40+2))ped") is None
+    time.sleep(0.5)
+    keys(screen, "\r")
+    printed = screen.until(b"ty42ped")
+    assert "$((40+2))" in printed  # shown first, and it took Return to run it
+
+
+@pytest.mark.parametrize("busy", ["read x", "sleep 20", "exec cat"])
+def test_nothing_is_placed_while_something_else_would_get_it(placing: Any, busy: str) -> None:
+    # `read` is the shell's own, and `exec` makes the program the shell: which program holds
+    # the terminal can't tell either from a prompt.
+    screen, place = placing
+    keys(screen, f"{busy}\r")
+    assert "busy" in str(place("yes please", patience=0.3))
+
+
+def test_nothing_is_added_to_a_line_someone_began(placing: Any) -> None:
+    screen, place = placing
+    keys(screen, "rm -rf ")
+    assert "already" in str(place("./build", patience=0.3))
+    keys(screen, "\x03")
+    assert place("echo one") is None
+    assert "already" in str(place("echo two", patience=0.3))  # nor to one placed before
+    keys(screen, "\x03")
+    keys(screen, "echo 'open\r")  # the rest of a string is wanted now
+    assert "already" in str(place("echo in", patience=0.3))
+
+
+def test_a_placed_command_is_text_whatever_its_letters_mean(placing: Any) -> None:
+    screen, place = placing
+    keys(screen, "bindkey -v 2>/dev/null || set -o vi\r")
+    keys(screen, "\x1b")  # vi's command mode, where letters are orders
+    assert "already" in str(place("kkvZZ", patience=0.3))
+    keys(screen, "\x03")
+    assert place("vim$((1+1)) notes") is None
+    keys(screen, "\r")
+    assert "vim2" in screen.until(b"vim2")
+
+
+def test_whats_hidden_in_a_command_keeps_it_out(placing: Any) -> None:
+    _, place = placing
+    hidden = ("echo a\recho b", "echo \u202egnp.exe", "a\u3164b", "a\u00a0b", "a\ufe0fb", "", 7)
+    assert all(place(text) for text in hidden)
+
+
+def test_a_shell_that_never_says_its_ready_is_left_alone(server: Server) -> None:
+    prompt = Prompt()
+    assert not prompt.speaks and not prompt.ready
+    prompt.printed(b"$ ")
+    assert not prompt.speaks
+
+
+def test_a_prompts_signals_are_read_across_pieces_and_an_editor_isnt_one() -> None:
+    prompt = Prompt()
+    for piece in (b"\x1b[?20", b"04h$ "):
+        prompt.printed(piece)
+    assert prompt.ready and not prompt.typed
+    prompt.pressed(b"\x1b[?1;2c")  # the terminal's own answer, not a key
+    assert not prompt.typed
+    prompt.pressed(b"vim\r")
+    prompt.printed(b"\x1b[?2004l\x1b[?1049h\x1b[?2004h")
+    assert not prompt.ready
+    prompt.pressed(b"ls")  # ahead of the next prompt
+    prompt.printed(b"\x1b[?1049l\x1b[?2004l\x1b[?2004h")
+    assert prompt.ready and prompt.typed

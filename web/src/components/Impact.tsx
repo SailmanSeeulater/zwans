@@ -16,15 +16,15 @@ export function Rolling({ value }: { value: string }) {
       {marks.map((mark, i) => (
         // Keyed from the right, so the ones stay the ones when the number gains a digit.
         <span key={marks.length - i} className="roll-place" aria-hidden="true">
-          <span className="roll-ghost">{mark}</span>
+          <span className="roll-ghost" data-mark={mark} />
           {/\d/.test(mark) ? (
             <span className="roll-digits" style={{ "--digit": mark } as CSSProperties}>
               {"0123456789".split("").map((digit) => (
-                <span key={digit}>{digit}</span>
+                <span key={digit} data-digit={digit} />
               ))}
             </span>
           ) : (
-            <span className="roll-mark">{mark}</span>
+            <span className="roll-mark" data-mark={mark} />
           )}
         </span>
       ))}
