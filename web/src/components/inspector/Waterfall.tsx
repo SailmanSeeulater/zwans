@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { askedFor, cacheHitRate, contextTotal, counted, startedAt, type ModelCall } from "@/lib/calls";
 import { pct, seconds, tokens } from "@/lib/format";
+import { useJustNow } from "./Feel";
 import { Empty, type InspectorProps } from "./Inspector";
 
 type Filter = "all" | "errors" | "slow";
@@ -60,7 +61,8 @@ export function Waterfall({ data }: InspectorProps) {
       </div>
 
       <div className="table-scroll">
-        <table className="table waterfall">
+        {/* Keyed by the turn, so another turn's calls draw themselves in. */}
+        <table key={turn} className="table waterfall">
           <thead>
             <tr>
               <th className="num">#</th>
@@ -106,9 +108,15 @@ function Row({ call: c, t0, span, timed }: { call: ModelCall; t0: number; span: 
   const left = timed ? ((startedAt(c) - t0) / span) * 100 : 0;
   const width = timed ? Math.max(((c.seconds * 1000) / span) * 100, 0.5) : 0;
   const wait = c.firstTokenSeconds !== null && c.seconds ? (c.firstTokenSeconds / c.seconds) * 100 : 0;
+  const fresh = useJustNow(c.endedAt);
   return (
-    <tr>
-      <td className="num mono muted">{c.n}</td>
+    <tr
+      title={`Stopped: ${c.stopReason} · cache write ${tokens(c.cacheWrite)} · out ${tokens(c.output)}`}
+      data-fresh={fresh || undefined}
+      data-failed={c.toolError || undefined}
+      style={{ "--start": (left / 100).toFixed(3) } as CSSProperties}
+    >
+      <td className="num mono muted wf-n">{c.n}</td>
       <td>
         <span className={c.toolError ? "status-failed" : ""}>{askedFor(c)}</span>
         {c.subagent && <div className="muted small">subagent: {c.subagent}</div>}

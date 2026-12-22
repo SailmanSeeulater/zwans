@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitDiff } from "./diff";
+import { hunkPlace, splitDiff } from "./diff";
 
 const A = "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n-def total(v):\n+def sum_values(v):\n     return sum(v)\n";
 const B = "--- a/pkg/report.py\n+++ b/pkg/report.py\n@@ -1 +1 @@\n-from calc import total\n+from calc import sum_values\n";
@@ -34,5 +34,14 @@ describe("splitDiff", () => {
     expect(splitDiff("(The diff is too large to show.)")).toEqual([
       { path: "", text: "(The diff is too large to show.)" },
     ]);
+  });
+});
+
+describe("hunkPlace", () => {
+  it("reads a hunk's header as a line and what it's in", () => {
+    expect(hunkPlace("@@ -12,4 +15,6 @@ def total():")).toEqual({ line: "Line 15", within: "def total():" });
+    expect(hunkPlace("@@ -1 +1 @@")).toEqual({ line: "Line 1", within: "" });
+    expect(hunkPlace("@@ -7,3 +0,0 @@")).toEqual({ line: "Line 7", within: "" });
+    expect(hunkPlace("not one")).toEqual({ line: "not one", within: "" });
   });
 });

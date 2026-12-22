@@ -7,7 +7,7 @@
  */
 import { useMemo } from "react";
 import { Decoration, Diff, Hunk, markEdits, parseDiff, tokenize, type FileData, type HunkTokens } from "react-diff-view";
-import { splitDiff } from "@/lib/diff";
+import { hunkPlace, splitDiff } from "@/lib/diff";
 
 /** Word-level edit marks cost a diff per changed block; skip them on very long files. */
 const MARK_EDITS_MAX_LINES = 800;
@@ -57,12 +57,18 @@ function OneFile({ text }: { text: string }) {
   return (
     <Diff viewType="unified" diffType={file.type} hunks={file.hunks} tokens={tokens} className="diff-table" gutterType="default">
       {(hunks) =>
-        hunks.flatMap((hunk, i) => [
-          <Decoration key={`head-${i}`} className="diff-hunk-head">
-            {hunk.content}
-          </Decoration>,
-          <Hunk key={`hunk-${i}`} hunk={hunk} />,
-        ])
+        hunks.flatMap((hunk, i) => {
+          const { line, within } = hunkPlace(hunk.content);
+          return [
+            <Decoration key={`head-${i}`} className="diff-hunk-head">
+              <span title={hunk.content}>
+                {line}
+                {within && <span className="diff-within"> in {within}</span>}
+              </span>
+            </Decoration>,
+            <Hunk key={`hunk-${i}`} hunk={hunk} />,
+          ];
+        })
       }
     </Diff>
   );

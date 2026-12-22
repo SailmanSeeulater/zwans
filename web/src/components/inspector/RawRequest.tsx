@@ -1,10 +1,11 @@
 "use client";
 
-import { Copy, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, Check, Copy, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type LastRequest } from "@/lib/api";
 import { contextTotal } from "@/lib/calls";
 import { tokens } from "@/lib/format";
+import { lessMotion } from "./Feel";
 import { Empty, type InspectorProps } from "./Inspector";
 
 type Part = "all" | "system" | "tools" | "messages" | "settings";
@@ -16,7 +17,8 @@ export function RawRequest({ sessionId, data }: InspectorProps) {
   const [request, setRequest] = useState<Record<string, unknown> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [part, setPart] = useState<Part>("all");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const code = useRef<HTMLOListElement>(null);
   const [version, setVersion] = useState(0);
   const callCount = data.calls.length;
 
@@ -44,6 +46,16 @@ export function RawRequest({ sessionId, data }: InspectorProps) {
     return { [part]: request[part] };
   }, [request, part]);
   const lines = useMemo(() => (shown ? JSON.stringify(shown, null, 2).split("\n") : []), [shown]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 1_500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  // Another part starts from its top, not from where the last one was scrolled to.
+  useEffect(() => {
+    if (code.current) code.current.scrollTop = 0;
+  }, [part]);
 
   if (problem) return <div className="notice notice-bad">{problem}</div>;
   if (!request) return <Empty>No request yet. This shows the last one Zwans sent, once there is one.</Empty>;
@@ -75,9 +87,28 @@ export function RawRequest({ sessionId, data }: InspectorProps) {
   ];
 
   const copy = async () => {
-    await navigator.clipboard.writeText(JSON.stringify(request, null, 2));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(request, null, 2));
+      setCopied("yes");
+    } catch {
+      setCopied("no"); // the browser can refuse, and there's no clipboard on a plain http page
+    }
+  };
+
+  // The next breakpoint below the middle of what's showing, or the first again after the last.
+  const breaks = lines.filter((line) => line.includes('"cache_control"')).length;
+  const toNextBreak = () => {
+    const box = code.current;
+    if (!box) return;
+    const middle = box.scrollTop + box.clientHeight / 2 + 4;
+    const marks = [...box.querySelectorAll<HTMLElement>(".breakpoint")];
+    const top = (mark: HTMLElement) => mark.offsetTop - box.offsetTop;
+    const next = marks.find((mark) => top(mark) > middle) ?? marks[0];
+    if (!next) return;
+    box.scrollTo({ top: top(next) - box.clientHeight / 2, behavior: lessMotion() ? "auto" : "smooth" });
+    for (const mark of marks) mark.classList.remove("breakpoint-lit");
+    void next.offsetWidth; // lights it again when it's the only one
+    next.classList.add("breakpoint-lit");
   };
 
   return (
@@ -107,10 +138,10 @@ export function RawRequest({ sessionId, data }: InspectorProps) {
         </div>
         <div className="row">
           <button className="button" onClick={() => void copy()}>
-            <Copy size={14} aria-hidden="true" />
-            {copied ? "Copied" : "Copy as JSON"}
+            {copied === "yes" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+            <span role="status">{copied === "yes" ? "Copied" : copied === "no" ? "Couldn't copy" : "Copy as JSON"}</span>
           </button>
-          <button className="button button-quiet" onClick={() => setVersion((v) => v + 1)} title="Load it again">
+          <button className="button button-quiet" onClick={() => setVersion((v) => v + 1)} title="Load it again" aria-label="Load it again">
             <RefreshCw size={14} aria-hidden="true" />
           </button>
         </div>
@@ -120,9 +151,15 @@ export function RawRequest({ sessionId, data }: InspectorProps) {
       </aside>
       <section className="panel glass code-panel">
         <div className="row small muted" style={{ marginBottom: 8 }}>
-          <span className="breakpoint-mark" /> Cache breakpoint: the cache covers everything up to here
+          <span className="breakpoint-mark" /> <span style={{ flex: 1 }}>The cache covers everything up to a marked line</span>
+          {breaks > 0 && (
+            <button className="button button-quiet button-small" onClick={toNextBreak}>
+              <ArrowDown size={12} aria-hidden="true" />
+              {breaks === 1 ? "Go to it" : `Next of ${breaks}`}
+            </button>
+          )}
         </div>
-        <ol className="code-lines">
+        <ol className="code-lines" ref={code} tabIndex={0} aria-label="The request, as JSON">
           {lines.map((line, i) => (
             <li key={i} className={line.includes('"cache_control"') ? "breakpoint" : undefined}>
               <code>{line}</code>

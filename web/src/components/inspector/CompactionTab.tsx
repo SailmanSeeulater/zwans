@@ -1,80 +1,50 @@
 "use client";
 
+import { ChevronDown, RotateCcw } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import type { RunListing } from "@/lib/api";
 import { compareLink, findPair } from "@/lib/evalHints";
 import { dollars, pct, seconds, tokens } from "@/lib/format";
-import { contextTotal, latestTurnCall } from "@/lib/calls";
+import { contextTotal, heldNow, type Compaction, type UnderTheHood } from "@/lib/calls";
+import { pressed } from "@/lib/press";
 import { Markdown } from "../Markdown";
 import { useApi } from "../useApi";
+import { FillingTicks, Ticks } from "./Feel";
 import type { InspectorProps } from "./Inspector";
 
-/** Draft 13: each compaction, what it kept, and the summary the model wrote. */
+/** Draft 13: how near the next compaction is, then each one so far: the line drawn across the
+ * conversation where it happened, opening to what it cost and the summary the model wrote. */
 export function CompactionTab({ data, status }: InspectorProps) {
   const { data: runs } = useApi<RunListing[]>("/api/evals");
   const compactAt = status?.compact_at ?? 200_000;
   const pair = runs ? findPair(runs, "default", "compact-20k") : null;
-  const latest = latestTurnCall(data.calls);
-  const now = latest ? contextTotal(latest.context) : 0;
+  const held = heldNow(data);
+  const now = held ? contextTotal(held.split) : 0;
+  const share = now / compactAt;
+  const { compactions } = data;
 
   return (
     <div className="inspect-stack">
-      {data.compactions.length === 0 && (
-        <section className="panel glass">
-          <h1 style={{ marginTop: 0 }}>No compaction yet</h1>
-          <p className="muted">
-            When the context passes {compactAt.toLocaleString()} tokens, Zwans asks the model to write handoff notes for
-            the older messages, then carries on with the notes and the most recent messages word for word.
+      <section className="panel glass">
+        <h1 style={{ margin: 0 }}>
+          {compactions.length === 0 ? "No compaction yet" : `Compacted ${compactions.length === 1 ? "once" : `${compactions.length} times`}`}
+        </h1>
+        <p className="muted small">
+          {tokens(now)} of {tokens(compactAt)} tokens: {share > 0 && share < 0.01 ? "under 1%" : pct(share)} of the way to{" "}
+          {compactions.length === 0 ? "the first" : "the next"}.
+        </p>
+        <FillingTicks share={share} />
+        {compactions.length === 0 && (
+          <p className="muted small compact-how">
+            When it fills, the model writes notes on the older messages. Zwans carries on with those and the latest messages,
+            word for word. Each time shows here, with its notes.
           </p>
-          <div className="meter" style={{ marginTop: 12 }} role="img" aria-label="How close the context is to compacting">
-            <span style={{ width: `${Math.min(now / compactAt, 1) * 100}%`, background: "var(--accent)" }} />
-          </div>
-          <p className="muted small">
-            {tokens(now)} of {tokens(compactAt)} · {pct(now / compactAt)}
-          </p>
-        </section>
-      )}
+        )}
+      </section>
 
-      {data.compactions.map((c, i) => {
-        const next = data.calls.find((call) => call.n === c.beforeCall);
-        const widest = Math.max(c.tokensBefore, c.tokensAfter, 1);
-        return (
-          <div key={i} className="inspect-grid">
-            <section className="panel glass">
-              <h1 style={{ marginTop: 0 }}>Compacted before call {c.beforeCall}</h1>
-              <p className="muted">
-                In turn {c.turn} the context reached about {c.tokensBefore.toLocaleString()} tokens, past the{" "}
-                {compactAt.toLocaleString()} limit, so Zwans asked the model to summarize the older messages.
-              </p>
-              <div className="squeeze">
-                <span className="stat-label">Before</span>
-                <div className="squeeze-bar" style={{ width: `${(c.tokensBefore / widest) * 100}%` }}>
-                  <span style={{ flex: 3, background: "var(--s3)" }}>Older messages</span>
-                  <span style={{ flex: 1, background: "var(--s4)", color: "var(--on-s4)" }}>Recent</span>
-                </div>
-                <span className="mono">{c.tokensBefore.toLocaleString()}</span>
-                <span className="stat-label">After</span>
-                <div className="squeeze-bar" style={{ width: `${(c.tokensAfter / widest) * 100}%` }}>
-                  <span style={{ flex: 1, background: "var(--accent)", color: "var(--accent-ink)" }}>Summary</span>
-                  <span style={{ flex: 1, background: "var(--s4)", color: "var(--on-s4)" }}>Recent</span>
-                </div>
-                <span className="mono">{c.tokensAfter.toLocaleString()}</span>
-              </div>
-              <p className="muted small">
-                {c.call
-                  ? `The summary took 1 model call: ${seconds(c.call.seconds)}, ${dollars(c.call.dollars)}. `
-                  : ""}
-                The cached prefix changes here, so the next call writes the cache again
-                {next ? `: call ${next.n} wrote ${tokens(next.cacheWrite)} tokens and read ${tokens(next.cacheRead)}.` : "."}
-              </p>
-            </section>
-            <aside className="panel glass inspect-side">
-              <h3>The summary the model wrote</h3>
-              {c.summary ? <Markdown text={c.summary} /> : <p className="muted">Not recorded for this session.</p>}
-            </aside>
-          </div>
-        );
-      })}
+      {/* The latest first, and open: it's the one someone comes to read. */}
+      {compactions.map((c, i) => <One key={i} compaction={c} data={data} compactAt={compactAt} latest={i === compactions.length - 1} />).reverse()}
 
       {pair && (
         <section className="panel glass">
@@ -91,5 +61,52 @@ export function CompactionTab({ data, status }: InspectorProps) {
         </section>
       )}
     </div>
+  );
+}
+
+function One({ compaction: c, data, compactAt, latest }: { compaction: Compaction; data: UnderTheHood; compactAt: number; latest: boolean }) {
+  const [plays, setPlays] = useState(0);
+  const { lighter } = pressed(c.tokensBefore, c.tokensAfter);
+  const next = data.calls.find((call) => call.n === c.beforeCall);
+  return (
+    <details className="panel glass compaction" open={latest}>
+      <summary>
+        <span className="compaction-turn mono muted">turn {c.turn}</span>
+        <Ticks key={plays} before={c.tokensBefore} after={c.tokensAfter} fall={latest || plays > 0} />
+        <span className="compaction-text">
+          {c.tokensBefore > c.tokensAfter && `${c.tokensBefore.toLocaleString()} → `}
+          <strong>{c.tokensAfter.toLocaleString()}</strong> tokens
+          {lighter > 0 && <span className="hood-lighter">{lighter}% lighter</span>}
+        </span>
+        <ChevronDown size={14} className="compaction-chev" aria-hidden="true" />
+      </summary>
+      <div className="compaction-body">
+        <div className="compaction-summary">
+          <h3>The notes the model wrote</h3>
+          {c.summary ? <Markdown text={c.summary} /> : <p className="muted">Not recorded for this session.</p>}
+        </div>
+        <aside className="small muted">
+          <p>
+            {/* One that was asked for with /compact comes at any size. */}
+            {c.tokensBefore >= compactAt ? `The context had passed ${tokens(compactAt)} tokens.` : `The context held about ${tokens(c.tokensBefore)} tokens.`}{" "}
+            Each line above is a slice of it, and those still standing are what was kept.
+          </p>
+          {c.call && (
+            <p>
+              Writing the notes took one model call: {seconds(c.call.seconds)}
+              {c.call.dollars !== null && `, ${dollars(c.call.dollars)}`}.
+            </p>
+          )}
+          <p>
+            {next
+              ? `The cache starts again here: call ${next.n} wrote ${tokens(next.cacheWrite)} tokens to it and read ${tokens(next.cacheRead)}.`
+              : "The cache starts again here, with the next call."}
+          </p>
+          <button className="button button-quiet button-small" onClick={() => setPlays((n) => n + 1)}>
+            <RotateCcw size={12} aria-hidden="true" /> See it again
+          </button>
+        </aside>
+      </div>
+    </details>
   );
 }

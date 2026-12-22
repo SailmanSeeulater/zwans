@@ -3,13 +3,17 @@ import {
   ACTIVITY,
   CHANGES,
   clampWidth,
+  columnShift,
   DEFAULT_PANE,
+  dragTo,
   HOOD,
   MAX_PAGES,
   MIN_MAIN,
   MIN_WIDTH,
   restore,
+  SHUT_PAST,
   tabLabel,
+  tabName,
   TERMINAL,
   toUrl,
   withNewPage,
@@ -126,5 +130,35 @@ describe("tabs", () => {
     expect(withoutPage({ ...state, active: "c" }, "c").active).toBe("b");
     expect(withoutPage(state, "a").active).toBe("b"); // another tab closing leaves the view alone
     expect(withoutPage({ ...state, pages: pages.slice(0, 1), active: "a" }, "a").active).toBe(HOOD);
+  });
+});
+
+describe("dragTo", () => {
+  it("stops at the narrowest, and shuts only when pushed well past it", () => {
+    expect(dragTo(400, 1_200)).toEqual({ width: 400, stopped: false, shut: false });
+    expect(dragTo(MIN_WIDTH - 40, 1_200)).toEqual({ width: MIN_WIDTH, stopped: true, shut: false });
+    expect(dragTo(MIN_WIDTH - SHUT_PAST - 1, 1_200)).toEqual({ width: MIN_WIDTH, stopped: true, shut: true });
+  });
+
+  it("stops where the conversation needs the rest", () => {
+    expect(dragTo(1_100, 1_200)).toEqual({ width: 780, stopped: true, shut: false });
+  });
+});
+
+describe("columnShift", () => {
+  it("is half the pane where the column fits either way, and less where it doesn't", () => {
+    expect(columnShift(880, 320, 780)).toBe(160);
+    expect(columnShift(600, 320, 780)).toBe(70);
+    expect(columnShift(420, 320, 780)).toBe(0);
+  });
+});
+
+describe("tabName", () => {
+  it("calls a page on this machine by its port, and any other by its address", () => {
+    expect(tabName("http://localhost:3000/")).toBe(":3000");
+    expect(tabName("http://localhost:3000/about/")).toBe(":3000/about");
+    expect(tabName("https://localhost/")).toBe("localhost");
+    expect(tabName("https://example.com/docs")).toBe("example.com/docs");
+    expect(tabName("")).toBe("New tab");
   });
 });
