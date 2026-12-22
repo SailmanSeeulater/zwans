@@ -1,39 +1,79 @@
 # Zwans
 
-A coding agent built from scratch: the loop that calls the model, the tools it uses, and
-(in later phases) the sandbox and the evals that prove it works. See [SPEC.md](SPEC.md) for
-the full plan.
+A coding agent you own, built from scratch: the loop that calls the model, the tools it
+uses, the permission checks, the sandboxes, and the evals that show how well it works. It
+reads, searches and edits a project, runs its tests, and asks before it changes anything
+unless you allow more. It works with Claude and with any model behind an OpenAI-compatible
+API, including local ones through Ollama. See [SPEC.md](SPEC.md) for the full plan.
 
-**Status:** Phases 0 to 6 are done, and Phase 7 (its own runtime and hardening) is under way,
-with the Linux jail and a Seatbelt sandbox on macOS. Zwans reads, searches and edits a
-project, runs its tests, and asks before changing anything unless you loosen its policy. It
-saves, resumes and compacts sessions, caches prompts, and runs commands on your machine, in
-Docker or in a sandbox. It works with Claude and with any model behind an OpenAI-compatible
-API, local ones included. Hooks, skills, MCP servers (with their interactive views) and
-subagents extend it. A web UI and a desktop app show sessions, chats and eval runs, and evals
-measure it against Claude Code and Codex.
+**Status:** Phases 0 to 6 are done. Phase 7 (its own runtime and hardening) is under way,
+with a jail on Linux and a Seatbelt sandbox on macOS.
 
-**Recently added:** 56 built-in tools, among them a language server client, PDFs and notebooks, data files and charts,
-databases, logs, profiling and coverage, a browser, video, Git history and bisect, ports,
-containers and CI. Plan mode, `/loop` until a check passes, `/goal` until the agent says it's done, `/budget`, `/compact`, `/btw` for a side question and your own
-slash commands. Races between two models, rooms of agents talking to each other, handing a
-stuck local session to Claude, steering a turn while it runs, shipping a session's work as a
-pull request, and replays to share. In the web UI: chats with no project, a Changes tab, live
-previews of a dev server, a Usage page, Settings, notifications, and a mode toggle.
+![The home screen: watch the demo, just chat, or pick a folder and describe the task](docs/screenshots/landing.png)
+
+## What's in it
+
+- **Models:** Claude (Opus 5.5 by default), any OpenAI-compatible API, and local models.
+  `zwans recommend` picks a local model that fits this machine, and a stuck local session
+  can be handed to Claude.
+- **Tools:** 56 built in. Files and edits, search, the shell and background jobs, a
+  language server client, PDFs and notebooks, data files and charts, databases, logs,
+  profiling and coverage, a browser, web search, pictures from the web and generated on
+  this machine, GIFs and video, Git history and bisect, ports, containers and CI.
+- **Safety:** Read-only, Ask and Auto modes, policy rules, a check before each command,
+  and commands run on your machine, in Docker, in a Seatbelt sandbox (macOS) or in a jail
+  (Linux).
+- **Sessions:** saved, resumed, forked and rewound, with checkpoints, undo and redo,
+  compaction for long ones, prompt caching, export and import, and replays to share.
+- **Commands:** plan mode, `/loop` until a check passes, `/goal` until it's done,
+  `/budget`, `/compact`, `/btw` for a side question, and your own slash commands.
+- **Extending it:** hooks, skills, MCP servers (with their interactive views), subagents,
+  and running inside a LangGraph workflow.
+- **Several agents:** races between two models on the same task, rooms of agents talking
+  to each other, and shipping a session's work as a pull request.
+- **Web UI and desktop app:** sessions and chats; a side pane with *Under the hood* (what's
+  in context and what each model call cost), *Changes*, *Activity* (where it runs and the
+  live output of its commands and jobs) and *Terminal* (your own shell in the project);
+  pages beside the conversation, such as your dev server, reloading as files change; a
+  Usage page, Settings, notifications and fourteen themes.
+- **Evals:** five suites, 72 tasks (starter, hard, expert, long, prompt injection), run
+  against Claude Code and Codex too, with a leaderboard ranked by pass rate, then cost.
 
 How Zwans compares with OpenCode, feature by feature, and what it took from it (language
 servers, primary agents, shell lines in commands, `/init`): [docs/opencode.md](docs/opencode.md).
 
+## How it's tested
+
+- **Tests:** over 1,700 Python tests and over 200 web tests, plus ruff, mypy, TypeScript and
+  eslint, all run before each change lands on main (see [Development](#development)).
+  Changes that matter are also reviewed, and tried by hand in the web UI and the desktop
+  app.
+- **Evals:** the numbers behind each claim are in [docs/findings.md](docs/findings.md).
+  - On the starter suite with Opus 5.5, Zwans and Claude Code both pass every task, and
+    Zwans is 12% cheaper and 29% faster per attempt. Zwans had one attempt per task there
+    and Claude Code three, so its numbers are the noisier ones.
+  - Prompt caching cuts cost by 57% on Haiku 5.5 and 61% at Opus 5.5 prices.
+  - The Linux jail starts 9 to 29 times faster than Docker, at the same pass rate.
+  - One run misleads: a single attempt per task put Sonnet's hard-tier pass rate at 83%.
+    Comparisons are repeated before they count.
+
 ## Screenshots
 
-A session fixing a bug: thinking, tool calls, the edit's diff, and what each model call
-cost in the panel on the right.
+These come from the built-in demo, which replays a scripted model: nothing is sent to a
+model and nothing is charged, but the tools really run, in a copy of a small project.
 
-![A Zwans session in the web UI fixing an invoice bug](docs/screenshots/session.png)
+A session fixing a bug: the tool calls, the edit's diff, and what each model call cost in
+the side pane:
+
+![A Zwans session fixing a calculator bug, with Under the hood in the side pane](docs/screenshots/session.png)
 
 Before a change, Zwans asks, and shows the diff it would make:
 
 ![Zwans asking before an edit, with the diff it would make](docs/screenshots/approval.png)
+
+The Activity tab: where the session runs, and the output of each command it ran:
+
+![The Activity tab: the session's environment and its commands' output](docs/screenshots/activity.png)
 
 The evals leaderboard ranks everything run on the same tasks by pass rate, then cost, with
 a 95% range for each:
@@ -2018,9 +2058,8 @@ one says so. A session that was open when the server stopped is resumed when you
   (see [Forks](#forks)).
 - **Keyboard:** ⌘K (Ctrl+K) searches sessions, views and commands from any page; Enter sends,
   Shift+Enter adds a line; Esc stops the turn; `/` goes to the message box; `J` jumps to the
-  latest message; ⌘B (Ctrl+B) shows or hides the sidebar and `⌘\` (`Ctrl+\`) the side pane; `?`
-  lists these. Tab completes a
-  slash command.
+  latest message; ⌘B (Ctrl+B) shows or hides the sidebar and `⌘\` (`Ctrl+\`) the side pane (in the
+  terminal, Ctrl+B is the shell's); `?` lists these. Tab completes a slash command.
 - **Changes:** the side pane's *Changes* tab, with a count of files, lists every file the
   session changed since it started, commands' edits included, marked added, changed or
   deleted with their `+`/`−` counts; click one for its diff. Below, *Put back to before a turn*
