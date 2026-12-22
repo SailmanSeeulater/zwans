@@ -18,6 +18,7 @@ from zwans.providers.anthropic import (
     describe_api_error,
     message_param,
     sources_note,
+    to_response,
     tool_param,
 )
 from zwans.providers.base import ModelResponse, ProviderError, ServerBlock
@@ -451,3 +452,29 @@ def test_a_rejected_credential_names_the_variable_in_use(mode: str, variable: st
         asyncio.run(_collect(provider))
 
     assert str(raised.value) == f"Claude rejected {variable}. Check its value."
+
+
+@pytest.mark.parametrize(
+    ("details", "told"),
+    [
+        (None, ""),
+        (SimpleNamespace(type="refusal", category="cyber"), "cyber"),
+        (SimpleNamespace(type="refusal", category=None), ""),
+        (SimpleNamespace(type="end_turn"), ""),  # as newer versions of the library have it
+    ],
+)
+def test_only_a_refusals_details_are_told(details: SimpleNamespace | None, told: str) -> None:
+    usage = {"input_tokens": 1, "output_tokens": 1}
+    message = BetaMessage.model_validate(
+        {
+            "id": "m1",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-haiku-5-5",
+            "content": [],
+            "stop_reason": "end_turn",
+            "usage": usage,
+        }
+    )
+    object.__setattr__(message, "stop_details", details)
+    assert to_response(message).stop_detail == told

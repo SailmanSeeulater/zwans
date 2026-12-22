@@ -260,11 +260,13 @@ def describe_api_error(exc: anthropic.APIStatusError, plan_token: bool) -> str:
 
 def to_response(message: BetaMessage) -> ModelResponse:
     usage = message.usage
-    details = message.stop_details
+    # Only a refusal's details have a category. Newer versions of the library (2.25 does) give
+    # every other ending details of its own.
+    category = getattr(message.stop_details, "category", None)
     return ModelResponse(
         content=convert_content([block.to_dict(mode="json") for block in message.content]),
         stop_reason=message.stop_reason or "end_turn",
-        stop_detail=(details.category or "") if details else "",
+        stop_detail=str(category or ""),
         model=message.model,
         input_tokens=usage.input_tokens,
         output_tokens=usage.output_tokens,
