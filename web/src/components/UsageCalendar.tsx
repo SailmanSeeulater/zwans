@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import { calendarGrid, dayLabel, type Cell, type UsageCalendar as Data } from "@/lib/calendar";
 import { dollars, plural, tokens } from "@/lib/format";
+import { Scrub } from "./LeaderboardView";
 
 const ROWS = ["Mon", "", "Wed", "", "Fri", "", ""];
 
@@ -10,6 +11,18 @@ const ROWS = ["Mon", "", "Wed", "", "Fri", "", ""];
 export function UsageCalendar({ data, measure }: { data: Data; measure: "tokens" | "dollars" }) {
   const grid = useMemo(() => calendarGrid(data, measure), [data, measure]);
   const [hover, setHover] = useState<{ cell: Cell; x: number; y: number } | null>(null);
+  const used = useMemo(() => grid.weeks.flat().filter((cell) => cell.used), [grid]);
+  // Where a year doesn't fit, the days that matter most are the latest.
+  const toLatest = useCallback((node: HTMLElement | null) => {
+    if (node) node.scrollLeft = node.scrollWidth;
+  }, []);
+
+  const pointAt = (cell: Cell, element: Element | null | undefined) => {
+    const frame = element?.closest(".calendar")?.getBoundingClientRect();
+    if (!element || !frame) return;
+    const box = element.getBoundingClientRect();
+    setHover({ cell, x: box.left + box.width / 2 - frame.left, y: box.top - frame.top });
+  };
 
   const describe = (cell: Cell) =>
     cell.used
@@ -29,7 +42,7 @@ export function UsageCalendar({ data, measure }: { data: Data; measure: "tokens"
           Longest: <strong>{grid.longestStreak}</strong> {grid.longestStreak === 1 ? "day" : "days"}
         </span>
       </div>
-      <div className="calendar-scroll" onMouseLeave={() => setHover(null)}>
+      <div className="calendar-scroll" ref={toLatest} onMouseLeave={() => setHover(null)} onScroll={() => setHover(null)}>
         <div className="calendar-body" style={{ ["--weeks" as string]: grid.weeks.length }}>
           <div className="calendar-months" aria-hidden="true">
             {grid.months.map((m) => (
@@ -49,23 +62,31 @@ export function UsageCalendar({ data, measure }: { data: Data; measure: "tokens"
                 <span
                   key={cell.day}
                   className="calendar-cell"
+                  data-day={cell.day}
                   data-level={cell.level}
                   data-future={cell.future || undefined}
-                  style={{ gridColumn: w + 1, gridRow: d + 1 }}
-                  onMouseEnter={(event) => {
-                    if (cell.future) return setHover(null);
-                    const box = event.currentTarget.getBoundingClientRect();
-                    const frame = event.currentTarget.closest(".calendar")?.getBoundingClientRect();
-                    setHover({ cell, x: box.left + box.width / 2 - (frame?.left ?? 0), y: box.top - (frame?.top ?? 0) });
-                  }}
+                  data-hot={hover?.cell.day === cell.day || undefined}
+                  style={{ gridColumn: w + 1, gridRow: d + 1, "--w": w } as CSSProperties}
+                  onMouseEnter={(event) => (cell.future ? setHover(null) : pointAt(cell, event.currentTarget))}
                 />
               )),
             )}
           </div>
         </div>
       </div>
+      <Scrub
+        label="Days with any use"
+        count={used.length}
+        at={hover ? Math.max(0, used.findIndex((cell) => cell.day === hover.cell.day)) : null}
+        describe={(i) => describe(used[i]!)}
+        onMove={(i) => {
+          const cell = i === null ? null : used[i];
+          if (cell) pointAt(cell, document.querySelector(`.calendar-cell[data-day="${cell.day}"]`));
+          else setHover(null);
+        }}
+      />
       {hover && (
-        <div className="calendar-tip" style={{ left: hover.x, top: hover.y }} role="status">
+        <div className="calendar-tip" aria-hidden="true" style={{ "--x": `${hover.x}px`, "--y": `${hover.y}px` } as CSSProperties}>
           <strong>{dayLabel(hover.cell.day)}</strong>
           {hover.cell.used ? (
             <span>
@@ -84,7 +105,6 @@ export function UsageCalendar({ data, measure }: { data: Data; measure: "tokens"
         ))}
         <span className="muted small">More</span>
       </div>
-      <span className="sr-only">{grid.weeks.flat().filter((c) => c.used).map(describe).join(". ")}</span>
     </div>
   );
 }

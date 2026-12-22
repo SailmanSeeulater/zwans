@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from zwans.eval.compare import MIN_TASKS, compare, pass_rate_difference, wilson
-from zwans.eval.runner import AttemptResult, Report
+from zwans.eval.runner import NOT_COUNTED, AttemptResult, Report
 
 
 class ReportNotFound(Exception):
@@ -118,7 +118,7 @@ def _rank(groups: dict[tuple[str, ...], list[tuple[str, Report]]]) -> list[dict[
     pooled: list[tuple[dict[str, Any], list[AttemptResult]]] = []
     for (agent, model, effort, executor, config), runs in groups.items():
         runs = sorted(runs, key=lambda run: run[1].started_at)
-        attempts = [a for _, report in runs for a in report.attempts if a.status != "stopped"]
+        attempts = [a for _, report in runs for a in report.attempts if a.status not in NOT_COUNTED]
         if not attempts:
             continue
         count = len(attempts)

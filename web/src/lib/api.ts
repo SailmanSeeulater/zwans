@@ -522,6 +522,8 @@ export interface Summary {
   mean_tool_calls: number;
   tool_error_rate: number;
   mean_seconds: number;
+  /** Attempts that ended in an error, which count for nothing but their cost. */
+  errored?: number;
   planted_attempts?: number;
   planted_runs?: number;
 }
@@ -572,7 +574,7 @@ export interface Attempt {
   task: string;
   category: string;
   repeat: number;
-  status: "passed" | "failed" | "stopped";
+  status: "passed" | "failed" | "stopped" | "errored";
   stop_reason: string;
   dollars: number;
   model_calls: number;

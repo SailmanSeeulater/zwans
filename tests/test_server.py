@@ -1157,6 +1157,18 @@ def test_the_leaderboard_pools_runs_of_the_same_tasks_and_ranks_them(server: Ser
     assert small["rows"][0]["low"] == pytest.approx(0.438, abs=0.005)  # Wilson, 3 of 3
 
 
+def test_the_leaderboard_leaves_out_attempts_that_couldnt_be_made(server: Server) -> None:
+    # As the runner does: an API that was down says nothing about the agent.
+    report = _eval_run({"solo": [True, False, False]}, dollars=0.01)
+    report.attempts[1].status, report.attempts[2].status = "errored", "stopped"
+    (server.reports / "run").mkdir(parents=True)
+    (server.reports / "run" / "report.json").write_text(report.model_dump_json())
+
+    [board] = server.client.get("/api/evals/leaderboard", headers=AUTH).json()
+
+    assert [(row["attempts"], row["passed"]) for row in board["rows"]] == [(1, 1)]
+
+
 def test_without_a_built_ui_the_root_says_how_to_build_it(server: Server) -> None:
     assert "npm run build" in server.client.get("/").text
 
