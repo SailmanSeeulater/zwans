@@ -6,6 +6,7 @@ import re
 
 from zwans.messages import Message, TextBlock
 from zwans.providers.base import ModelResponse, Provider
+from zwans.providers.router import ModelRouter
 
 SYSTEM = (
     "You name coding sessions for a list of them. Reply with only the title: two to six "
@@ -15,6 +16,7 @@ CHEAP_CLAUDE = "claude-haiku-5-5"
 TITLE_CHARS = 60
 PROMPT_CHARS = 2_000
 REPLY_CHARS = 800
+TITLE_TOKENS = 40  # for a model on this machine
 # What models wrap a title in: spaces, markdown, and straight or curly quotes.
 QUOTES = " \t*_#`\"'\u201c\u201d\u2018\u2019"
 
@@ -52,10 +54,16 @@ async def write_title(
 ) -> tuple[str, ModelResponse | None]:
     """Ask for a title. Returns it ("" when the reply had none) and the response, for its usage."""
     response: ModelResponse | None = None
+    if isinstance(provider, ModelRouter) and provider.answers_briefly():
+        response = await provider.brief(SYSTEM, request(prompt, reply), TITLE_TOKENS)
+        return (clean_title(_text(response)), response) if response else ("", None)
     async for item in provider.stream(SYSTEM, request(prompt, reply), []):
         if isinstance(item, ModelResponse):
             response = item
     if response is None:
         return "", None
-    said = "".join(block.text for block in response.content if isinstance(block, TextBlock))
-    return clean_title(said), response
+    return clean_title(_text(response)), response
+
+
+def _text(response: ModelResponse) -> str:
+    return "".join(block.text for block in response.content if isinstance(block, TextBlock))

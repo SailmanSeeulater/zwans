@@ -13,8 +13,9 @@ they share):
 - Claude gets every definition in every request, the deferred ones marked `defer_loading`, so
   the request's front, and the prompt cache with it, never changes. ToolSearch's result is
   sent as `tool_reference` blocks, which make the API load those definitions from then on.
-- Other models get only the tools offered so far. A loaded tool joins them from the next
-  request, which on a local server means reading the conversation again once.
+- Other models get only the tools offered so far. A loaded tool joins the end of them from the
+  next request, which on a local server means reading the conversation again once, but not
+  the other tools.
 
 What has been loaded is read from the conversation, so it holds after a resume or a rewind.
 A compaction summarizes the calls that loaded tools, so after one they are loaded again.
@@ -25,8 +26,10 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from zwans.messages import Message, ToolResultBlock, ToolUseBlock
+from zwans.messages import Message, TextBlock, ToolResultBlock, ToolUseBlock
+from zwans.tools import pointers
 from zwans.tools.base import Tool, ToolContext, ToolError, ToolOutput
+from zwans.tools.meaning import Meaning
 
 NAME = "ToolSearch"
 # Fewer tools than this to defer don't save enough to be worth a call to load one.
@@ -112,6 +115,29 @@ def with_search(tools: Sequence[Tool[Any]], always: Collection[str] = ()) -> lis
     return [*tools, ToolSearchTool(deferred)]
 
 
+async def to_offer(
+    text: str,
+    tools: Sequence[Tool[Any]],
+    messages: Iterable[Message],
+    meaning: Meaning | None = None,
+) -> list[str]:
+    """The hidden tools that `text`, a user's message, asks for and nothing has loaded yet: by
+    what it means, or by its words when that finds none or no model for it is installed. (In
+    "remember that the tests need Redis", what it's about hides what it asks for.)"""
+    _, deferred, loaded = split(tools, messages)
+    hidden = {name: text for name, text in descriptions(tools).items() if name not in loaded}
+    if not hidden or not text.strip():
+        return []
+    meant = await meaning.asked_for(text, hidden) if meaning is not None else None
+    return meant or pointers.asked_for(text, deferred - loaded)
+
+
+def descriptions(tools: Sequence[Tool[Any]]) -> dict[str, str]:
+    """What each hidden tool does, in a sentence."""
+    _, deferred, _ = split(tools, [])
+    return {t.name: _first_sentence(t.description) for t in tools if t.name in deferred}
+
+
 def split(
     tools: Sequence[Tool[Any]], messages: Iterable[Message]
 ) -> tuple[list[Tool[Any]], set[str], set[str]]:
@@ -122,18 +148,23 @@ def split(
         return list(tools), set(), set()
     deferred = {tool.name for tool in tools if tool.name in searcher.catalog}
     loaded = loaded_tools(messages, deferred)
-    offered = [tool for tool in tools if tool.name not in deferred or tool.name in loaded]
+    # The loaded ones go last. Models read the tools before anything else, so a local server
+    # that has read the others keeps them, and reads on from there.
+    offered = [tool for tool in tools if tool.name not in deferred]
+    offered += [tool for tool in tools if tool.name in loaded]
     return offered, deferred, loaded
 
 
 def loaded_tools(messages: Iterable[Message], deferred: Collection[str]) -> set[str]:
-    """The deferred tools the conversation has loaded, by a ToolSearch call that worked or by
-    calling one outright."""
+    """The deferred tools the conversation has loaded, by a ToolSearch call that worked, by
+    calling one outright, or because a message asked for what it does (pointers.py)."""
     calls: dict[str, ToolUseBlock] = {}
     loaded: set[str] = set()
     for message in messages:
         for block in message.content:
-            if isinstance(block, ToolUseBlock):
+            if isinstance(block, TextBlock) and pointers.is_note(block.text):
+                loaded.update(pointers.named_in(block.text) & set(deferred))
+            elif isinstance(block, ToolUseBlock):
                 calls[block.id] = block
                 if block.name in deferred:
                     loaded.add(block.name)

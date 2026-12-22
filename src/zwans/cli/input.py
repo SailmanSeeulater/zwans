@@ -261,6 +261,7 @@ class Composer:
         status: Callable[[], str] = lambda: "",
         input: Input | None = None,
         output: Output | None = None,
+        on_typing: Callable[[], None] | None = None,
     ) -> None:
         history: History = InMemoryHistory()
         if history_path is not None:
@@ -281,6 +282,8 @@ class Composer:
             input=input,
             output=output,
         )
+        if on_typing is not None:
+            self._session.default_buffer.on_text_changed += lambda _: on_typing()
 
     async def read(self, draft: str = "") -> str:
         """The next message, starting from `draft`. Raises EOFError (Ctrl+D) or

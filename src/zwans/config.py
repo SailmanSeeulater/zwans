@@ -146,6 +146,7 @@ class Config(BaseModel):
     subagents: bool = True  # offer the Task tool
     checkpoints: bool = True  # snapshot the workspace before each turn, so /undo works
     todos: bool = True  # offer TodoWrite, a checklist the model keeps for long tasks
+    warm_up: bool = True  # get a local model ready while a message is being typed
     suggestions: bool = True  # after a turn, offer next prompts to send (suggestions.py)
     # In the web UI, when a background command finishes while no turn is running, start one
     # to tell the model (server/live.py). Otherwise it's told with the next prompt.

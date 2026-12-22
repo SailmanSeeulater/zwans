@@ -2,15 +2,17 @@
 can switch between Claude and any OpenAI-compatible server mid-session."""
 
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from zwans.config import Config, load_credential
 from zwans.messages import Message
-from zwans.providers.anthropic import AnthropicProvider
-from zwans.providers.base import Provider, StreamItem
+from zwans.providers.base import ModelResponse, Provider, StreamItem
 from zwans.providers.catalog import ANTHROPIC, Resolved, register_prices, resolve
 from zwans.providers.openai_compat import OpenAICompatProvider
 from zwans.tools.base import Tool
+
+if TYPE_CHECKING:
+    from zwans.providers.anthropic import AnthropicProvider
 
 type Backend = AnthropicProvider | OpenAICompatProvider
 
@@ -51,6 +53,11 @@ class ModelRouter:
         return self.resolved.context_window
 
     @property
+    def local(self) -> bool:
+        """Whether the current model runs on this machine."""
+        return self.resolved.info is not None and self.resolved.info.local
+
+    @property
     def last_request(self) -> dict[str, Any] | None:
         return self.current.last_request
 
@@ -58,6 +65,33 @@ class ModelRouter:
         self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]
     ) -> AsyncIterator[StreamItem]:
         return self.current.stream(system, messages, self._offered(tools))
+
+    def warm(self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]) -> None:
+        """Get a model on this machine ready for the next message (OpenAICompatProvider.warm).
+        Nothing for a hosted one, which charges for what it reads and is quick at it."""
+        if self.local and isinstance(self.current, OpenAICompatProvider):
+            self.current.warm(system, messages, self._offered(tools))
+
+    def answers_briefly(self) -> bool:
+        """Whether `brief` can be asked: only of a model on this machine. A hosted one is quick,
+        and its server may not know the setting."""
+        return self.local and isinstance(self.current, OpenAICompatProvider)
+
+    async def brief(
+        self, system: str, messages: Sequence[Message], most: int
+    ) -> ModelResponse | None:
+        """A few words from a model on this machine, without thinking first
+        (OpenAICompatProvider.brief)."""
+        if isinstance(self.current, OpenAICompatProvider):
+            return await self.current.brief(system, messages, most)
+        return None
+
+    async def embed(self, model: str, texts: list[str]) -> list[list[float]] | None:
+        """What an embedding model on this machine makes of `texts` (OpenAICompatProvider.embed).
+        None for a hosted model's server: the texts are the user's, and stay here."""
+        if self.local and isinstance(self.current, OpenAICompatProvider):
+            return await self.current.embed(model, texts)
+        return None
 
     def _offered(self, tools: Sequence[Tool[Any]]) -> Sequence[Tool[Any]]:
         """The tools the current model is told about. Claude's web tools run on Anthropic's
@@ -87,6 +121,10 @@ class ModelRouter:
     def _backend_for(self, resolved: Resolved) -> Backend:
         config = self.config
         if resolved.provider == ANTHROPIC:
+            # Anthropic's library is thousands of modules and over half of Zwans's start-up, so
+            # it's loaded only for a session that uses Claude.
+            from zwans.providers.anthropic import AnthropicProvider
+
             return AnthropicProvider(
                 load_credential(config, self.env),
                 resolved.model_id,

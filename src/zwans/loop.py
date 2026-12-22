@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from zwans import attachments, planning, primary
+from zwans import attachments, planning, primary, syntax
 from zwans.context.calls import TimedCall, context_split, counted_input
 from zwans.context.compaction import Compactor
 from zwans.context.truncation import fit_output
@@ -34,7 +34,8 @@ from zwans.executor import background
 from zwans.executor.background import BackgroundJobs
 from zwans.executor.local import LocalExecutor
 from zwans.ext.hooks import Hooks, HookSpec
-from zwans.followthrough import unfinished
+from zwans.ext.skills import is_hint as is_skill_hint
+from zwans.followthrough import still_broken, unfinished
 from zwans.goal import is_note as is_goal_note
 from zwans.lsp.client import LspError
 from zwans.lsp.servers import LanguageServers, ServerSpec
@@ -52,6 +53,7 @@ from zwans.policy.rules import Decision
 from zwans.providers.base import Provider, ProviderError, ServerBlock
 from zwans.repeats import NOTE as REPEATED
 from zwans.repeats import Repeats
+from zwans.tools import pointers
 from zwans.tools.base import Tool, ToolContext, ToolError, ToolOutput
 from zwans.tools.hints import invalid_input, missing_path, workspace_root
 from zwans.tools.on_demand import split
@@ -121,6 +123,8 @@ async def run_turn(
     )
 
     changed = False  # whether a tool that can change files has run this turn
+    broken: dict[str, str] = {}  # files this turn wrote that don't parse, and why
+    never_ran: list[str] = []  # the tools of the last calls, when none of them ran
     stop_blocks: Counter[HookSpec] = Counter()  # how often each stop hook sent the model back
     sent_back = 0  # how often follow_through has sent the model back this turn
     repeats = Repeats()
@@ -220,7 +224,7 @@ async def run_turn(
                     continue
                 undone = None
                 if tools and sent_back < follow_through:
-                    undone = unfinished(text, changed)
+                    undone = unfinished(text, changed, never_ran) or still_broken(broken)
                 if undone:
                     sent_back += 1
                     yield HookReported(event="follow_through", command="", message=undone)
@@ -230,6 +234,7 @@ async def run_turn(
             return
 
         outputs: dict[str, ToolOutput] = {}
+        never_ran = []
         try:
             for batch in _batches(calls, tools_by_name):
                 runnable: list[ToolUseBlock] = []
@@ -267,6 +272,7 @@ async def run_turn(
                         yield ToolResult(call_id=call.id, content=refusal, is_error=True)
                 watched = await _stamp_for_shell(servers, runnable, ctx)
                 before = await _texts_before(servers, runnable, tools_by_name, ctx)
+                unparsed = await _unparsed_before(runnable, tools_by_name, ctx, broken)
                 results = await asyncio.gather(
                     *(_run_tool(tools_by_name, c, ctx) for c in runnable)
                 )
@@ -280,9 +286,9 @@ async def run_turn(
                             was = servers.sources.text(path)
                             if was is not None:
                                 before.setdefault(path, was)
-                changed = changed or any(
-                    not tools_by_name[c.name].read_only for c in runnable if c.name in tools_by_name
-                )
+                ran = [c for c, r in zip(runnable, results, strict=True) if not r.never_ran]
+                never_ran += [c.name for c in runnable if c not in ran]
+                changed = changed or any(not tools_by_name[c.name].read_only for c in ran)
                 for call, output in zip(runnable, results, strict=True):
                     if hooks is not None and call.name in tools_by_name:
                         failures = await hooks.post_tool(
@@ -321,6 +327,8 @@ async def run_turn(
                                 output = checked
                             else:
                                 yield checked
+                    if tool is not None and not output.is_error:
+                        output = await _parses(tool, call, output, ctx, servers, broken, unparsed)
                     if repeat_limit and tool is not None:
                         read_only = tool.read_only
                         if repeats.observe(call, output.content, output.is_error, read_only):
@@ -345,6 +353,8 @@ async def run_turn(
             interrupted = ToolOutput(INTERRUPTED, is_error=True)
             messages.append(_results_message(calls, outputs, default=interrupted))
 
+        if len(never_ran) < len(calls):
+            never_ran = []
         # What the user sent while the tools ran goes after their results, in the same message.
         said_since = steer() if steer is not None else []
         for text in said_since:
@@ -531,6 +541,55 @@ def changed_paths(tool: Tool[Any], args: dict[str, Any]) -> list[str]:
     if tool.name in ("Edit", "Write") and isinstance(path, str):
         return [path]
     return []
+
+
+async def _unparsed_before(
+    runnable: Sequence[ToolUseBlock],
+    tools_by_name: dict[str, Tool[Any]],
+    ctx: ToolContext,
+    broken: Mapping[str, str],
+) -> frozenset[str]:
+    """The files the batch's file tools name that don't parse as they are, such as a template
+    or Python 2, other than those this turn broke itself."""
+    found = set()
+    for call in runnable:
+        tool = tools_by_name.get(call.name)
+        for path in changed_paths(tool, call.input) if tool is not None else ():
+            if path in broken or not path.lower().endswith(syntax.CHECKED):
+                continue
+            try:
+                text = (await ctx.executor.read_bytes(path)).decode("utf-8")
+            except (OSError, ValueError):
+                continue  # a new file, or not text
+            if await syntax.problem(path, text):
+                found.add(path)
+    return frozenset(found)
+
+
+async def _parses(
+    tool: Tool[Any],
+    call: ToolUseBlock,
+    output: ToolOutput,
+    ctx: ToolContext,
+    servers: LanguageServers | None,
+    broken: dict[str, str],
+    unparsed: frozenset[str],
+) -> ToolOutput:
+    """The output of a call that wrote files, with what stops any of them from parsing
+    (syntax.py). Keeps `broken` up to date. Left out are files a language server reads, and
+    `unparsed` ones, which didn't parse before this turn touched them."""
+    for path in changed_paths(tool, call.input):
+        broken.pop(path, None)
+        if path in unparsed or (servers is not None and servers.spec_for(path) is not None):
+            continue
+        try:
+            text = (await ctx.executor.read_bytes(path)).decode("utf-8")
+        except (OSError, ValueError):
+            continue
+        if wrong := await syntax.problem(path, text):
+            broken[path] = wrong
+            output = replace(output, content=f"{output.content}\n\n{syntax.note(path, wrong)}")
+    return output
 
 
 async def language_check(
@@ -789,6 +848,8 @@ def user_text(message: Message) -> str:
         and not attachments.is_note(block.text)
         and not background.is_note(block.text)
         and not is_goal_note(block.text)
+        and not is_skill_hint(block.text)
+        and not pointers.is_note(block.text)
     )
 
 
@@ -798,11 +859,12 @@ async def _run_tool(
     """Run one tool call. Every expected failure goes back to the model as an error result."""
     tool = tools.get(call.name)
     if tool is None:
-        return ToolOutput(content=f"Unknown tool: {call.name}", is_error=True)
+        return ToolOutput(content=f"Unknown tool: {call.name}", is_error=True, never_ran=True)
     try:
         args = tool.input_model.model_validate(call.input)
     except ValidationError as exc:
-        return ToolOutput(content=invalid_input(tool, call.input, exc, tools), is_error=True)
+        why = invalid_input(tool, call.input, exc, tools)
+        return ToolOutput(content=why, is_error=True, never_ran=True)
     try:
         # Which call this is, so what its command prints can be shown under it as it runs.
         output = await tool.run(args, replace(ctx, call_id=call.id))

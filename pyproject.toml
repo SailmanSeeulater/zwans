@@ -54,6 +54,10 @@ extend-exclude = [
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/zwans/tools/pointers.py" = ["E501"]  # a table: each tool's words on one line
+"evals/library/score.py" = ["E501", "RUF001"]  # each check's pattern on one line; £ and – are looked for
+
 [tool.mypy]
 strict = true
 files = ["src", "tests"]

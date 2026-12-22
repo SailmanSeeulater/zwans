@@ -257,11 +257,12 @@ class LiveSession:
         return ""
 
     def subscribe(self) -> tuple[list[Message], asyncio.Queue[Message]]:
-        """Everything so far, and a queue for what comes next. Nothing happens between the
-        two (there's no await), so no event is missed or seen twice."""
+        """Everything so far, with streamed text joined up, and a queue for what comes next.
+        Nothing happens between the two (there's no await), so no event is missed or seen
+        twice."""
         queue: asyncio.Queue[Message] = asyncio.Queue()
         self.clients.add(queue)
-        return list(self.events), queue
+        return transcript.joined(self.events), queue
 
     def unsubscribe(self, queue: asyncio.Queue[Message]) -> None:
         self.clients.discard(queue)

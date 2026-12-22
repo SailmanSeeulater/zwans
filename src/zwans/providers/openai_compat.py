@@ -20,9 +20,11 @@ tool's error says what's missing.
 """
 
 import asyncio
+import contextlib
 import json
 import re
 import secrets
+import time
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -63,10 +65,16 @@ REASONING_EFFORT: dict[str, str] = {
 RETRY_STATUSES = {408, 409, 429, 500, 502, 503, 504}
 ATTEMPTS = 4  # in all, waiting 1, 2, 4 seconds in between
 JSON_ATTEMPTS = 3
+# Times to ask again, on top of the first, when a call comes with no input at all. Asked to
+# write a page, qwen3.5:4b did that in 2 of 6 replies, and gave the input in the others.
+EMPTY_ATTEMPTS = 3
 CONNECT_SECONDS = 10.0
 # A local model can take minutes to load and to read a long conversation before its first
 # token, so reads get a generous timeout.
 READ_SECONDS = 600.0
+# How long after a request a model is taken to still have the prompt read. Ollama unloads a
+# model that hasn't been used for five minutes.
+WARM_SECONDS = 240.0
 QUOTED_NAME = re.compile(r"""(?<!\\)(["'])([\w-]+)\1\s*:""")  # a field's name in JSON
 VALID_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # what the Messages API takes as a tool call ID
 
@@ -100,6 +108,9 @@ class OpenAICompatProvider:
         # it's learned: the first request with a picture that the server refuses for having
         # one is sent again without, and from then on pictures are left out.
         self.reads_images = True
+        self._warming: asyncio.Task[None] | None = None
+        self._warm: tuple[str, float] | None = None  # the model last used, and when
+        self._no_embedding: set[str] = set()  # embedding models it doesn't have
         headers = {**endpoint.headers}
         if endpoint.api_key:
             headers["Authorization"] = f"Bearer {endpoint.api_key}"
@@ -120,13 +131,83 @@ class OpenAICompatProvider:
             self.reads_images = True  # another model may read them
         self.model = model
 
+    async def embed(self, model: str, texts: list[str]) -> list[list[float]] | None:
+        """What an embedding model on this server makes of `texts`, or None when it can't be
+        asked, as when it isn't installed; it isn't asked for again then."""
+        if model in self._no_embedding:
+            return None
+        try:
+            response = await self._client.post("embeddings", json={"model": model, "input": texts})
+            if response.status_code >= 400:
+                self._no_embedding.add(model)
+                return None
+            found = sorted(response.json()["data"], key=lambda each: each["index"])
+            return [[float(value) for value in each["embedding"]] for each in found]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
+
+    def warm(self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]) -> None:
+        """Have the server load the model and read the conversation so far, before the next
+        message is ready to send. A local server keeps what it has read, so the reply then
+        starts after reading only the message. Nothing comes back, and a failure is left for
+        the real request to report. Does nothing while the model is still warm."""
+        if self._warming is not None and not self._warming.done():
+            return
+        model, used = self._warm or (None, 0.0)
+        if model == self.model and time.monotonic() - used < WARM_SECONDS:
+            return
+        asked = [*messages, Message(role="user", content=[TextBlock(text="Hello")])]
+        request = self.request(system, asked, split(tools, messages)[0])
+        request |= {"stream": False, "max_tokens": 1}
+        del request["stream_options"]
+        self._warming = asyncio.get_running_loop().create_task(self._read_ahead(request))
+
+    async def _read_ahead(self, request: dict[str, Any]) -> None:
+        with contextlib.suppress(httpx.HTTPError):
+            if (await self._client.post("chat/completions", json=request)).status_code < 400:
+                self._warm = (request["model"], time.monotonic())
+
+    async def brief(
+        self, system: str, messages: Sequence[Message], most: int
+    ) -> ModelResponse | None:
+        """A few words, `most` tokens of them, from a model told not to think first. None when
+        it can't be asked. For small jobs beside a conversation, such as naming a session: a
+        small model can think for two minutes about four words, and the next message waits."""
+        body = self.request(system, messages, [])
+        body |= {"stream": False, "max_tokens": most, "reasoning_effort": "none"}
+        del body["stream_options"]
+        try:
+            http = await self._client.post("chat/completions", json=body)
+            if http.status_code == 400:  # a model or server that has no such setting
+                del body["reasoning_effort"]
+                http = await self._client.post("chat/completions", json=body)
+            if http.status_code >= 400:
+                return None
+            data = http.json()
+            text = data["choices"][0]["message"].get("content") or ""
+            usage = data.get("usage") or {}
+            return ModelResponse(
+                model=self.label,
+                content=[TextBlock(text=text)] if text else [],
+                stop_reason="end_turn",
+                input_tokens=int(usage.get("prompt_tokens") or 0),
+                output_tokens=int(usage.get("completion_tokens") or 0),
+            )
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+            return None
+
     async def stream(
         self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]
     ) -> AsyncIterator[StreamItem]:
+        if self._warming is not None and not self._warming.done():
+            # The server is reading what this request starts with. Sent now, it could be read
+            # a second time beside it.
+            await asyncio.wait({self._warming})
         tools = split(tools, messages)[0]  # those offered so far (tools/on_demand.py)
         request = self.request(system, messages, tools)
         self.last_request = without_image_data(request)
         bad_json = 0
+        empty = 0
         attempt = 0
         while True:
             attempt += 1
@@ -169,6 +250,12 @@ class OpenAICompatProvider:
                     f"The connection to {self.endpoint.name} kept dropping mid-reply ({exc!r})."
                 ) from exc
             response = reply.response(self.label, {tool.name: input_schema(tool) for tool in tools})
+            if empty < EMPTY_ATTEMPTS and _left_empty(response, tools, reply.broken):
+                # Not shown to the model: having seen one empty call, it makes the next one
+                # empty too.
+                empty += 1
+                attempt = 0
+                continue
             broken = reply.broken + _misfits(response, tools, reply.broken)
             unfixed = [b for b in broken if not await self._repair(request, response, b, tools)]
             not_json = [b for b in unfixed if b.kind == "json"]
@@ -181,6 +268,7 @@ class OpenAICompatProvider:
                     f"{self.label} kept sending tool input that isn't a JSON object: "
                     f"{not_json[0].name}: {not_json[0].raw[:200]!r}"
                 )
+            self._warm = (self.model, time.monotonic())
             yield response
             return
 
@@ -293,6 +381,9 @@ class OpenAICompatProvider:
         return f"{text} {self.endpoint.hint}" if self.endpoint.hint else text
 
     async def aclose(self) -> None:
+        if self._warming is not None:
+            self._warming.cancel()
+            await asyncio.wait({self._warming})
         await self._client.aclose()
 
 
@@ -328,6 +419,22 @@ class _Broken:
     raw: str  # the input as sent
     problem: str
     kind: str  # "json": not a JSON object at all; "schema": JSON that doesn't fit the tool
+
+
+def _left_empty(
+    response: ModelResponse, tools: Sequence[Tool[Any]], not_json: "Sequence[_Broken]"
+) -> bool:
+    """Whether a call in `response` gives nothing at all to a tool that needs something. One in
+    `not_json` gave something, which couldn't be read."""
+    unread = {id(b.block) for b in not_json}
+    needs = {tool.name for tool in tools if input_schema(tool).get("required")}
+    return any(
+        isinstance(block, ToolUseBlock)
+        and not block.input
+        and block.name in needs
+        and id(block) not in unread
+        for block in response.content
+    )
 
 
 def _misfits(

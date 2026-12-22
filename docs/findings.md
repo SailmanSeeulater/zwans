@@ -332,6 +332,44 @@ other `ZWANS_*` variables. Add `--executor jail` on Linux to run commands in zwa
 The dated entries behind the sections above, newest first, as written at the time. Later
 entries sometimes correct earlier ones.
 
+### 2026-12-22: what holds a 4B model back is mostly the harness around it
+
+**Setup.** `ollama/qwen3.5:4b` on an M5 MacBook Pro with 32 GB, no API calls. Real
+`zwans run` attempts for the guides and the tools, and the real web page in Chromium for the
+waits. Few attempts each, one model, one machine.
+
+**The second message in a web session waited behind a job nobody saw.** After a session's
+first turn Zwans asks the model to name it, and this one thought for 1,900 to 4,750 tokens
+about four words. It's asked not to think now, and for 40 tokens at most.
+
+| First words of a second message, sent at once | Attempts |
+|---|---|
+| Before | 145 s, 76 s, none within 240 s |
+| After | 0.7, 0.6, 0.4 s |
+
+**A tool the model can't see isn't looked for; one matched to the message is used.** 16
+requests, each needing a hidden tool, twice: the right tool was called in 30 of 32 with
+matching and 12 of 32 without. An embedding model on this machine does the matching. On 80 messages
+another model wrote it found the tool for 71, against 39 for a table of words, and offered
+one for 3 of 32 messages that needed none (words: 1). Those messages were written from the
+tools' descriptions, which favours it. A first try with those messages in an empty folder
+said little, since the files they spoke of weren't there, and was stopped. The two misses
+were both "remember that ...": the reply said it was noted and saved nothing. Such a reply is
+sent back now, and the note was kept in 3 of 3 tries after.
+
+**Loading ahead while a message is typed** brings the first token of a cold session from
+2.1-2.2 s to 0.4-0.6 s, or from 16.8 s when the model's file isn't in memory yet. In the page,
+one message sent at once waited 33 s; three more took 0.7 to 0.8 s. The 33 s is unexplained.
+
+**A finished layout helps; advice and examples to adapt don't.** The website guide took an
+unseen brief from 21 of 28 checks to 27. The UI guide raised scores and broke pages: 7 of 18
+did their job with it, 12 of 18 without. It's no longer suggested. The table is in
+[evals/library](../evals/library/README.md).
+
+**What I got wrong on the way.** A total that adds up looks and function hid the broken pages
+until I counted those that worked. And the naming job had been in every timing of the page
+without my noticing: it showed only because unloading the model took two minutes.
+
 ### 2026-11-30: with shell commands checked too, the feedback arrives; 6/6, too few to credit it
 
 **Setup.** The same six long tasks on `claude-sonnet-5-5` low, one attempt each, language

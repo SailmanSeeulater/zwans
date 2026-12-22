@@ -2,13 +2,16 @@
 
 A chat API ends the turn when a reply has no tool call. Small models often write "I will now
 rename the function" or show the new code in the reply, and stop there: the turn is over and
-nothing was changed. This spots those two endings, so the loop can send the model back once
-or twice to do what it said (the `follow_through` setting). It reads only the reply's text,
+nothing was changed. Or they get a call's input wrong, read that it didn't run, and write a
+reply instead of calling again. Or they plan the next step in their thinking and send nothing
+at all. Or a file they wrote doesn't parse, and they say it works. Or they say they've noted
+something and saved nothing. This spots those endings, so the loop can send the model back once
+or twice to do it (the `follow_through` setting). It reads the reply's text and which calls ran,
 so it can be wrong; the note it sends says what to do if the task is in fact finished.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 
 from zwans.config import Config
 from zwans.providers.base import Provider
@@ -42,6 +45,23 @@ ONLY_SHOWN = (
     "it only asked for an explanation, say you're done in one line."
 )
 
+ONLY_CLAIMED = (
+    "You said you saved or noted that, but no tool that saves anything ran this turn, so nothing "
+    "is kept. If you were asked to remember or save something, do it now with a tool (Memory "
+    "keeps a note for later sessions; ToolSearch loads it). If not, say so in one line."
+)
+EMPTY = (
+    "Your reply was empty: the user sees neither your thinking nor a result. You are still "
+    "working on the same task. If it isn't finished, carry on now by calling the tool for the "
+    "next step. If it is finished, say in a sentence or two what you did."
+)
+NEVER_RAN = (
+    "Your last call, to {tools}, didn't run because its input was wrong, and you ended your turn "
+    "without making it again. Nobody has replied: you are still working on the same task. If "
+    "it isn't finished, call {tools} again now with all of its input. If it is finished, say "
+    "so in one line."
+)
+
 
 def announces_a_step(text: str) -> bool:
     """Whether the reply ends by saying what the model is about to do."""
@@ -64,14 +84,49 @@ def only_shows_code(text: str) -> bool:
     )
 
 
-def unfinished(text: str, changed: bool) -> str | None:
+# "I've noted that", "I'll remember this", "Saved to memory.", but not "I noted two bugs".
+CLAIM = re.compile(
+    r"\b(?:I(?:'|\u2019)ve|I have|I(?:'|\u2019)ll|I will) (?:now |also |just )?"
+    r"(?:noted (?:that|this|it|down|the fact)|remember(?:ed)? (?:that|this|it|to)|made a note"
+    r"|keep (?:that|this|it) in mind|(?:saved|stored|recorded) (?:that|this|it|the note|a note))\b"
+    r"|^(?:noted|saved|got it, noted)\b[.!:]"
+    r"|\b(?:saved|added) (?:it |this |that )?to (?:my |your )?memory\b",
+    re.I | re.M,
+)
+
+
+def only_claims(text: str) -> bool:
+    """Whether the reply says something was saved or will be remembered."""
+    return CLAIM.search(CODE_BLOCK.sub(" ", text)) is not None
+
+
+def unfinished(text: str, changed: bool, never_ran: Sequence[str] = ()) -> str | None:
     """What to tell a model whose final reply left the work undone, or None when the reply
-    reads as finished. `changed` is whether a tool that can change files ran this turn."""
+    reads as finished. `changed` is whether a tool that can change files ran this turn.
+    `never_ran` names the tools of the last calls when none of those ran."""
+    if never_ran and not text.rstrip().endswith("?"):
+        return NEVER_RAN.format(tools=" and ".join(dict.fromkeys(never_ran)))
+    if not text.strip():
+        return EMPTY
+    if only_claims(text):  # before the next: "I'll remember that" isn't a step to take
+        return None if changed else ONLY_CLAIMED
     if announces_a_step(text):
         return ANNOUNCED
     if not changed and only_shows_code(text):
         return ONLY_SHOWN
     return None
+
+
+def still_broken(broken: Mapping[str, str]) -> str | None:
+    """What to tell a model that ends its turn with files it wrote not parsing."""
+    if not broken:
+        return None
+    listed = "\n".join(f"- {path}: {problem}" for path, problem in broken.items())
+    return (
+        f"You ended your turn, but what you wrote doesn't work yet:\n{listed}\n"
+        "Fix it now, then say in a sentence or two what you did. If it's meant to be like "
+        "that, say so in one line."
+    )
 
 
 def follow_through_for(config: Config, provider: Provider) -> Callable[[], int]:

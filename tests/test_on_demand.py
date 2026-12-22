@@ -128,7 +128,7 @@ def test_a_local_model_is_offered_the_core_and_then_what_it_loads() -> None:
 
     first, second = ([t["function"]["name"] for t in body["tools"]] for body in server.bodies)
     assert first == ["Read", "Bash", "WebFetch", "ToolSearch"]
-    assert second == ["Read", "Bash", "Data", "WebFetch", "ToolSearch"]
+    assert second == ["Read", "Bash", "WebFetch", "ToolSearch", "Data"]  # after what it has read
 
 
 def anthropic_request(messages: list[Message]) -> dict[str, Any]:

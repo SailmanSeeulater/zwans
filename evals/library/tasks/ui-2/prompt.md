@@ -1,0 +1,1 @@
+Build a reading list as one file, reading.html, with no outside libraries. I type a book's title and author and add it, mark books as read or unread, and remove ones I don't want. My list has to still be there when I come back. Make it good enough to ship.

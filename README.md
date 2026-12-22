@@ -289,12 +289,27 @@ Things to know:
   tried, in about a second each. A model the server can't constrain (Ollama says
   "structured output is unavailable") gets the old treatment: input that isn't JSON is asked
   for again whole, and input that doesn't fit reaches the tool, whose error it then reads.
+  A call sent with no input at all, which small models do most with long files, is asked for
+  again without the model seeing it, up to three times.
   A required value the model never gave isn't asked for this way, since the schema would make
   it invent one: the tool's error says what's missing, and to look it up or ask.
-- A local model that ends its turn by announcing a step ("I'll now update the import.") or
-  by showing code it never wrote to a file is sent back to do it, up to twice a turn
-  (`follow_through`). Errors also say what a tool takes and where a guessed path's file
-  is, and Read opens the one file of a guessed name.
+- A local model that ends its turn by announcing a step ("I'll now update the import."), by
+  showing code it never wrote to a file, after a call whose input was wrong, with an empty
+  reply, or with a file it wrote not parsing is sent back to do it, up to twice a turn
+  (`follow_through`). Errors also say what a tool takes and where a guessed path's file is,
+  Read opens the one file of a guessed name, and a full path missing its first slash means
+  the file it would with one.
+- A file any model writes is parsed, never run: Python, JSON, TOML, and JavaScript, on its own
+  or in an HTML page, when Node is installed. What stops it from parsing is added to the
+  call's result, unless a language server already reads the file or it didn't parse before.
+  In a page it also finds a link to a section that isn't there, and a script that looks up an
+  element that isn't.
+- Tools kept back to save room (`tools_on_demand`) are offered to a local model from the
+  start of a turn whose message asks for what one does: "which commit broke this?" brings
+  `Bisect`. A small model rarely looks for a tool it can't see. With an embedding model
+  installed (`ollama pull nomic-embed-text`, 274 MB), Zwans compares what the message means
+  with what each tool does, which found the right one for 71 of 80 messages another model
+  wrote. Without it, a table of words does it, and found 39.
 - A model that keeps making a call it already made in the turn, getting the same result
   with nothing changed in between, is told each time that it learned nothing new. On the
   third repeat the turn stops with `[stopped: repeating]` rather than running on to
@@ -655,13 +670,36 @@ same way. A project's skill replaces the user's skill of the same name, and one 
 `.zwans/skills/` replaces one in `.claude/skills/`. Typing `/<skill> <task>` sends a skill's
 instructions with the task, which works with a model that doesn't load skills on its own.
 
-One comes with Zwans: `debug`, for a failing test, an error or wrong output. It works like a
+A small model mostly doesn't: shown only the descriptions, `qwen3.5:4b` loaded a skill in
+none of 8 tasks one covered. Told beside the message which one to load, it did in all 8. So a
+`SKILL.md`, or another `.md` file in its folder, can say which messages it's for:
+
+```markdown
+---
+when: write|draft|update ... release notes|changelog
+---
+```
+
+The message has to have those words in that order in one sentence, with `|` between words that
+will do as well and `...` between one and the next. Zwans then names the file to the model,
+once.
+
+Two come with Zwans. `library` is a shelf of guides for making things well: a website, an app
+screen, a resume, finding an open source project or a skill, and where the best sources are on
+deployment, GitHub, Java, Python, databases, security, writing, design, 3D and video. Its
+`SKILL.md` is only an index, so a guide costs nothing until a task needs it. To add your own,
+make a skill with the same layout in `~/.zwans/skills/`. What the guides change is measured in
+[evals/library](evals/library/README.md).
+
+The other is `debug`, for a failing test, an error or wrong output. It works like a
 detective. It reproduces the failure, then traces the bad value back step by step to where
 it went wrong, checking each step instead of assuming it. It tests one idea at a time,
 using `History` and `Bisect` when the code used to work. It proves the cause before
 changing code, then fixes it there rather than the symptom. It ends with the chain from the
-symptom to the cause. A skill of your own named `debug` replaces it, and
-`builtin_skills = false` leaves it out.
+symptom to the cause.
+
+A skill of your own with the same name replaces either, and `builtin_skills = false` leaves
+both out.
 
 ### MCP servers
 
@@ -2388,6 +2426,7 @@ environment variables:
 | `repeat_limit` | `3` | Tool calls in a turn that may repeat an earlier one, with the same result and nothing changed between, before the turn stops; `0` never stops one |
 | `subagents` | `true` | Offer the `Task` tool |
 | `todos` | `true` | Offer the `TodoWrite` tool |
+| `warm_up` | `true` | While you type a message, have a model on this machine load and read the prompt |
 | `suggestions` | `true` | After a turn, suggest what to send next |
 | `background_wake` | `true` | In the web UI, start a turn to tell the model when a background command finishes while none is running |
 | `checkpoints` | `true` | Snapshot the workspace before each turn, so `/undo` can put files back |
@@ -2405,11 +2444,11 @@ environment variables:
 | `disabled_tools` | none | Tools not to offer, by name |
 | `tools_on_demand` | `true` | Offer the everyday tools, and load the rest when the model asks |
 | `always_tools` | none | Tools to offer from the start, by name, with `tools_on_demand` |
-| `builtin_skills` | `true` | Offer the skills that come with Zwans, such as `debug` |
+| `builtin_skills` | `true` | Offer the skills that come with Zwans, `debug` and `library` |
 | `builtin_agents` | `true` | Offer the agent types that come with Zwans: `explore`, `reviewer` and `coder` |
 | `subagent_max_steps` | `30` | Model calls allowed in one subagent's task |
 | `subagent_model` | the session's | The model subagents run on, and the one that answers `WebFetch`'s questions about a page |
-| `follow_through` | `2` local, `0` other | Times a turn sends the model back when its final reply only announced the next step or showed code without writing it |
+| `follow_through` | `2` local, `0` other | Times a turn sends the model back when its final reply only announced the next step, showed code without writing it, gave up on a call that never ran, was empty, or left a file it wrote not parsing |
 | `titles` | `true` | After a session's first turn, ask a model for a few words to title it |
 | `title_model` | Haiku for Claude, else the session's | The model that writes titles |
 | `handoff_model` | `claude-sonnet-5-5` | The model the web UI offers a stuck local session to hand its task to; unset never offers |

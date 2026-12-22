@@ -1,0 +1,1 @@
+Make a bill splitter as one file, bill.html, with no outside libraries. I type the bill, pick or type a tip percentage and say how many people we are, and it shows what each person pays. It updates as I type. I'll use it on my phone at the table.

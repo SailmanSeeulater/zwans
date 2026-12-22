@@ -94,7 +94,7 @@ def test_a_repair_that_still_doesnt_fit_changes_nothing() -> None:
         '{"path": "a.txt"}',  # content isn't there under any name
         '{"file": "a.txt"}',  # one of the two is, at most
         '{"path": 3}',  # fixing the type would still leave content to make up
-        "{}",
+        # "{}" is asked for again whole: see test_providers_openai.py
     ],
 )
 def test_a_value_the_model_never_gave_isnt_asked_for(arguments: str) -> None:

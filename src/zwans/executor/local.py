@@ -87,10 +87,31 @@ class LocalExecutor:
         """Turn a path from the model into an absolute path, refusing anything outside the root."""
         resolved = (self.root / path).resolve()
         if resolved.is_relative_to(self.root):
+            if not resolved.exists() and (meant := self._way_here_again(path)):
+                return meant
             return resolved
         if reading and resolved.is_relative_to(self.spill_dir):
             return resolved
         raise OutsideWorkspaceError(path)
+
+    def _way_here_again(self, path: str) -> Path | None:
+        """What a relative path means that starts with the way to the workspace: all of it
+        without its first slash, or its last two folders or more. A small model copies it like
+        that, and a file it wrote would end up in folders of those names inside the workspace.
+        Only the last folder's name isn't enough, since a project often holds a folder of its own
+        name, and neither is a path whose first folder is really there."""
+        if not path or os.path.isabs(path) or path.startswith("."):
+            return None
+        whole = Path(f"/{path}").resolve()
+        if whole != self.root and whole.is_relative_to(self.root):
+            return whole
+        parts, here = Path(path).parts, self.root.parts
+        if ".." in parts or (self.root / parts[0]).exists():
+            return None
+        for count in range(min(len(parts) - 1, len(here) - 1), 1, -1):
+            if parts[:count] == here[-count:]:
+                return self.root.joinpath(*parts[count:])
+        return None
 
     def relative(self, path: str) -> str:
         return self.resolve(path).relative_to(self.root).as_posix()

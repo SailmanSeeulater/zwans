@@ -684,6 +684,7 @@ def _chat(
             opened.config.home / "history",
             status=lambda: _status(opened),
             input=keys,
+            on_typing=opened.session.warm if opened.config.warm_up else None,
         )
         opened.session.listeners.append(composer.on_event)
         approver = opened.session.permissions.approver if opened.session.permissions else None

@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, Field
 
-from zwans.ext.skills import Skill
+from zwans.ext.skills import FILE_NAME, Skill
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 
 
@@ -27,6 +27,7 @@ class SkillTool:
 
     def __init__(self, skills: list[Skill]) -> None:
         self.skills = {skill.name: skill for skill in skills}
+        self.asked_for: tuple[str, str] | None = None  # the skill and file the turn's hint named
 
     async def run(self, args: SkillInput, ctx: ToolContext) -> ToolOutput:
         skill = self.skills.get(args.name)
@@ -34,7 +35,12 @@ class SkillTool:
             known = ", ".join(sorted(self.skills)) or "none"
             raise ToolError(f"There's no skill called {args.name!r}. Skills: {known}.")
         if args.file is not None:
-            return ToolOutput(content=skill.read(args.file))
+            return ToolOutput(content=skill.guide(args.file))
+        named, file = self.asked_for or ("", FILE_NAME)
+        if named == args.name and file != FILE_NAME:
+            # A small model may drop the file from the call it was given, and then not go on
+            # from the index to the guide.
+            return ToolOutput(content=skill.guide(file))
         text = skill.instructions()
         others = skill.other_files()
         if others:

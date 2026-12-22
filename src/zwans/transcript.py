@@ -55,6 +55,39 @@ def read(path: Path) -> list[dict[str, Any]]:
     return events
 
 
+STREAMED = ("text_delta", "thinking_delta")
+
+
+def joined(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`events` with each run of streamed pieces of text as one, timed at its first. A model
+    sends a token at a time, so a long session is nearly all pieces: 23,268 of 23,407 events
+    in one. The events given aren't changed, only left out or copied."""
+    out: list[dict[str, Any]] = []
+    parts: list[str] = []  # the text of the run being gathered, whose copy is the last in out
+    run: tuple[object, object] | None = None
+
+    def close() -> None:
+        if len(parts) > 1:
+            piece = out[-1].get("event") or out[-1]
+            piece["text"] = "".join(parts)
+
+    for event in events:
+        inner = event["event"] if event.get("type") == "subagent" else event
+        kind = inner.get("type") if isinstance(inner, dict) else None
+        if kind not in STREAMED or not isinstance(inner.get("text"), str):
+            close()
+            parts, run = [], None
+            out.append(event)
+        elif run == (kind, event.get("task")):
+            parts.append(inner["text"])
+        else:
+            close()
+            parts, run = [inner["text"]], (kind, event.get("task"))
+            out.append(dict(event) if inner is event else {**event, "event": dict(inner)})
+    close()
+    return out
+
+
 def after_turn(events: list[dict[str, Any]], turn: int) -> list[dict[str, Any]]:
     """The events of the turns after `turn`."""
     return events[_first_turn_after(events, turn) :]

@@ -1,0 +1,1 @@
+Make me one HTML file, tempconverter.html, with no outside libraries. Type Celsius into one box and Fahrenheit into another. When I click convert, show me the result of applying the rule F = C * 9/5 + 32 or C = (F - 32) * 5/9, depending on which direction I select from a dropdown menu.

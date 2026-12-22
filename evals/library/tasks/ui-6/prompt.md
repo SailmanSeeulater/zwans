@@ -1,0 +1,1 @@
+Make me one HTML file, textscramble.html, with no outside libraries. Type normal text into an input box. When I click start, display the same text but with every vowel replaced by the symbol '#' and every consonant replaced by its position number in the alphabet, keeping spaces and punctuation unchanged.

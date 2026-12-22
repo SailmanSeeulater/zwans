@@ -13,7 +13,6 @@ from pydantic import TypeAdapter
 
 from zwans.events import TextDelta
 from zwans.messages import Message, RawBlock, TextBlock
-from zwans.providers.anthropic import EPHEMERAL, message_param, tool_param
 from zwans.providers.base import ModelResponse, ProviderError, ServerBlock, StreamItem
 from zwans.tools.base import Tool
 from zwans.web import SERVER_TYPES
@@ -43,6 +42,9 @@ class FakeProvider:
         if not self._script:
             raise ProviderError("FakeProvider ran out of scripted responses")
         response = self._script.pop(0)
+        # Here so that starting Zwans doesn't load Anthropic's library (see router.py).
+        from zwans.providers.anthropic import EPHEMERAL, message_param, tool_param
+
         # Shaped like AnthropicProvider's with its default prompt cache: a breakpoint after the
         # system prompt, and automatic caching for the conversation.
         self.last_request = {

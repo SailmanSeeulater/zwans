@@ -63,6 +63,7 @@ class ToolOutput:
     # An MCP tool's view of its result, for people watching (mcp/apps.py); the model sees
     # only the content.
     app: dict[str, Any] | None = None
+    never_ran: bool = False  # the call named no tool there is, or its input didn't fit
 
 
 class Tool[InputT: BaseModel](Protocol):

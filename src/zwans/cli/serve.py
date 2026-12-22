@@ -8,10 +8,8 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
-import uvicorn
 
 from zwans.config import load_settings
-from zwans.server.app import ServerSettings, create_app
 
 DEFAULT_PORT = 8765
 WS_MAX_BYTES = 32 * 1024 * 1024  # five images of 3.75 MB, base64-encoded, and some room
@@ -65,6 +63,11 @@ def serve(
     ] = None,
 ) -> None:
     """Start the server for the web UI and `zwans attach`, on this machine only."""
+    # Loaded here, not with the command line, which every other command would wait for.
+    import uvicorn
+
+    from zwans.server.app import ServerSettings, create_app
+
     config, env = load_settings()
     if host not in LOOPBACK:
         typer.secho(

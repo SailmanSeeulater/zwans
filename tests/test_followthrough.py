@@ -12,6 +12,7 @@ from zwans.config import Config
 from zwans.events import HookReported, ToolResult, TurnEnded
 from zwans.followthrough import (
     ANNOUNCED,
+    EMPTY,
     LOCAL_FOLLOW_THROUGH,
     ONLY_SHOWN,
     announces_a_step,
@@ -22,7 +23,7 @@ from zwans.loop import run_turn
 from zwans.messages import TextBlock, ToolUseBlock
 from zwans.providers.base import ModelResponse
 from zwans.providers.fake import FakeProvider
-from zwans.tools.base import ToolContext
+from zwans.tools.base import Tool, ToolContext
 from zwans.tools.bash import BashTool
 from zwans.tools.edit import EditTool
 from zwans.tools.glob import GlobTool
@@ -91,6 +92,23 @@ def test_code_shown_without_a_change_is_unfinished_only_when_nothing_was_changed
 # -- the loop sends the model back
 
 
+@pytest.mark.parametrize(
+    ("reply", "claims"),
+    [
+        ("I've noted that tests require Redis to be running for future reference.", True),
+        ("Noted! I'll keep it in mind.", True),
+        ("Got it. I'll remember that you prefer tabs.", True),
+        ("Saved to memory.", True),
+        ("I noted two bugs in parse(): it drops the last row.", False),
+        ("Remember that the tests need Redis.", False),
+        ("The settings are saved to disk when the window closes.", False),
+    ],
+)
+def test_saying_its_noted_without_saving_it_is_unfinished(reply: str, claims: bool) -> None:
+    assert (unfinished(reply, changed=False) is not None) == claims
+    assert unfinished(reply, changed=True) is None
+
+
 def test_a_turn_that_only_announces_its_next_step_is_sent_back_to_take_it(
     ctx: ToolContext, tmp_path: Path
 ) -> None:
@@ -112,6 +130,56 @@ def test_a_turn_that_only_announces_its_next_step_is_sent_back_to_take_it(
     assert [e.stop_reason for e in events if isinstance(e, TurnEnded)] == ["end_turn"]
     # The note went to the model as the user's next message.
     assert provider.requests[1][-1].content == [TextBlock(text=ANNOUNCED)]
+
+
+def test_a_turn_that_gives_up_on_a_call_that_never_ran_is_sent_back_to_make_it(
+    ctx: ToolContext, tmp_path: Path
+) -> None:
+    # As qwen3.5:4b did when asked for a website: an empty Write, then a reply about the task.
+    provider = FakeProvider(
+        [
+            calls("Write"),
+            says("The user asked me for a website."),
+            calls("Write", path="index.html", content="<h1>Hi</h1>"),
+            says("Made index.html."),
+        ]
+    )
+
+    events = asyncio.run(
+        collect(run_turn(provider, [WriteTool()], [user("Make a site")], ctx, follow_through=2))
+    )
+
+    assert (tmp_path / "index.html").exists()
+    [sent_back] = [e.message for e in events if isinstance(e, HookReported)]
+    assert "Your last call, to Write, didn't run" in sent_back
+
+
+def test_an_empty_reply_is_sent_back(ctx: ToolContext, tmp_path: Path) -> None:
+    # qwen3.5:4b's thinking ended "now I'll build the reading.html file", and that was all.
+    provider = FakeProvider(
+        [says(""), calls("Write", path="reading.html", content="<h1>Hi</h1>"), says("Made it.")]
+    )
+
+    events = asyncio.run(
+        collect(run_turn(provider, [WriteTool()], [user("Build it")], ctx, follow_through=2))
+    )
+
+    assert (tmp_path / "reading.html").exists()
+    assert [e.message for e in events if isinstance(e, HookReported)] == [EMPTY]
+
+
+def test_a_turn_that_asks_about_the_call_or_whose_calls_failed_as_they_ran_can_end(
+    ctx: ToolContext,
+) -> None:
+    asks = FakeProvider([calls("Write"), says("What should the file be called?")])
+    failed = FakeProvider([calls("Read", path="gone.txt"), says("There is no gone.txt.")])
+
+    for provider in (asks, failed):
+        tools: list[Tool[Any]] = [WriteTool(), ReadTool()]
+        events = asyncio.run(
+            collect(run_turn(provider, tools, [user("Look")], ctx, follow_through=2))
+        )
+        assert not any(isinstance(e, HookReported) for e in events)
 
 
 def test_it_is_sent_back_no_more_often_than_the_setting_allows(ctx: ToolContext) -> None:
