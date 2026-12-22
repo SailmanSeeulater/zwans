@@ -70,6 +70,7 @@ from zwans.store import SessionError, SessionStore, title_of
 from zwans.titles import title_model, write_title
 from zwans.tools.base import ToolError
 from zwans.tools.on_demand import split
+from zwans.tools.study import StudyTool
 
 log = logging.getLogger(__name__)
 
@@ -690,6 +691,19 @@ class LiveSession:
         if not any(tool.name == "Study" for tool in self.opened.session.tools):
             raise ValueError("This session can't study: that needs the web tools, and a folder.")
         self.prompt(study.prompt(topic.strip()))
+
+    def keep_study(self) -> None:
+        """Keep the finished study as a guide for later sessions: the person's own click, so
+        nothing asks again. Raises ValueError."""
+        session = self.opened.session
+        tool = next((t for t in session.tools if isinstance(t, StudyTool)), None)
+        if tool is None or session.study is None or session.study.status != "finished":
+            raise ValueError("There's no finished study to keep.")
+        try:
+            study.keep(tool.home, session.study, tool.today(), tool.session)
+        except OSError as exc:
+            raise ValueError(f"The guide couldn't be written: {exc}") from exc
+        session.emit(StudyChanged(step="keep", study=session.study.progress()))
 
     def goal(self, argument: str) -> str:
         """/goal: set, pause, resume or clear the session's goal, or set its rounds; a new or

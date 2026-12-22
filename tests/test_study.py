@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_server import Server, connect, handshake, until
 
 from zwans import study as studies
 from zwans.config import Config
@@ -326,3 +327,28 @@ def test_a_study_that_cant_be_read_is_no_study() -> None:
     assert Study.from_dict(None) is None
     assert Study.from_dict({"topic": "x"}) is None
     assert Study.from_dict(well_done().as_dict()) == well_done()
+
+
+def test_the_page_asks_for_a_study_and_keeps_it(tmp_path: Path) -> None:
+    server = Server(tmp_path)
+    provider = FakeProvider(
+        [ModelResponse(content=[TextBlock(text="On it.")], stop_reason="end_turn")]
+    )
+    with server.client:
+        session_id = server.new_session(provider)
+        with connect(server, session_id) as ws:
+            handshake(ws)
+            ws.send_json({"type": "study_keep"})
+            early = until(ws, "server_error")[-1]
+            ws.send_json({"type": "study", "argument": "how CRDTs merge text"})
+            until(ws, "turn_ended")
+            live = server.client.app.state.hub.live[session_id]  # type: ignore[attr-defined]
+            live.opened.session.study = well_done()
+            live.opened.session.study.finish(**FULL)
+            ws.send_json({"type": "study_keep"})
+            kept = until(ws, "study_changed")[-1]
+
+    assert "no finished study" in early["message"]
+    assert "Study how CRDTs merge text" in str(provider.requests[0][-1])
+    assert kept["step"] == "keep" and kept["study"]["kept"] is True
+    assert (tmp_path / "home" / "learned" / "how-crdts-merge-text.md").is_file()

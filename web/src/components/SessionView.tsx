@@ -52,6 +52,7 @@ import { ActivityStrip, ContextMeter } from "./Glance";
 import { ActivityPanel } from "./ActivityPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { TypeInTerminal } from "./CommandLine";
+import { StudyBar } from "./Study";
 import { WorkingLine, ZMark } from "./Working";
 import { Inspector, isTab, type InspectorTab } from "./inspector/Inspector";
 import { ModelPicker } from "./ModelPicker";
@@ -298,6 +299,7 @@ export function SessionView() {
   );
   // A command someone asked to have at their terminal's prompt: its tab opens, and it goes
   // there once the shell is up (TerminalPanel.tsx).
+  const [shelved, setShelved] = useState<string | null>(null); // a finished study put away
   const [typed, setTyped] = useState<{ command: string; n: number } | null>(null);
   const typeInTerminal = useCallback(
     (command: string) => {
@@ -490,6 +492,14 @@ export function SessionView() {
       }
       pinned.current = true;
       send({ type: "goal", argument: command.argument });
+    } else if (command.name === "study") {
+      if (!command.argument) {
+        setNotice("Say what to learn: /study how CRDTs merge text");
+        return;
+      }
+      pinned.current = true;
+      setShelved(null);
+      send({ type: "study", argument: command.argument });
     } else if (command.name === "compact") {
       pinned.current = true;
       send({ type: "compact" });
@@ -1092,6 +1102,14 @@ export function SessionView() {
                 send({ type: "goal", argument: "resume" });
               }}
               onClear={() => send({ type: "goal", argument: "clear" })}
+            />
+          )}
+          {status?.study && status.study.status !== "dropped" && shelved !== status.study.topic && (
+            <StudyBar
+              study={status.study}
+              ready={connection === "open"}
+              onKeep={() => send({ type: "study_keep" })}
+              onDismiss={() => setShelved(status.study?.topic ?? null)}
             />
           )}
           {(status?.background?.length ?? 0) > 0 && (

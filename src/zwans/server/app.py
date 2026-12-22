@@ -15,6 +15,7 @@ running or waits for an answer. A client may send:
     {"type": "loop", "argument": "until pytest -q"}   (/loop: work until a check passes)
     {"type": "goal", "argument": "..."}   (/goal: an objective, pause, resume, clear, rounds <n>)
     {"type": "study", "argument": "..."}  (/study: a topic to learn properly)
+    {"type": "study_keep"}                (keep what it learned as a guide for later sessions)
     {"type": "budget", "dollars": "2"}    (the spending cap; "off" clears it)
     {"type": "plan", "on": true, "task": "..."}   (plan mode; the task is optional)
     {"type": "go"}                        (approve the plan: plan mode off, carry it out)
@@ -1055,6 +1056,11 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         try:
             live.study(str(message.get("argument", "")))
         except (Busy, ValueError) as exc:
+            return str(exc)
+    elif kind == "study_keep":
+        try:
+            live.keep_study()
+        except ValueError as exc:
             return str(exc)
     elif kind == "command":
         name = str(message.get("name", ""))

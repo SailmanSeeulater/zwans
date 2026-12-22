@@ -31,6 +31,8 @@ const VERBS: Record<string, string> = {
   Memory: "Remembering",
   Skill: "Using a skill",
   WebFetch: "Fetching",
+  GitHub: "Reading on GitHub",
+  Study: "Learning",
   Video: "Watching",
   NotebookEdit: "Editing the notebook",
   Logs: "Reading the log",

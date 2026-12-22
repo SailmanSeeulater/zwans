@@ -14,6 +14,7 @@ import {
 import { lastLine } from "@/lib/format";
 import { usePrefs } from "@/lib/usePrefs";
 import { replyText } from "@/lib/reply";
+import { studyStep } from "@/lib/study";
 import { TODO_TOOL, todosOf } from "@/lib/todos";
 import { moodOf, phaseOfCall } from "@/lib/working";
 import { ActionButton, CopyButton } from "./Actions";
@@ -22,6 +23,7 @@ import { DiffBody } from "./DiffBody";
 import { DiffCount } from "./Glance";
 import { Reply } from "./Markdown";
 import { FileChip, ResultImages, ResultMedia } from "./Media";
+import { StudyCard } from "./Study";
 import { Ticks } from "./Ticks";
 import { TodoList } from "./TodoList";
 import { Arrived, Burst } from "./Impact";
@@ -202,9 +204,12 @@ function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props[
           Background job {item.job} finished with exit code {item.exitCode ?? "unknown"}; Zwans told the agent.
         </div>
       );
-    case "tool":
+    case "tool": {
       if (item.call.name === TODO_TOOL && !item.call.result?.isError) return <TodoCard call={item.call} />;
+      const learned = studyStep(item.call);
+      if (learned) return <StudyCard call={item.call} step={learned} />;
       return <ToolCard call={item.call} onAnswer={onAnswer} />;
+    }
     case "error":
       return <div className="notice notice-bad">Error: {item.message}</div>;
     case "compacted":

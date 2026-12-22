@@ -411,13 +411,11 @@ def read_guide(home: Path, topic: str) -> str:
 
 
 def prompt(topic: str) -> str:
-    """What /study sends."""
+    """What /study sends. The topic comes first, since a session is titled by its start."""
     return (
-        f"Study this properly before anything else: {topic}\n\n"
-        "Use the Study tool. Start with what you'd need to know and don't, research it on the "
-        "web and in repositories on GitHub, try what you learn, and finish the study. Then "
-        "tell me what you understood, in plain words, with what you're still unsure of, and "
-        "keep it as a guide."
+        f"Study {topic}\n\n"
+        "Learn it properly with the Study tool before anything else. Then tell me, in plain "
+        "words, what you understood and what you're still unsure of."
     )
 
 

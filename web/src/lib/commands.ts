@@ -114,6 +114,12 @@ export const COMMANDS: SlashCommand[] = [
     about: "Keep working on an objective until Zwans marks it done, or show the goal",
     example: "/goal migrate the settings page to the new form library",
   },
+  {
+    name: "study",
+    args: "<topic>",
+    about: "Learn a topic from the web and GitHub before working on it, and keep a guide to it",
+    example: "/study how CRDTs merge text",
+  },
 ];
 
 /** What /fork's argument asks for: a turn (none for the last), and whether to leave the
@@ -133,7 +139,7 @@ export function describeAgents(agents: { name: string; description: string }[], 
   return `${listed.join(" · ")} — /agent <name> works as one, /agent off goes back.`;
 }
 
-const OWN = ["loop", "budget", "plan", "go", "compact", "btw", "agent", "undo", "redo", "fork", "goal"] as const;
+const OWN = ["loop", "budget", "plan", "go", "compact", "btw", "agent", "undo", "redo", "fork", "goal", "study"] as const;
 
 export type Parsed =
   | { name: (typeof OWN)[number]; argument: string }
