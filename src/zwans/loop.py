@@ -77,6 +77,7 @@ async def run_turn(
     hooks: Hooks | None = None,
     follow_through: int = 0,
     steer: Callable[[], list[str]] | None = None,
+    left_off: Callable[[str], str | None] | None = None,
     limit: Callable[[], str | None] | None = None,
     repeat_limit: int = 0,
     servers: LanguageServers | None = None,
@@ -90,6 +91,9 @@ async def run_turn(
     `follow_through` is how many times a turn may send the model back when its final reply
     says what it will do next, or only shows the code, without having done it (see
     followthrough.py). 0 never does.
+
+    `left_off` is asked about such a reply too, for work of the session's own it stopped in
+    the middle of (a study): what to tell the model, or None.
 
     `steer` is asked after each round of tool calls, and before the turn ends, for what the
     user has sent since it started. Each is added to the conversation for the model's next
@@ -221,6 +225,8 @@ async def run_turn(
                 undone = None
                 if tools and sent_back < follow_through:
                     undone = unfinished(text, changed)
+                if undone is None and left_off is not None and sent_back < follow_through:
+                    undone = left_off(text)
                 if undone:
                     sent_back += 1
                     yield HookReported(event="follow_through", command="", message=undone)

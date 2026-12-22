@@ -36,10 +36,15 @@ LEAST_SOURCES = 3
 LEAST_PLACES = 2
 MOST_REFUSALS = 2
 MOST_QUESTIONS = 12
+FINDING_CHARS = 600
 MOST_FINDINGS = 30  # with their length, a guide a small model can still read whole
 MOST_LISTED = 40  # guides named in the system prompt
+RUNS = ("Bash", "Python", "RunTests")  # tools that try something out
 TAG = "<study>"
 END_TAG = "</study>"
+
+URL = re.compile(r"https?://[^\s<>()\[\]]+")
+ARXIV = re.compile(r"arxiv\W*(?:org/)?(?:abs/|pdf/|html/)?\s*(\d{4}\.\d{4,5})", re.I)
 
 type Status = Literal["active", "finished", "dropped"]
 
@@ -65,7 +70,7 @@ class StudyError(Exception):
 
 @dataclass
 class Finding:
-    question: int  # from 1
+    question: int  # from 1; 0 for one that isn't filed under any
     text: str
     source: str  # its key: see source_key
 
@@ -79,6 +84,7 @@ class Study:
     findings: list[Finding] = field(default_factory=list)
     opened: dict[str, str] = field(default_factory=dict)  # source key -> as it was named
     searches: list[str] = field(default_factory=list)
+    ran: int = 0  # programs run since it began, so "tried" can't be only a claim
     # From finish:
     summary: str = ""
     use: str = ""
@@ -103,19 +109,26 @@ class Study:
 
     def note(self, question: int, text: str, source: str) -> Finding:
         self._must_be_active()
-        if not 1 <= question <= len(self.questions):
-            raise StudyError(f"There's no question {question}: they're 1 to {len(self.questions)}.")
+        if question == 0:
+            question = self._about(text)
+        if not 0 <= question <= len(self.questions):
+            listed = "\n".join(f"{n}. {q}" for n, q in enumerate(self.questions, 1))
+            raise StudyError(f"There's no question {question}. They are:\n{listed}")
         if len(self.findings) >= MOST_FINDINGS:
             raise StudyError(f"A study holds {MOST_FINDINGS} findings. Finish this one.")
         key = self._opened(source)
         if key is None:
-            known = "\n".join(f"- {name}" for name in list(self.opened.values())[-8:])
             raise StudyError(
                 f"You haven't opened {source}, so it can't be the source. A search result isn't "
-                "one until you've read the page. Open it first, or cite one you have opened:\n"
-                f"{known or '(none yet)'}"
+                "one until you've read the page. Open it first, or give the number of one you "
+                f"have opened:\n{self.sources() or '(none yet)'}"
             )
-        finding = Finding(question, text, key)
+        finding = Finding(question, _shortened(text), key)
+        # The same thing noted again, in other words: the later one takes its place.
+        for n, old in enumerate(self.findings):
+            if (old.question, old.source) == (question, key) and _alike(old.text, finding.text):
+                self.findings[n] = finding
+                return finding
         self.findings.append(finding)
         return finding
 
@@ -127,7 +140,7 @@ class Study:
         self._must_be_active()
         lacks = self.missing(checked, unsure, no_repo)
         if not summary:
-            raise StudyError("Say in summary what you understand now, in your own words.")
+            lacks.insert(0, "The understanding itself: say it in summary, in your own words")
         if lacks and self.refusals < MOST_REFUSALS:
             self.refusals += 1
             raise StudyError(
@@ -157,25 +170,68 @@ class Study:
             lacks.append("Findings from more than one place, so they don't share one mistake")
         if not no_repo and not any(key.startswith("github:") for key in self.opened):
             lacks.append("A repository that does this, read with GitHub, or no_repo saying why not")
-        if not checked:
-            lacks.append("Something tried: say in checked what you ran and what it showed")
+        if not self.ran:
+            lacks.append(
+                "Something tried: run the smallest program that would fail if you had it wrong "
+                "(Python or Bash). Nothing has been run since the study began"
+            )
+        elif not checked:
+            lacks.append("What you tried: say in checked what you ran and what it showed")
         return lacks
 
     def _must_be_active(self) -> None:
         if self.status != "active":
             raise StudyError(f"The study of {self.topic} is {self.status}. Start another.")
 
+    def _about(self, text: str) -> int:
+        """The question a finding is about, going by its words, or 0 when none stands out. A
+        small model leaves the number off time after time, and refusing the note loses it."""
+        said = _words(text)
+        shared = [len(_words(question) & said) for question in self.questions]
+        most = max(shared)
+        return shared.index(most) + 1 if most >= 2 and shared.count(most) == 1 else 0
+
     def _opened(self, source: str) -> str | None:
-        key = source_key(source)
-        if key in self.opened:
-            return key
-        # "owner/repo/path", as the GitHub tool names it, rather than its address.
-        if key.startswith("file:") and (hub := f"github:{key[5:]}".lower()) in self.opened:
-            return hub
-        # A repository counts as opened through any of its files, but not the reverse.
-        if key.count("/") == 1 and key.startswith("github:"):
-            return next((k for k in self.opened if k.startswith(f"{key}/")), None)
+        """The opened source these words name, or None. A model names one in its own way, as
+        "arXiv:1806.10254 (the Treedoc paper)", so what counts is that something it really
+        opened is in there; the guide then shows that one's address."""
+        keys = list(self.opened)
+        # "3", "source 3", or "1, 3 and 4": the first of them is the one shown.
+        number = re.fullmatch(
+            r"\W*(?:sources?\W*)?(\d{1,3})(?:\W+(?:and\W+)?\d{1,3})*\W*", source.strip(), re.I
+        )
+        if number and 1 <= int(number.group(1)) <= len(keys):
+            return keys[int(number.group(1)) - 1]
+        words = source.split()
+        named = [
+            source,
+            *URL.findall(source),
+            *(f"arxiv.org/abs/{n}" for n in ARXIV.findall(source)),
+        ]
+        for one in [*named, *words[:1]]:
+            key = source_key(one.rstrip(".,;:)]>"))
+            if key in self.opened:
+                return key
+            # "owner/repo/path", as the GitHub tool names it, rather than its address.
+            if key.startswith("file:") and (hub := f"github:{key[5:]}".lower()) in self.opened:
+                return hub
+            # A repository counts as opened through any of its files, but not the reverse.
+            if key.count("/") == 1 and key.startswith("github:"):
+                inside = next((k for k in keys if k.startswith(f"{key}/")), None)
+                if inside is not None:
+                    return inside
+        # A site by its name, "crdt.tech", when only one page of it was opened.
+        for word in words:
+            pages = [
+                k for k in keys if place_of(k) == word.lower().strip("().,").removeprefix("www.")
+            ]
+            if len(pages) == 1:
+                return pages[0]
         return None
+
+    def sources(self) -> str:
+        """What was opened, numbered: a number is enough to cite one by."""
+        return "\n".join(f"{n}. {name}" for n, name in enumerate(self.opened.values(), 1))
 
     # -- what was opened, from the session's own calls
 
@@ -185,6 +241,9 @@ class Study:
             return False
         if name in ("WebSearch", "web_search") and args.get("query"):
             self.searches.append(str(args["query"])[:200])
+            return True
+        if name in RUNS:
+            self.ran += 1
             return True
         named = _named(name, args)
         if named is None:
@@ -203,6 +262,10 @@ class Study:
             lines += [f"   - {f.text} [{self.opened.get(f.source, f.source)}]" for f in found]
             if not found:
                 lines.append("   (nothing noted yet)")
+        loose = [f for f in self.findings if not f.question]
+        if loose:
+            lines.append("Also noted:")
+            lines += [f"   - {f.text} [{self.opened.get(f.source, f.source)}]" for f in loose]
         cited = {f.source for f in self.findings}
         unread = [name for key, name in self.opened.items() if key not in cited]
         if unread:
@@ -216,6 +279,36 @@ class Study:
             lines += [f"Tried: {self.checked}"] if self.checked else []
             lines += [f"Still unsure: {self.unsure}"] if self.unsure else []
         return "\n".join(lines)
+
+    def reminder(self, name: str, args: Mapping[str, Any]) -> str:
+        """A line to follow what was just read, so it's written down before the next page. It
+        names the exact call: left to itself, qwen3.5:4b read four pages and noted nothing."""
+        named = _named(name, args)
+        if named is None or not self.saw(name, args):
+            return ""
+        number = list(self.opened).index(source_key(named)) + 1
+        answered = {f.question for f in self.findings}
+        left = [f"{n}. {q}" for n, q in enumerate(self.questions, 1) if n not in answered]
+        still = f"Not answered yet: {' '.join(left)}" if left else "Every question has a note."
+        return (
+            f"\n\n[This is source {number} of your study of {self.topic}. If it answers a "
+            f"question, record that before reading on: call Study with action note, question "
+            f"(its number), finding, and source {number}. {still}]"
+        )
+
+    def left_off(self, reply: str) -> str | None:
+        """What to say to a model that ended its turn partway through, or None when it asked
+        something, which is the person's to answer."""
+        if self.status != "active" or reply.strip().endswith("?"):
+            return None
+        left = "\n".join(f"- {what}" for what in self.missing())
+        opened = f"\nYou have opened:\n{self.sources()}" if self.opened else ""
+        return (
+            f"You ended your turn partway through studying {self.topic}. Nobody has replied: "
+            f"you're still on it. Still to do:\n{left}{opened}\nCarry on now with the Study tool: "
+            "note what you've learned (question, finding, and the source's number), then finish, "
+            "naming in unsure what you couldn't establish."
+        )
 
     def standing(self) -> str:
         """What follows a compaction's summary, so what was learned isn't summarized away."""
@@ -258,6 +351,9 @@ class Study:
             answers = [f for f in self.findings if f.question == n]
             told = "\n".join(f"- {f.text} [{number[f.source]}]" for f in answers)
             found.append(f"**{question}**\n\n{told or 'Nothing was found.'}")
+        loose = [f"- {f.text} [{number[f.source]}]" for f in self.findings if not f.question]
+        if loose:
+            found.append("**Also noted**\n\n" + "\n".join(loose))
         parts.append("## What was found\n\n" + "\n\n".join(found))
         if cited:
             listed = "\n".join(f"{number[k]}. {self.opened.get(k, k)}" for k in cited)
@@ -270,7 +366,7 @@ class Study:
             "topic": self.topic,
             "status": self.status,
             "questions": len(self.questions),
-            "answered": len({f.question for f in self.findings}),
+            "answered": len({f.question for f in self.findings} - {0}),
             "sources": len(self.opened),
             "findings": len(self.findings),
             "kept": self.kept,
@@ -348,6 +444,8 @@ def source_key(source: str) -> str:
             return f"{repo}/{'/'.join(names[4:])}".lower()
         if len(names) == 2 or names[2] in ("blob", "tree"):
             return repo.lower()
+    if host == "arxiv.org" and (paper := re.search(r"\d{4}\.\d{4,5}", path)):
+        return f"arxiv:{paper.group()}"  # its abstract, PDF and versions are one paper
     query = f"?{parts.query}" if parts.query else ""
     return f"{host}/{path}{query}"
 
@@ -445,6 +543,21 @@ def suggestion(home: Path, message: str) -> str:
 def is_note(text: str) -> bool:
     """Whether a text in the user's message is one Zwans added about a study."""
     return text.startswith(TAG)
+
+
+def _shortened(text: str) -> str:
+    """A finding at most FINDING_CHARS long, cut after a sentence. A local model can take
+    minutes to write one, so a long one is cut rather than sent back."""
+    if len(text) <= FINDING_CHARS:
+        return text
+    cut = text[:FINDING_CHARS]
+    end = max(cut.rfind(mark) for mark in (". ", "; ", "\n"))
+    return cut[: end + 1].strip() if end > FINDING_CHARS // 2 else cut.rstrip() + "…"
+
+
+def _alike(one: str, other: str) -> bool:
+    a, b = _words(one), _words(other)
+    return len(a & b) >= 0.6 * max(1, min(len(a), len(b)))
 
 
 def _words(text: str) -> set[str]:

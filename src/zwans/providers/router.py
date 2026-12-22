@@ -7,7 +7,7 @@ from typing import Any
 from zwans.config import Config, load_credential
 from zwans.messages import Message
 from zwans.providers.anthropic import AnthropicProvider
-from zwans.providers.base import Provider, StreamItem
+from zwans.providers.base import ModelResponse, Provider, StreamItem
 from zwans.providers.catalog import ANTHROPIC, Resolved, register_prices, resolve
 from zwans.providers.openai_compat import OpenAICompatProvider
 from zwans.tools.base import Tool
@@ -53,6 +53,25 @@ class ModelRouter:
     @property
     def last_request(self) -> dict[str, Any] | None:
         return self.current.last_request
+
+    @property
+    def local(self) -> bool:
+        """Whether the current model runs on this machine."""
+        return self.resolved.info is not None and self.resolved.info.local
+
+    def answers_briefly(self) -> bool:
+        """Whether `brief` can be asked: only of a model on this machine. A hosted one is quick,
+        and its server may not know the setting."""
+        return self.local and isinstance(self.current, OpenAICompatProvider)
+
+    async def brief(
+        self, system: str, messages: Sequence[Message], most: int
+    ) -> ModelResponse | None:
+        """A few words from a model on this machine, without thinking first
+        (OpenAICompatProvider.brief)."""
+        if isinstance(self.current, OpenAICompatProvider):
+            return await self.current.brief(system, messages, most)
+        return None
 
     def stream(
         self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]

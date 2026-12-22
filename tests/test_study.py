@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from test_server import Server, connect, handshake, until
 
@@ -26,6 +27,7 @@ from zwans.session import Session
 from zwans.study import Study, StudyError, source_key
 from zwans.tools.base import ToolContext, ToolError
 from zwans.tools.study import StudyInput, StudyTool
+from zwans.tools.web_local import WebFetchInput, WebFetchTool
 
 DOCS = "https://docs.example.org/guide/"
 SPEC = "https://spec.example.net/v2"
@@ -56,6 +58,7 @@ def well_done() -> Study:
     study.note(1, "By id, then by author.", DOCS)
     study.note(1, "The specification says the same.", SPEC)
     study.note(2, "They leave a tombstone.", CODE)
+    study.saw("Python", {"code": "merge(a, b) == merge(b, a)"})
     return study
 
 
@@ -371,3 +374,128 @@ def test_a_message_about_something_studied_is_told_how_to_load_it(tmp_path: Path
     sent = [b.text for b in session.session.messages[0].content if isinstance(b, TextBlock)]
     assert sent[0] == "Make the CRDTs merge text faster" and "action read" in sent[1]
     assert "tombstone" not in str(sent)
+
+
+def test_what_was_read_comes_with_how_to_note_it() -> None:
+    # Left to itself, qwen3.5:4b read four pages in a study and noted nothing.
+    study = a_study()
+    study.reminder("WebFetch", {"url": DOCS})
+    study.note(1, "By id.", "1")
+
+    line = study.reminder("WebFetch", {"url": SPEC})
+
+    assert "action note" in line and "source 2" in line
+    assert "2. Deletes?" in line and "1. How" not in line  # only what's still open
+    study.note(2, "Tombstones.", "source 2")
+    assert study.findings[1].source == source_key(SPEC)
+    assert study.reminder("GitHub", {"action": "search", "query": "crdt"}) == ""
+    study.status = "finished"
+    assert study.reminder("WebFetch", {"url": SPEC}) == ""
+
+
+def test_a_source_counts_however_the_model_names_it() -> None:
+    # qwen3.5:4b read this paper, cited it like this, was refused three times and gave up.
+    paper = "arXiv:1806.10254 (Treedoc paper)"
+    study = a_study()
+    with pytest.raises(StudyError):
+        study.note(1, "A tree.", paper)
+    read(study, "https://arxiv.org/pdf/1806.10254", "https://crdt.tech/", DOCS)
+
+    papers = (paper, "https://arxiv.org/abs/1806.10254v2", "Treedoc, arxiv.org/abs/1806.10254")
+    for named in papers:
+        assert study.note(1, "A tree.", named).source == "arxiv:1806.10254"
+    assert study.note(1, "Ids.", f"The guide ({DOCS}), section 2").source == source_key(DOCS)
+    assert study.note(1, "Merges.", "crdt.tech").source == source_key("https://crdt.tech/")
+    for unread in ("arXiv:2301.03149", "Shapiro et al., 2011", "https://other.example.org/", "9"):
+        with pytest.raises(StudyError, match=r"1\. https://arxiv\.org/pdf/1806\.10254"):
+            study.note(1, "Made up.", unread)
+
+
+def test_a_note_without_its_question_is_filed_by_its_words_or_kept_loose() -> None:
+    # qwen3.5:4b left the number off seven good notes in a row, and each was refused.
+    study = Study(
+        "CRDTs", "", ["How are concurrent edits ordered?", "What happens to deleted text?"]
+    )
+    read(study, DOCS)
+
+    ordered = study.note(0, "Concurrent edits are ordered by their ids.", DOCS)
+    deleted = study.note(0, "Deleted text stays as a tombstone.", DOCS)
+    loose = study.note(0, "Yjs is popular.", DOCS)
+
+    assert [ordered.question, deleted.question, loose.question] == [1, 2, 0]
+    assert study.progress()["answered"] == 2  # the loose one answers nothing
+    assert "Also noted" in study.render() and "Yjs" in study.guide(date(2026, 12, 22))
+    with pytest.raises(StudyError, match=r"1\. How are concurrent"):
+        study.note(5, "By id.", DOCS)
+
+
+def test_what_a_small_model_gets_wrong_doesnt_cost_it_the_work() -> None:
+    # Each of these lost qwen3.5:4b a note, or the whole study, in a real run.
+    study = a_study()
+    read(study, DOCS, SPEC)
+
+    study.note(1, "Edits are ordered by their ids, then by author. " * 30, "1, 2")
+    study.note(1, "Edits are ordered by ids and then by the author.", "1")
+
+    (only,) = study.findings  # said again in other words, it takes the first one's place
+    assert only.source == source_key(DOCS) and only.text.endswith("by the author.")
+    long = study.note(2, "Deleted text stays. " * 100, "sources 2 and 1")
+    assert len(long.text) <= studies.FINDING_CHARS and long.text.endswith("stays.")
+    assert long.source == source_key(SPEC)
+
+
+def test_a_finish_without_a_summary_counts_as_a_refusal() -> None:
+    study = well_done()
+    for _ in range(studies.MOST_REFUSALS):
+        with pytest.raises(StudyError, match="say it in summary"):
+            study.finish(**{**FULL, "summary": ""})
+    assert study.finish(**{**FULL, "summary": ""}) and study.status == "finished"
+
+
+def test_tried_means_something_ran() -> None:
+    # It wrote that its sources "confirmed" it under what was tried, having run nothing.
+    study = well_done()
+    study.ran = 0
+    with pytest.raises(StudyError, match="Nothing has been run"):
+        study.finish(**FULL)
+    study.saw("Bash", {"command": "python3 merge.py"})
+    assert study.finish(**FULL) == []
+
+
+def test_a_turn_that_stops_partway_through_a_study_is_sent_back(tmp_path: Path) -> None:
+    def says(text: str) -> ModelResponse:
+        return ModelResponse(content=[TextBlock(text=text)], stop_reason="end_turn")
+
+    show = ToolUseBlock(id="s", name="Study", input={"action": "show"})
+    looks = ModelResponse(content=[show], stop_reason="tool_use")
+    provider = FakeProvider([looks, says("CRDTs are nice."), says("Done?"), says("Hello.")])
+    session, _ = session_with(tmp_path, provider, follow_through=lambda: 2)
+    session.study = a_study()
+
+    asyncio.run(session.send("Study it."))
+    asked = len(provider.requests)
+    asyncio.run(session.send("Something else"))  # a turn that doesn't touch it is let be
+
+    told = str(provider.requests[2][-1])
+    assert "partway through studying" in told and "Deletes?" in told
+    assert asked == 3  # and a question is the person's to answer
+    assert len(provider.requests) == 4
+
+
+def test_a_fetched_page_reminds_a_session_that_studies(tmp_path: Path) -> None:
+    def serve(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="Edits carry ids.", headers={"content-type": "text/plain"})
+
+    async def public(host: str) -> list[str]:
+        return ["93.184.216.34"]
+
+    fetch = WebFetchTool(httpx.MockTransport(serve), public)
+    ctx = ToolContext(executor=LocalExecutor(tmp_path))
+    session = Session(provider=FakeProvider([]), tools=[fetch], ctx=ctx, system="", listeners=[])
+
+    def page() -> str:
+        return asyncio.run(fetch.run(WebFetchInput(url=DOCS), ctx)).content
+
+    assert "studying" not in page()
+    session.study = a_study()
+    assert "Edits carry ids." in page() and "action note" in page()

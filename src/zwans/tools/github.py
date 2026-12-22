@@ -20,6 +20,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
+from zwans.tools.study import Holder
 from zwans.tools.web_pinned import PinnedTransport, Resolver, resolve
 
 API = "https://api.github.com"
@@ -81,23 +82,30 @@ class GitHubTool:
     ) -> None:
         self.transport = transport
         self.resolver = resolver
+        self.parent: Holder | None = None  # set by the Session it's given to
 
     def host(self, args: dict[str, Any]) -> str:
         return "raw.githubusercontent.com" if args.get("action") == "read" else "api.github.com"
 
     async def run(self, args: GitHubInput, ctx: ToolContext) -> ToolOutput:
+        said = await self._ask(args)
+        if self.parent is not None and self.parent.study is not None:
+            said += self.parent.study.reminder(self.name, args.model_dump())
+        return ToolOutput(content=said)
+
+    async def _ask(self, args: GitHubInput) -> str:
         transport = self.transport or PinnedTransport(self.resolver)
         async with httpx.AsyncClient(
             transport=transport, timeout=TIMEOUT, headers=HEADERS, follow_redirects=True
         ) as client:
             if args.action == "search":
-                return ToolOutput(content=await self._search(client, args))
+                return await self._search(client, args)
             repo = args.repo.strip().removeprefix("https://github.com/").strip("/")
             if not REPO.match(repo) or ".." in repo:
                 raise ToolError("Give repo as owner/name, such as python/cpython.")
             if args.action == "repo":
-                return ToolOutput(content=await self._repo(client, repo, args.path))
-            return ToolOutput(content=await self._read(client, repo, args))
+                return await self._repo(client, repo, args.path)
+            return await self._read(client, repo, args)
 
     async def _search(self, client: httpx.AsyncClient, args: GitHubInput) -> str:
         if not args.query.strip():

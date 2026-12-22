@@ -33,15 +33,21 @@ class StudyInput(BaseModel):
     )
     question: int = Field(default=0, description="For note: the number of the question.")
     finding: str = Field(
-        default="", max_length=500, description="For note: what you learned, in your own words."
+        default="", max_length=6_000, description="For note: what you learned, in your own words."
     )
     source: str = Field(
-        default="", max_length=500, description="For note: the page or file you read it in."
+        default="",
+        max_length=500,
+        description="For note: the number of the source you read it in, or its address.",
     )
     summary: str = Field(
         default="", max_length=2_500, description="For finish: explain it, as to a colleague."
     )
-    use: str = Field(default="", max_length=2_000, description="For finish: how to apply it.")
+    use: str = Field(
+        default="",
+        max_length=2_000,
+        description="For finish: how to apply it, with a small working example to copy.",
+    )
     pitfalls: str = Field(default="", max_length=2_000, description="For finish: what goes wrong.")
     checked: str = Field(
         default="", max_length=1_500, description="For finish: what you ran, and what it showed."
@@ -151,11 +157,12 @@ class StudyTool:
                 finding, source = args.finding.strip(), args.source.strip()
                 if not finding or not source:
                     raise StudyError("A note needs a finding, and the source you read it in.")
-                study.note(args.question, finding, source)
+                noted = study.note(args.question, finding, source).question
+                where = f"under question {noted}" if noted else "under no question: give its number"
                 left = study.missing(checked="-", unsure="")
                 if not left:
-                    return "Noted. That's enough to go on: try what you learned, then finish."
-                return "Noted. Still to do:\n" + "\n".join(f"- {what}" for what in left)
+                    return f"Noted {where}. That's enough: finish the study."
+                return f"Noted {where}. Still to do:\n" + "\n".join(f"- {w}" for w in left)
             case "finish":
                 lacks = study.finish(
                     args.summary.strip(),

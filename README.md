@@ -1791,9 +1791,11 @@ The model starts one by itself when it meets something it couldn't explain, and
 What a prompt could only ask for, Zwans checks:
 
 - **A source has to have been opened.** Zwans watches the session's own calls, so a finding
-  that cites a page nobody fetched is refused. Search results don't count.
+  that cites a page nobody fetched is refused. Search results don't count. Each page comes
+  back with a number to cite it by, and a reminder to note what it said.
 - **Finishing has a bar:** every question answered or named as unknown, three sources from
-  at least two places, a repository read (or a reason why not), and something tried. After
+  at least two places, a repository read (or a reason why not), and something tried, which
+  means a program really ran. After
   two refusals the next finish is taken, and says what it lacks, so a small model can't get
   stuck.
 - **It survives compaction.** When the context is compacted, the study goes back in word for

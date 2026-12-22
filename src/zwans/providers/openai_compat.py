@@ -120,6 +120,35 @@ class OpenAICompatProvider:
             self.reads_images = True  # another model may read them
         self.model = model
 
+    async def brief(
+        self, system: str, messages: Sequence[Message], most: int
+    ) -> ModelResponse | None:
+        """A few words, `most` tokens of them, from a model told not to think first. None when
+        it can't be asked. For small jobs beside a conversation, such as naming a session: a
+        small model can think for two minutes about four words, and the next message waits."""
+        body = self.request(system, messages, [])
+        body |= {"stream": False, "max_tokens": most, "reasoning_effort": "none"}
+        del body["stream_options"]
+        try:
+            http = await self._client.post("chat/completions", json=body)
+            if http.status_code == 400:  # a model or server that has no such setting
+                del body["reasoning_effort"]
+                http = await self._client.post("chat/completions", json=body)
+            if http.status_code >= 400:
+                return None
+            data = http.json()
+            text = data["choices"][0]["message"].get("content") or ""
+            usage = data.get("usage") or {}
+            return ModelResponse(
+                model=self.label,
+                content=[TextBlock(text=text)] if text else [],
+                stop_reason="end_turn",
+                input_tokens=int(usage.get("prompt_tokens") or 0),
+                output_tokens=int(usage.get("completion_tokens") or 0),
+            )
+        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
+            return None
+
     async def stream(
         self, system: str, messages: Sequence[Message], tools: Sequence[Tool[Any]]
     ) -> AsyncIterator[StreamItem]:

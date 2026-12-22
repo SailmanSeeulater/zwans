@@ -28,7 +28,8 @@ A prompt can ask a model to do all that; the harness can check it.
 1. **A source must have been opened.** Zwans watches the session's own calls. A note citing a
    page nobody fetched is refused. This is the main guard against made-up references.
 2. **Finishing has a bar:** every question answered or named as unsure, three sources from at
-   least two places, a repository read or a reason why not, and something tried.
+   least two places, a repository read or a reason why not, and something tried, which means a
+   program really ran while it studied.
 3. **The bar isn't a trap.** After two refusals the third finish is taken, and the guide says
    what it lacks. A small local model must not loop here forever.
 

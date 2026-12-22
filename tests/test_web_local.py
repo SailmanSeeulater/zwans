@@ -1,4 +1,5 @@
 import asyncio
+import json
 import shutil
 from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
@@ -16,6 +17,7 @@ from zwans.policy.rules import Decision, Mode, Policy, PolicyFile
 from zwans.providers.base import ModelResponse, Provider, StreamItem
 from zwans.providers.catalog import Resolved
 from zwans.providers.fake import FakeProvider
+from zwans.providers.openai_compat import Endpoint, OpenAICompatProvider
 from zwans.providers.router import ModelRouter
 from zwans.runtime import open_session
 from zwans.tools.base import Tool, ToolContext, ToolError, ToolOutput
@@ -272,6 +274,30 @@ def test_a_question_brings_back_only_the_answer(ctx: ToolContext) -> None:
     assert "<page>\n# Retries" in prompt.text and "Copyright" not in prompt.text
     (usage,) = session.events
     assert isinstance(usage, UsageUpdated) and usage.input_tokens == 900
+
+
+def test_a_model_on_this_machine_reads_a_page_without_thinking_first(ctx: ToolContext) -> None:
+    # Thinking first, qwen3.5:4b took 37 seconds over a question it answered in 2 without.
+    asked: list[dict[str, Any]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(json.loads(request.content))
+        message = {"role": "assistant", "content": "Set `retries = 3`."}
+        return httpx.Response(200, json={"choices": [{"message": message}], "usage": {}})
+
+    def local(resolved: Resolved) -> OpenAICompatProvider:
+        where = Endpoint("ollama", "http://localhost:11434/v1")
+        return OpenAICompatProvider(where, resolved.model_id, transport=httpx.MockTransport(answer))
+
+    session = Session("")
+    session.subagent_provider = ModelRouter(Config(), {}, "ollama/qwen3.5:4b", local)
+    tool = fetcher(lambda request: html(ARTICLE))
+    tool.parent = session
+
+    output = ask(tool, ctx, "https://example.com/retries", "How do I turn on retries?")
+
+    assert "Set `retries = 3`." in output.content
+    assert [body["reasoning_effort"] for body in asked] == ["none"]
 
 
 def test_without_a_model_to_ask_the_page_comes_back(ctx: ToolContext) -> None:
