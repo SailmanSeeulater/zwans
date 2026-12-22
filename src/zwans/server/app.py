@@ -816,8 +816,8 @@ def create_app(settings: ServerSettings) -> FastAPI:
         backlog, queue = live.subscribe()
         try:
             await ws.send_json(live.status())
-            for replay in replays:
-                await ws.send_json(replay)
+            for job_output in replays:
+                await ws.send_json(job_output)
             await ws.send_json({"type": "backlog", "events": backlog})
             async with anyio.create_task_group() as tasks:
 
