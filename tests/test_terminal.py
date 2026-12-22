@@ -2,11 +2,13 @@
 the session is open (server/terminal.py)."""
 
 import asyncio
+import contextlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -51,6 +53,22 @@ class Screen:
         self.output = b""
         self.controls: list[dict[str, Any]] = []
 
+    def receive(self, patience: float = 20.0) -> Any:
+        """The next message. A socket's own receive waits for ever, so a mark that never comes
+        would hang the whole run, rather than fail the test that waits for it."""
+        got: list[Any] = []
+
+        def wait() -> None:
+            with contextlib.suppress(BaseException):  # the socket closing under it, at the end
+                got.append(self.ws.receive())
+
+        waiting = threading.Thread(target=wait, daemon=True)
+        waiting.start()
+        waiting.join(patience)
+        if not got:
+            raise AssertionError(f"nothing more came after {self.output[-500:]!r}")
+        return got[0]
+
     def run(self, command: str, number: int) -> str:
         """Type a command, then wait for a mark only its output has: the mark as typed is
         `M$((n+1))`, which the shell echoes back as it was typed, and prints as `M<n+1>`.
@@ -61,7 +79,7 @@ class Screen:
     def until(self, mark: bytes) -> str:
         start = len(self.output)
         while mark not in self.output[start:]:
-            message = self.ws.receive()
+            message = self.receive()
             if message["type"] == "websocket.close":
                 raise AssertionError(f"closed before {mark!r}: {self.output[-500:]!r}")
             if message.get("bytes") is not None:
@@ -77,7 +95,7 @@ class Screen:
             if found:
                 self.controls.remove(found[0])
                 return found[0]
-            message = self.ws.receive()
+            message = self.receive()
             if message["type"] == "websocket.close":
                 raise AssertionError(f"closed before {kind}")
             if message.get("bytes") is not None:
@@ -402,6 +420,9 @@ def test_a_placed_command_is_text_whatever_its_letters_mean(placing: Any) -> Non
     keys(screen, "\x1b")  # vi's command mode, where letters are orders
     assert "already" in str(place("kkvZZ", patience=0.3))
     keys(screen, "\x03")
+    # An empty prompt, but bash is still in command mode there, where a paste isn't text.
+    assert "command mode" in str(place("kkvZZ", patience=0.3))
+    keys(screen, "\r")
     assert place("vim$((1+1)) notes") is None
     keys(screen, "\r")
     assert "vim2" in screen.until(b"vim2")
@@ -418,6 +439,26 @@ def test_a_shell_that_never_says_its_ready_is_left_alone(server: Server) -> None
     assert not prompt.speaks and not prompt.ready
     prompt.printed(b"$ ")
     assert not prompt.speaks
+
+
+def test_an_esc_counts_until_return_but_an_arrow_or_an_editors_doesnt() -> None:
+    prompt = Prompt()
+    prompt.printed(b"\x1b[?2004h$ ")
+    for harmless in (b"\x1b[A", b"\x1bOB", b"\x1b[200~ls\x1b[201~", b"\x1b[I"):
+        prompt.pressed(harmless)
+        assert not prompt.orders, harmless
+    prompt.pressed(b"\x1b")
+    prompt.pressed(b"\x03")
+    assert prompt.orders
+    prompt.pressed(b"\r")
+    assert not prompt.orders
+    prompt.pressed(b"\x1bb")  # Alt and a letter is an Esc and an order, in vi mode
+    assert prompt.orders
+    prompt.pressed(b"\x1b\r")
+    assert not prompt.orders
+    prompt.printed(b"\x1b[?2004l\x1b[?1049h")
+    prompt.pressed(b"\x1bZZ")
+    assert not prompt.orders
 
 
 def test_a_prompts_signals_are_read_across_pieces_and_an_editor_isnt_one() -> None:

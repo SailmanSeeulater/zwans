@@ -44,6 +44,7 @@ LOW_WATER = 256 * 1024
 HANGUP_WAIT = 2.0  # seconds a shell has to exit after SIGHUP before it's killed
 READ_BYTES = 65536
 BUSY = "The terminal is busy with something. Finish it first, or copy the command."
+ORDERS = "The shell may be in vi's command mode. Press Return there, then try again."
 SILENT = "This shell doesn't say when it's ready for a command, so copy it instead."
 PASTE = b"\x1b[200~%b\x1b[201~"
 MAX_TYPED = 2_000  # characters of a command put at the prompt for the person
@@ -93,11 +94,17 @@ class Prompt:
     REPLIES = re.compile(
         rb"(?:\x1b\[[?>]?[\d;]*[cRn]|\x1b\[[IO]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+"
     )
+    # An Esc that isn't the start of an arrow, Home, End or a paste.
+    ESC = re.compile(rb"\x1b(?!\[[ABCDHF]|O[ABCDHF]|\[20[01]~)")
 
     def __init__(self) -> None:
         self.speaks = False  # it has said so at least once
         self.waiting = False
         self.typed = False  # something is on the line, or may be
+        # Letters may be orders here, not text. In vi mode, bash stays in command mode when
+        # Ctrl+C follows Esc: the new prompt is empty, but a paste there isn't taken as one.
+        # Only Return is sure to bring it back.
+        self.orders = False
         self._ahead = False  # typed while it was busy, for the next prompt to pick up
         self._screen = False  # a full-screen program, such as an editor, is showing
         self._tail = b""  # the end of the last output, where a code may have been cut
@@ -124,6 +131,9 @@ class Prompt:
     def pressed(self, data: bytes) -> None:
         if self.REPLIES.fullmatch(data):
             return
+        if not self._screen:  # an editor's Esc is its own
+            line = re.split(rb"[\r\n]", data)
+            self.orders = bool(self.ESC.search(line[-1])) or (self.orders and len(line) == 1)
         # What follows the last Return or Ctrl+C is on the line after, not this one.
         parts = re.split(rb"[\r\n\x03]", data)
         if len(parts) > 1:
@@ -298,6 +308,8 @@ class Terminal:
             return BUSY
         if self.prompt.typed or OPEN_ENDED.search(self._last_line()):
             return "There's something at the prompt already. Run it or clear it (Ctrl+C) first."
+        if self.prompt.orders:
+            return ORDERS
         self.write(PASTE % text.encode())
         return None
 
