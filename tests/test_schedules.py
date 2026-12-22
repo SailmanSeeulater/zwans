@@ -46,7 +46,8 @@ def test_adding_checks_what_it_is_given_and_keeps_it_private(tmp_path: Path) -> 
     item = make(home, tmp_path)
     assert item.workspace == str(tmp_path.resolve()) and item.mode == "ask" and item.budget == 1
     assert get(home, "tests") == item
-    assert (home / "schedules.json").stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # no such file modes there
+        assert (home / "schedules.json").stat().st_mode & 0o777 == 0o600
     with pytest.raises(ScheduleError, match="already"):
         make(home, tmp_path)
     with pytest.raises(ScheduleError, match="5 fields"):

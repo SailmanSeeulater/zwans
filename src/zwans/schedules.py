@@ -34,6 +34,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from zwans.executor.local import pid_alive
 from zwans.tools.base import ToolError
 from zwans.tools.cron import local_zone, next_runs, parse
 
@@ -237,13 +238,7 @@ def running(home: Path, name: str) -> bool:
         pid = int(path.read_text())
     except (OSError, ValueError):
         return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    return pid_alive(pid)
 
 
 def start_detached(home: Path, item: Scheduled, zwans: list[str]) -> None:

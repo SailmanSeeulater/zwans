@@ -22,7 +22,7 @@ import shlex
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from zwans.executor.local import LocalExecutor, find_program
@@ -171,7 +171,7 @@ def installed(program: str) -> str | None:
 def tsserver_beside(real: str) -> str | None:
     """Where the tsserver installed beside typescript-language-server would be, from the real
     file behind its command, so a project's own `node_modules/typescript` isn't what runs."""
-    here = Path(real).parent
+    here = (PurePosixPath(real) if real.startswith("/") else Path(real)).parent
     for folder in (here, *here.parents):
         if folder.name == "node_modules":
             return str(folder / "typescript" / "lib" / "tsserver.js")

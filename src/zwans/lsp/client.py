@@ -17,7 +17,7 @@ import json
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 from urllib.parse import unquote, urlparse
 from urllib.request import url2pathname
@@ -70,20 +70,31 @@ def uri_path(uri: str) -> Path:
 @dataclass(frozen=True)
 class PathMap:
     """The workspace's path here (`host`) and where the server sees it (`inside`). Paths
-    outside the workspace are the same on both sides."""
+    outside the workspace are the same on both sides. A sandbox's paths are POSIX ones,
+    even when this machine's are Windows paths."""
 
     host: Path
-    inside: Path
+    inside: PurePath
 
-    def to_inside(self, path: Path) -> Path:
+    def __post_init__(self) -> None:
+        # "/sandbox/project" read as a Windows path has no drive, so isn't absolute there.
+        if not self.inside.is_absolute():
+            object.__setattr__(self, "inside", PurePosixPath(self.inside.as_posix()))
+
+    @property
+    def _foreign(self) -> bool:
+        return type(self.inside) is PurePosixPath and not isinstance(self.host, PurePosixPath)
+
+    def to_inside(self, path: Path) -> PurePath:
         if path.is_relative_to(self.host):
-            return self.inside / path.relative_to(self.host)
+            return self.inside.joinpath(*path.relative_to(self.host).parts)
         return path
 
-    def to_host(self, path: Path) -> Path:
-        if path.is_relative_to(self.inside):
-            return self.host / path.relative_to(self.inside)
-        return path
+    def to_host(self, path: PurePath) -> Path:
+        inner = PurePosixPath(path.as_posix()) if self._foreign else path
+        if inner.is_relative_to(self.inside):
+            return self.host.joinpath(*inner.relative_to(self.inside).parts)
+        return Path(path)
 
 
 class LspClient:

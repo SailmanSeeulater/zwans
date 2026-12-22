@@ -1,13 +1,12 @@
 """Small helpers shared by the tests."""
 
-import os
 import time
 from collections.abc import AsyncIterator, Callable
 
 import pytest
 
 from zwans.events import Event
-from zwans.executor.local import find_bash, find_program
+from zwans.executor.local import find_bash, find_program, pid_alive
 from zwans.messages import Message, TextBlock
 
 
@@ -37,11 +36,7 @@ def process_gone(pid: int, within: float = 5.0) -> bool:
     """Whether a process has ended (and been reaped) within a few seconds."""
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
+        if not pid_alive(pid):
             return True
-        except PermissionError:
-            return True  # the pid was reused by someone else's process
         time.sleep(0.05)
     return False

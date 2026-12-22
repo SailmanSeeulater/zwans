@@ -239,6 +239,35 @@ def own_process_group() -> dict[str, Any]:
     return {"start_new_session": True}
 
 
+def pid_alive(pid: int) -> bool:
+    """Whether a process with this id is running (someone else's counts). Not os.kill(pid, 0)
+    on Windows: signal 0 is CTRL_C_EVENT there, which interrupts the whole console."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED: it's there, not ours
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # someone else's
+    return True
+
+
 async def kill_tree(process: asyncio.subprocess.Process) -> None:
     """Stop a program started with `own_process_group`, and everything it started."""
     if sys.platform == "win32":

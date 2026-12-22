@@ -2,7 +2,7 @@ import asyncio
 import shutil
 import sys
 from collections.abc import Coroutine, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -432,13 +432,13 @@ def test_an_error_is_the_same_one_if_its_line_moved_but_reads_the_same() -> None
 def test_the_source_cache_rereads_only_changed_files_and_gives_up_when_too_big(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "a.py").write_text("one\n", encoding="utf-8")
-    (tmp_path / "b.py").write_text("two\n", encoding="utf-8")
+    (tmp_path / "a.py").write_bytes(b"one\n")  # bytes: write_text adds \r on Windows
+    (tmp_path / "b.py").write_bytes(b"two\n")
     cache = SourceCache(tmp_path)
     cache.refresh(stamp(tmp_path, {".py"}) or {})
     assert cache.text("a.py") == "one\n"
 
-    (tmp_path / "a.py").write_text("one more\n", encoding="utf-8")
+    (tmp_path / "a.py").write_bytes(b"one more\n")
     (tmp_path / "b.py").unlink()
     cache.refresh(stamp(tmp_path, {".py"}) or {})
     assert cache.text("a.py") == "one more\n" and cache.text("b.py") is None
@@ -825,7 +825,7 @@ class MappedExecutor(LocalExecutor):
 
 def test_paths_are_mapped_between_here_and_the_sandbox(tmp_path: Path) -> None:
     paths = PathMap(tmp_path, Path("/sandbox/project"))
-    assert paths.to_inside(tmp_path / "a" / "b.py") == Path("/sandbox/project/a/b.py")
+    assert paths.to_inside(tmp_path / "a" / "b.py") == PurePosixPath("/sandbox/project/a/b.py")
     assert paths.to_host(Path("/sandbox/project/a/b.py")) == tmp_path / "a" / "b.py"
     assert paths.to_inside(Path("/usr/lib/x.py")) == Path("/usr/lib/x.py")  # outside: as is
     assert paths.to_host(Path("/usr/lib/x.py")) == Path("/usr/lib/x.py")
@@ -891,6 +891,7 @@ def test_the_container_says_where_its_programs_are() -> None:
     assert tsserver_beside(cli) == "/usr/local/lib/node_modules/typescript/lib/tsserver.js"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the jail is Linux's; no POSIX paths here")
 def test_the_jail_shows_a_server_from_outside_paths_and_gives_it_its_input(
     tmp_path: Path,
 ) -> None:

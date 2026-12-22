@@ -89,7 +89,7 @@ def expand_mentions(message: str, workspace: Path, chat: bool = False) -> Mentio
     blocks: list[str] = []
     for match in MENTION.finditer(message):
         name = match.group(1).rstrip(TRAILING).replace("\\ ", " ")
-        if name.startswith(("/", "~/")):
+        if name.startswith(("/", "~/", "~\\")) or Path(name).is_absolute():  # C:\... too
             outside = Path(name).expanduser().resolve()
             if outside.is_file() and not outside.is_relative_to(root):
                 _attach_outside(outside, root, chat, result)

@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
+from urllib.request import url2pathname
 
 documents: dict[str, str] = {}
 versions: dict[str, int] = {}
@@ -137,7 +138,7 @@ def symbols(uri: str) -> list[dict[str, Any]]:
 
 
 def uri_path(uri: str) -> Path:
-    return Path(unquote(urlparse(uri).path))
+    return Path(url2pathname(unquote(urlparse(uri).path)))
 
 
 def workspace_texts() -> dict[str, str]:
