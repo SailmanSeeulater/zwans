@@ -23,8 +23,9 @@ def builtin_tools() -> set[str]:
 
 
 def test_the_about_page_lists_every_builtin_tool() -> None:
-    listed = re.findall(r'^\s*\["(\w+)", "', PAGE.read_text(), re.MULTILINE)
+    page = PAGE.read_text(encoding="utf-8")  # Windows would take it for another encoding
+    listed = re.findall(r'^\s*\["(\w+)", "', page, re.MULTILINE)
 
     assert len(listed) == len(set(listed))
     assert set(listed) == builtin_tools()
-    assert f"The {len(listed)} built-in tools" in PAGE.read_text()
+    assert f"The {len(listed)} built-in tools" in page
