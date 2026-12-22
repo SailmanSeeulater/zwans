@@ -16,7 +16,10 @@ with a jail on Linux and a Seatbelt sandbox on macOS.
 - **Models:** Claude (Opus 5.5 by default), any OpenAI-compatible API, and local models.
   `zwans recommend` picks a local model that fits this machine, and a stuck local session
   can be handed to Claude.
-- **Tools:** 56 built in. Files and edits, search, the shell and background jobs, a
+- **Learning:** for a topic it doesn't know, Zwans searches, reads pages and repositories,
+  tries it, and writes down what it understood with its sources; you can keep that for later
+  sessions ([Study](#study-learning-a-topic-first)).
+- **Tools:** 58 built in. Files and edits, search, the shell and background jobs, a
   language server client, PDFs and notebooks, data files and charts, databases, logs,
   profiling and coverage, a browser, web search, pictures from the web and generated on
   this machine, GIFs and video, Git history and bisect, ports, containers and CI.
@@ -26,7 +29,8 @@ with a jail on Linux and a Seatbelt sandbox on macOS.
 - **Sessions:** saved, resumed, forked and rewound, with checkpoints, undo and redo,
   compaction for long ones, prompt caching, export and import, and replays to share.
 - **Commands:** plan mode, `/loop` until a check passes, `/goal` until it's done,
-  `/budget`, `/compact`, `/btw` for a side question, and your own slash commands.
+  `/study` to learn a topic, `/budget`, `/compact`, `/btw` for a side question, and your own
+  slash commands.
 - **Extending it:** hooks, skills, MCP servers (with their interactive views), subagents,
   and running inside a LangGraph workflow.
 - **Several agents:** races between two models on the same task, rooms of agents talking
@@ -364,6 +368,7 @@ can be sent.
 | `/redo` | Brings back what the last `/undo` or `/rewind` took: the files and the turns (see [Undo and redo](#undo-and-redo)) |
 | `/rewind [turn]` | Lists the turns and the files each changed, or goes back to before one |
 | `/fork [turn] [--keep-files]` | Starts a new session from this one, with the conversation up to a turn (the last by default), and switches to it (see [Forks](#forks)) |
+| `/study <topic>` | Has the model learn a topic from the web and GitHub before working on it |
 | `/compact` | Summarizes the older messages now, to free up context |
 | `/btw <question>` | Asks a side question: answered from the conversation so far, and not added to it (see [Side questions](#side-questions)) |
 | `/model [name]` | Lists the models Zwans knows, or switches to one for the rest of the session (Tab completes the name; for any other model, use `zwans --resume <id> --model <name>`, or `zwans --model <name>` for a new session) |
@@ -1768,6 +1773,53 @@ load as they were, marked "no evidence kept". The notes are in
 changing a file: it asks in `ask` mode, and after untrusted content has been read it
 follows the rule for writes, so a web page can't leave instructions for the next session.
 
+### Study: learning a topic first
+
+Some tasks rest on something the model doesn't really know: a library newer than its
+training, a niche format, a field with its own words. Models rarely say so; they write what
+looks right. With `Study`, Zwans does what a person would. It writes down what it would need
+to know, searches, reads, searches again with the words it has learned, looks at how
+repositories do it, tries it, and says it back in its own words.
+
+The model starts one by itself when it meets something it couldn't explain, and
+`/study <topic>` asks for one:
+
+```
+/study how CRDTs merge text
+```
+
+What a prompt could only ask for, Zwans checks:
+
+- **A source has to have been opened.** Zwans watches the session's own calls, so a finding
+  that cites a page nobody fetched is refused. Search results don't count.
+- **Finishing has a bar:** every question answered or named as unknown, three sources from
+  at least two places, a repository read (or a reason why not), and something tried. After
+  two refusals the next finish is taken, and says what it lacks, so a small model can't get
+  stuck.
+- **It survives compaction.** When the context is compacted, the study goes back in word for
+  word after the summary, as an active `/goal` does, rather than being summarized by a model.
+  It's saved with the session as well.
+
+A finished study can be kept as a guide in `~/.zwans/learned/<topic>.md`: the explanation,
+how to use it, what goes wrong, what was tried, each finding with its source, and what's
+still unsure. The model asks before keeping one, showing you the guide; in the web UI, *Keep
+for later* does it. Later sessions are told which topics there are guides on, and load one
+with `Study`. Since a guide is made from pages strangers wrote, only its topic goes in the
+system prompt, and what's loaded counts as untrusted, as a web page does. Delete a guide's
+file to forget it.
+
+This doesn't train the model: what grows is what Zwans has written down. The reasoning is in
+[docs/design/study.md](docs/design/study.md).
+
+`GitHub` is the tool that reads repositories: `search` finds them by topic, with their stars
+and when they were last pushed to; `repo` shows one's README and files; `read` gives a file.
+It never sends a token, even when the environment has one, so it only sees what's public.
+GitHub allows that 10 searches a minute and 60 other requests an hour; reading a file
+doesn't count.
+
+Both need the web tools (`web = true`), and a project: a chat doesn't have them. Their
+requests go through the policy like WebFetch's. `study = false` turns both off.
+
 ### Questions for you
 
 `AskUser` lets the model put a question to you, with up to four answers to choose from,
@@ -2155,6 +2207,18 @@ one says so. A session that was open when the server stopped is resumed when you
   stops it. Terminals are on when the server listens only on this machine; `zwans serve
   --terminal` turns them on beyond it (anyone with the token gets a shell) and
   `--no-terminal` off. There are none on Windows.
+- **Commands for you:** when there's something only you can do in a shell, Zwans gives the
+  command on a line of its own, with *Copy* and, in a session with a terminal, *Terminal*,
+  which puts it at your prompt. It never presses Return: a command in a reply is the model's
+  words, and running it is up to you. It won't type one with characters you can't see, or
+  into a program that's running. Empty and stuck screens show the command they need the same
+  way.
+- **While it works:** the mark by the working line is a Z with a light running along it, and
+  how it moves says what kind of work it is: reading goes back and forth, writing draws the
+  letter, a command marches. The same light goes round the message box. Where the context was
+  compacted there's a line of ticks: they stand for the context as it was, and those still
+  standing are the share that was kept, to scale. It opens to the summary. *Motion* in
+  Settings turns all movement off, as your system's reduced motion setting does.
   When a command prints a local address (`http://localhost:5173`, say), a strip above the
   input box offers *Preview*: it opens the page in a tab that reloads itself 0.7 s after Zwans
   changes a file. *Reload when files change* turns that on or off for any tab, up to 8 tabs.
@@ -2414,6 +2478,7 @@ environment variables:
 | `title_model` | Haiku for Claude, else the session's | The model that writes titles |
 | `handoff_model` | `claude-sonnet-5-5` | The model the web UI offers a stuck local session to hand its task to; unset never offers |
 | `budget` | none | The most a session may cost, in dollars; `/budget` changes it for a session |
+| `study` | `true` | Offer `Study` and `GitHub`, for learning a topic first; only with `web` |
 | `compact_at` | `200000` | Estimated context tokens that trigger a compaction |
 | `keep_messages` | `8` | Recent messages kept word for word when compacting |
 | `compact_model` | the session's | The model that writes the handoff notes when compacting |
