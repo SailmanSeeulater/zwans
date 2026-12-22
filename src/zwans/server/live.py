@@ -29,6 +29,7 @@ from zwans import (
     races,
     redo,
     shipping,
+    study,
     transcript,
     usage,
 )
@@ -42,6 +43,7 @@ from zwans.events import (
     Error,
     Event,
     GoalChanged,
+    StudyChanged,
     ToolCallRequested,
     ToolResult,
     TurnEnded,
@@ -170,6 +172,8 @@ class LiveSession:
             "planning": opened.session.planning,  # plan mode: nothing changes until "go"
             # The session's goal (goal.py), worked towards until the model marks it done.
             "goal": opened.session.goal.as_dict() if opened.session.goal else None,
+            # What it's learning, or has learned (study.py), and how far along it is.
+            "study": opened.session.study.progress() if opened.session.study else None,
             # The session's own agent (primary.py), and the agent types it could be.
             "agent": opened.session.agent.name if opened.session.agent else None,
             "agents": [
@@ -679,6 +683,14 @@ class LiveSession:
         self.turn = asyncio.create_task(self._run_work(work))
         self._broadcast(self.status())
 
+    def study(self, topic: str) -> None:
+        """/study: have the model learn a topic properly. Raises Busy, or ValueError."""
+        if not topic.strip():
+            raise ValueError("Say what to study: /study how CRDTs merge text")
+        if not any(tool.name == "Study" for tool in self.opened.session.tools):
+            raise ValueError("This session can't study: that needs the web tools, and a folder.")
+        self.prompt(study.prompt(topic.strip()))
+
     def goal(self, argument: str) -> str:
         """/goal: set, pause, resume or clear the session's goal, or set its rounds; a new or
         resumed goal starts its rounds. Returns what /goal alone shows. Raises Busy, or
@@ -878,7 +890,7 @@ class LiveSession:
         message = {"time": time, **event.model_dump(mode="json")}
         self.events.append(message)
         self._broadcast(message)
-        if isinstance(event, GoalChanged):  # the goal's bar shows the status's
+        if isinstance(event, GoalChanged | StudyChanged):  # their bars show the status's
             self._broadcast(self.status())
         if isinstance(event, TurnEnded) and self._wants_title(event):
             self._titling = asyncio.get_running_loop().create_task(self._write_title())

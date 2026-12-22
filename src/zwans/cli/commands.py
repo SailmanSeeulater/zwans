@@ -7,7 +7,7 @@ from pathlib import Path
 
 import typer
 
-from zwans import copies, custom_commands, goal, planning, redo
+from zwans import copies, custom_commands, goal, planning, redo, study
 from zwans.aside import AsideError
 from zwans.budget import parse_dollars
 from zwans.checkpoints import Change, CheckpointError
@@ -57,6 +57,11 @@ COMMANDS = [
         "goal",
         "Keep working on an objective until the model marks it done, or show the goal",
         "[objective | pause | resume | clear | rounds <n>]",
+    ),
+    Command(
+        "study",
+        "Have the model learn a topic from the web and GitHub, and keep a guide to it",
+        "<topic>",
     ),
     Command(
         "plan",
@@ -125,6 +130,8 @@ class Commands:
         if name == "goal":  # so may the objective
             await self._goal(f"{argument}\n{rest}".strip())
             return None
+        if name == "study":
+            return self._study(f"{argument}\n{rest}".strip())
         if name == "btw":  # and a question
             await self._btw(f"{argument}\n{rest}".strip())
             return None
@@ -459,6 +466,15 @@ class Commands:
             _say(printable(done.said))
         if done.run:
             await goal.run_goal(session)
+
+    def _study(self, topic: str) -> Outcome:
+        if not topic:
+            _say("Say what to study: /study how CRDTs merge text", fg="yellow")
+            return None
+        if not any(tool.name == "Study" for tool in self.opened.session.tools):
+            _say("This session can't study: that needs the web tools (web = true).", fg="yellow")
+            return None
+        return Send(study.prompt(topic))
 
     def _plan(self, argument: str) -> Outcome:
         session = self.opened.session

@@ -29,10 +29,12 @@ from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Permissions
 from zwans.providers.base import ModelResponse, Provider
+from zwans.study import Study, Watch
 from zwans.suggestions import Suggester
 from zwans.tools.base import Tool, ToolContext
 from zwans.tools.goal import GoalTool
 from zwans.tools.on_demand import split
+from zwans.tools.study import StudyTool
 from zwans.tools.task import TaskTool
 from zwans.tools.web_local import WebFetchTool
 
@@ -81,6 +83,8 @@ class Session:
         self.before_turn: Callable[[int], Awaitable[None]] | None = None
         self.planning = False  # plan mode (planning.py)
         self.goal: Goal | None = None  # worked towards until it's done (goal.py)
+        self.study: Study | None = None  # what it's learning, or has (study.py)
+        self._watch = Watch()  # sees which sources the study's calls really opened
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
@@ -93,8 +97,10 @@ class Session:
         self._agent_note: str | None = None  # for the next prompt, once an agent is off
         self._model_before: str | None = None  # what the agent's model replaced
         for tool in self.tools:
-            if isinstance(tool, TaskTool | WebFetchTool | GoalTool):
+            if isinstance(tool, TaskTool | WebFetchTool | GoalTool | StudyTool):
                 tool.parent = self
+        if self.compactor is not None:
+            self.compactor.standing = self._standing
         self._measure_overhead()
 
     def set_planning(self, on: bool, approved: bool = False) -> bool:
@@ -309,6 +315,17 @@ class Session:
                 break
         raise AsideError(aside.no_answer(response))
 
+    def _standing(self) -> str:
+        """What a compaction must not lose: kept as data, so it goes back in word for word
+        after the summary a model wrote."""
+        parts = []
+        if self.goal is not None and self.goal.status == "active":
+            parts.append(self.goal.note())
+        if self.study is not None and (study := self.study.standing()):
+            parts.append(study)
+        return "\n\n".join(parts)
+
     def emit(self, event: Event) -> None:
+        self._watch.on_event(self.study, event)
         for listener in self.listeners:
             listener(event)

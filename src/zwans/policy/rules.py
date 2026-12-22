@@ -109,6 +109,8 @@ TOOL_NAMES = frozenset(
         "Memory",
         "AskUser",
         "Goal",
+        "Study",
+        "GitHub",
         "WebFetch",
         "WebSearch",
         "ImageSearch",

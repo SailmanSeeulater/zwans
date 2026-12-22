@@ -49,6 +49,7 @@ CORE = frozenset(
         "Task",
         "Skill",
         "AskUser",
+        "Study",  # the model has to see it to know that not knowing has an answer
         "Goal",  # small, and a goal's rounds can't end without it
         # Asked for a picture or a GIF, a small model answers that it can't make one before it
         # looks for a tool. ImageSearch and GenerateImage are there only once they're set up.

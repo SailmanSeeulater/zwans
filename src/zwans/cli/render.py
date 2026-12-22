@@ -25,6 +25,7 @@ from zwans.events import (
     LoopEnded,
     PermissionRequested,
     PermissionResolved,
+    StudyChanged,
     SubagentEvent,
     TextDelta,
     ThinkingDelta,
@@ -33,6 +34,7 @@ from zwans.events import (
     TurnEnded,
     TurnStarted,
 )
+from zwans.study import study_line
 
 # The argument most worth showing for each tool, so a call fits on one line. A Grep or Glob
 # shows its pattern rather than the folder it searches.
@@ -154,6 +156,8 @@ class Renderer:
                 self._line(f"[loop: {detail}]", fg="green" if reason == "passed" else "yellow")
             case GoalChanged(detail=detail) if detail:
                 self._line(f"[goal: {_first_line(detail)}]", dim=True)
+            case StudyChanged(step=step, study=study):
+                self._line(f"[study: {study_line(step, study)}]", dim=True)
             case ContextCompacted(tokens_before=before, tokens_after=after):
                 note = f"[Summarized older messages: about {before:,} -> {after:,} tokens]"
                 self._line(note, fg="magenta")

@@ -229,6 +229,15 @@ class PlanModeChanged(_Event):
     approved: bool = False
 
 
+class StudyChanged(_Event):
+    """The session's study (study.py) moved on: a step the model took, and how far along it
+    is now (Study.progress())."""
+
+    type: Literal["study_changed"] = "study_changed"
+    step: str  # "start", "ask", "note", "finish", "keep" or "drop"
+    study: dict[str, Any]
+
+
 class GoalChanged(_Event):
     """The session's goal (goal.py) changed: set, paused, resumed, cleared, a round begun,
     or marked complete or blocked by the model. `detail` is a line for people watching."""
@@ -278,6 +287,7 @@ type Event = (
     | Rewound
     | PlanModeChanged
     | GoalChanged
+    | StudyChanged
     | AgentChanged
     | Error
 )

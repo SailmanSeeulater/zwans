@@ -43,6 +43,8 @@ UNTRUSTED_OUTPUT = frozenset(
         "Data",
         "Chart",
         "ImageDiff",
+        "GitHub",
+        "Study",  # a guide, or findings, made from what strangers wrote
         "Imports",
         "OpenAPI",
         "History",
@@ -175,6 +177,10 @@ class Permissions:
         return "Zwans is in read-only mode"
 
     def check(self, tool: _ToolLike, args: dict[str, Any]) -> Verdict:
+        # A tool most of whose calls change nothing (Study, but for keeping a guide).
+        only_reads = getattr(tool, "only_reads", None)
+        if callable(only_reads) and only_reads(args):
+            tool = _Reader(tool.name)
         if self.agent_tools is not None and tool.name not in self.agent_tools | ALWAYS_OFFERED:
             return Verdict(
                 Decision.DENY,

@@ -526,7 +526,8 @@ def test_a_session_gets_the_new_tools_unless_the_config_turns_them_off(tmp_path:
         "OpenAPI", "Cron", "Calendar", "History", "Bisect", "Profile", "Benchmark", "Http",
         "Env", "Audit",
         *machine, *browser, *pdf, "Python",
-        "ShowChanges", "Memory", "Skill", "Chart", "WebFetch", "Packages", "ToolSearch",
+        "ShowChanges", "Memory", "Skill", "GitHub", "Study", "Chart", "WebFetch", "Packages",
+        "ToolSearch",
     ]  # fmt: skip
     # AskUser is there only when someone can be asked.
     assert "AskUser" not in full
