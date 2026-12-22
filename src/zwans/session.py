@@ -84,6 +84,8 @@ class Session:
         self.planning = False  # plan mode (planning.py)
         self.goal: Goal | None = None  # worked towards until it's done (goal.py)
         self.study: Study | None = None  # what it's learning, or has (study.py)
+        # Says when a message is about something studied before (study.suggestion).
+        self.recall: Callable[[str], str] | None = None
         self._watch = Watch()  # sees which sources the study's calls really opened
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
@@ -203,6 +205,8 @@ class Session:
             await self.before_turn(self.turn)
         content: list[ContentBlock] = [*images, *([TextBlock(text=prompt)] if prompt else [])]
         content += attached
+        if prompt and self.recall is not None and (hint := self.recall(prompt)):
+            content.append(TextBlock(text=hint))
         note = planning.PLANNING if self.planning else self._note
         self._note = None
         if note:

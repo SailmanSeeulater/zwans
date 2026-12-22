@@ -410,6 +410,48 @@ def read_guide(home: Path, topic: str) -> str:
         raise StudyError(f"No guide on {slug} has been kept. Guides: {there}.") from exc
 
 
+COMMON = frozenset(
+    word
+    for word in (
+        "a", "an", "and", "are", "for", "from", "how", "in", "into", "is", "it", "of", "on", "or",
+        "the", "to", "what", "why", "with",
+    )
+)  # fmt: skip
+
+
+def suggestion(home: Path, message: str) -> str:
+    """A line to go beside a message that's about something studied before, or "". It names
+    the exact call: a small model given only the list in its system prompt never looked, and
+    given such a line it did each time. Only the topic goes in, as in the list."""
+    said = _words(message)
+    best: tuple[float, Guide] | None = None
+    for guide in guides(home):
+        topic = _words(guide.slug)
+        shared = len(topic & said)
+        # Most of a topic's words, and more than one when it has more than one: "text" alone
+        # says nothing about "crdts merge text".
+        if not topic or shared < min(2, len(topic)) or shared / len(topic) < 0.6:
+            continue
+        if best is None or shared / len(topic) > best[0]:
+            best = (shared / len(topic), guide)
+    if best is None:
+        return ""
+    return (
+        f"{TAG}You studied this before. Load your guide first: call Study with action read and "
+        f"topic {best[1].slug}.{END_TAG}"
+    )
+
+
+def is_note(text: str) -> bool:
+    """Whether a text in the user's message is one Zwans added about a study."""
+    return text.startswith(TAG)
+
+
+def _words(text: str) -> set[str]:
+    found = re.findall(r"[a-z0-9]+", text.lower())
+    return {word.removesuffix("s") if len(word) > 3 else word for word in found} - COMMON
+
+
 def prompt(topic: str) -> str:
     """What /study sends. The topic comes first, since a session is titled by its start."""
     return (

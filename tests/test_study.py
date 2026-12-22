@@ -352,3 +352,22 @@ def test_the_page_asks_for_a_study_and_keeps_it(tmp_path: Path) -> None:
     assert "Study how CRDTs merge text" in str(provider.requests[0][-1])
     assert kept["step"] == "keep" and kept["study"]["kept"] is True
     assert (tmp_path / "home" / "learned" / "how-crdts-merge-text.md").is_file()
+
+
+def test_a_message_about_something_studied_is_told_how_to_load_it(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    study = well_done()
+    study.finish(**FULL)
+    studies.keep(home, study, date(2026, 12, 22))  # how-crdts-merge-text
+
+    for about in ("Add a CRDT that can merge text edits", "why do CRDTs merge oddly?"):
+        assert "topic how-crdts-merge-text" in studies.suggestion(home, about)
+    for other in ("Fix the text in the header", "merge my branch", "how does it work?", ""):
+        assert studies.suggestion(home, other) == ""
+
+    done = ModelResponse(content=[TextBlock(text="Hm.")], stop_reason="end_turn")
+    session = opened(tmp_path, [done])
+    asyncio.run(session.session.send("Make the CRDTs merge text faster"))
+    sent = [b.text for b in session.session.messages[0].content if isinstance(b, TextBlock)]
+    assert sent[0] == "Make the CRDTs merge text faster" and "action read" in sent[1]
+    assert "tombstone" not in str(sent)

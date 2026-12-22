@@ -32,6 +32,13 @@ A prompt can ask a model to do all that; the harness can check it.
 3. **The bar isn't a trap.** After two refusals the third finish is taken, and the guide says
    what it lacks. A small local model must not loop here forever.
 
+## Being remembered at the right moment
+
+A list of topics in the system prompt isn't enough for a small model. In the `skill-library`
+branch's tests, qwen3.5:4b opened a listed skill in 0 of 8 tasks that called for one, and in 8
+of 8 when a line beside the message named the exact call (one try each). So a message that's
+about a kept topic gets such a line, with the topic and nothing else from the guide.
+
 ## Surviving compaction
 
 A summary is written by a model, and drops things. A study is data: the questions, the

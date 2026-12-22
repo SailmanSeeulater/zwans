@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from zwans import attachments, planning, primary
+from zwans import attachments, planning, primary, study
 from zwans.context.calls import TimedCall, context_split, counted_input
 from zwans.context.compaction import Compactor
 from zwans.context.truncation import fit_output
@@ -789,6 +789,7 @@ def user_text(message: Message) -> str:
         and not attachments.is_note(block.text)
         and not background.is_note(block.text)
         and not is_goal_note(block.text)
+        and not study.is_note(block.text)
     )
 
 

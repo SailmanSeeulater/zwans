@@ -7,6 +7,7 @@ where the model's provider offers that). Everything else is the same, so chats a
 listed, resumed and metered like any session, and where a session works says which it is."""
 
 import contextlib
+import functools
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -50,7 +51,7 @@ from zwans.store import (
     load_session,
     new_id,
 )
-from zwans.study import Study, guides
+from zwans.study import Study, guides, suggestion
 from zwans.suggestions import Suggester
 from zwans.tools.archives import ArchiveTool
 from zwans.tools.ask_user import AskUserTool
@@ -512,6 +513,8 @@ def open_session(
         session.listeners.append(_ModelSaver(store, info, provider, unsaved_model).on_event)
     recorder.save()  # saves the answers to any cut-off tool calls right away
     session.study = Study.from_dict(info.study)
+    if any(isinstance(tool, StudyTool) for tool in tools):
+        session.recall = functools.partial(suggestion, config.home)
     saved_goal = Goal.from_dict(info.goal)
     if saved_goal is not None:
         # Paused if it was active, so a session opened again doesn't start working by itself.
