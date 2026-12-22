@@ -124,7 +124,9 @@ def test_a_run_is_unattended_budgeted_and_from_zwans_home(tmp_path: Path) -> Non
     )
     assert code == 3 and session == "20270301-0900-abcd"
     said = json.loads(log.read_text().splitlines()[1])
-    assert said == {"cwd": str(home.resolve()), "budget": "0.5", "stdin_tty": False, "stdin": ""}
+    # Windows calls NUL, which DEVNULL opens, a terminal; it gives nothing all the same.
+    tty = sys.platform == "win32"
+    assert said == {"cwd": str(home.resolve()), "budget": "0.5", "stdin_tty": tty, "stdin": ""}
     assert not (home / "schedule-runs" / "check.pid").exists()
     assert outcome(item, code, session) == (
         "Stopped early (exit 3): Run the tests. zwans --resume 20270301-0900-abcd"
@@ -139,6 +141,8 @@ def test_the_background_job_carries_no_keys(tmp_path: Path) -> None:
     assert plist["ProgramArguments"] == ["/py", "-m", "zwans", "schedule", "tick"]
     assert plist["StartInterval"] == 60
     assert plist["EnvironmentVariables"] == {"PATH": "/usr/bin:/bin", "ZWANS_HOME": "/h"}
+    if sys.platform == "win32":
+        return  # cron is Linux's, with Linux paths
     assert crontab_line(["/py", "-m", "zwans"], Path("/home/me/.zwans")).startswith(
         "* * * * * cd /home/me/.zwans && /py -m zwans schedule tick"
     )

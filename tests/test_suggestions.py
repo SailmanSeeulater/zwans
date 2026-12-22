@@ -1,6 +1,9 @@
 import asyncio
 from pathlib import Path
 
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
+
 from zwans.cli.input import Composer, next_step
 from zwans.events import (
     Event,
@@ -128,10 +131,11 @@ def test_a_session_with_a_suggester_offers_next_steps_after_the_turn(tmp_path: P
     assert not any(isinstance(e, Suggested) for e in events)  # off unless asked for
 
     session.suggester = Suggester()
-    composer = Composer([], tmp_path, None)
-    session.listeners.append(composer.on_event)
-    events.clear()
-    asyncio.run(session.send("Yes"))
+    with create_pipe_input() as pipe:  # no console needed, as on a Windows CI machine
+        composer = Composer([], tmp_path, None, input=pipe, output=DummyOutput())
+        session.listeners.append(composer.on_event)
+        events.clear()
+        asyncio.run(session.send("Yes"))
     assert isinstance(events[-2], TurnEnded)
     assert events[-1] == Suggested(prompts=["Run the tests", "Review the changes for bugs"])
     assert composer.suggestions == ["Run the tests", "Review the changes for bugs"]
