@@ -6,13 +6,17 @@ DeepInfra) and other labs' APIs. The conversation stays in Zwans's own shape, wh
 the Messages API; this module translates it on the way out and the reply on the way back,
 so a session can switch between Claude and these models.
 
-Small models often get a tool call's input wrong: JSON that doesn't parse, a missing field,
+Small models often get a tool call's input wrong: JSON that doesn't parse, a misnamed field,
 a number where a string goes. Such a call is repaired before the loop sees it: the model is
 asked again for just that input, with the tool's schema as the reply's required format,
 which servers that support it (Ollama, vLLM, llama.cpp, LM Studio) enforce token by token.
 Where the server can't, the call goes on as before: input that isn't JSON is asked for
 again whole, and input that doesn't fit the schema reaches the tool, whose error the model
 then reads.
+
+A value the model never gave isn't asked for this way. The schema would force one, so a model
+that doesn't know it would have to make it up. The call reaches the tool without it, and the
+tool's error says what's missing.
 """
 
 import asyncio
@@ -63,6 +67,7 @@ CONNECT_SECONDS = 10.0
 # A local model can take minutes to load and to read a long conversation before its first
 # token, so reads get a generous timeout.
 READ_SECONDS = 600.0
+QUOTED_NAME = re.compile(r"""(?<!\\)(["'])([\w-]+)\1\s*:""")  # a field's name in JSON
 VALID_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")  # what the Messages API takes as a tool call ID
 
 
@@ -188,10 +193,19 @@ class OpenAICompatProvider:
     ) -> bool:
         """Ask again for `broken`'s input alone, in the tool's schema, and put it in the call.
         False, changing nothing, when the server can't constrain its reply or the new input
-        doesn't fit either."""
+        doesn't fit either. Required fields that cut-off JSON never got to are left out of
+        both the schema and the call."""
         tool = next((t for t in tools if t.name == broken.name), None)
         if tool is None:
             return False
+        schema = input_schema(tool)
+        absent = _never_written(schema, broken.raw) if broken.kind == "json" else set()
+        if absent:
+            schema = {
+                **schema,
+                "properties": {k: v for k, v in schema["properties"].items() if k not in absent},
+                "required": [name for name in schema["required"] if name not in absent],
+            }
         said = "".join(b.text for b in response.content if isinstance(b, TextBlock))
         messages = [
             *request["messages"],
@@ -209,7 +223,7 @@ class OpenAICompatProvider:
             "stream": False,
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": broken.name, "schema": input_schema(tool)},
+                "json_schema": {"name": broken.name, "schema": schema},
             },
         }
         if self.endpoint.max_tokens:
@@ -221,7 +235,10 @@ class OpenAICompatProvider:
             data = http.json()
             text = data["choices"][0]["message"]["content"]
             fixed = json.loads(text)
-            tool.input_model.model_validate(fixed)
+            if absent and isinstance(fixed, dict):
+                fixed = {k: v for k, v in fixed.items() if k not in absent}
+            else:
+                tool.input_model.model_validate(fixed)
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, ValidationError):
             return False
         if not isinstance(fixed, dict):
@@ -316,8 +333,9 @@ class _Broken:
 def _misfits(
     response: ModelResponse, tools: Sequence[Tool[Any]], not_json: Sequence[_Broken]
 ) -> list[_Broken]:
-    """The calls in `response` whose input is JSON but doesn't fit their tool's input (those
-    in `not_json` aside: their input isn't JSON at all)."""
+    """The calls in `response` whose input is JSON but doesn't fit their tool's input, and can
+    be made to without making a value up (those in `not_json` aside: their input isn't JSON
+    at all)."""
     by_name = {tool.name: tool for tool in tools}
     skip = {id(b.block) for b in not_json}
     found = []
@@ -330,6 +348,8 @@ def _misfits(
         try:
             tool.input_model.model_validate(block.input)
         except ValidationError as exc:
+            if leaves_out(input_schema(tool), exc):
+                continue
             problem = "; ".join(
                 f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}"
                 for e in exc.errors()[:5]
@@ -337,6 +357,54 @@ def _misfits(
             raw = json.dumps(block.input, ensure_ascii=False)
             found.append(_Broken(block, block.name, raw, problem, "schema"))
     return found
+
+
+def leaves_out(schema: Mapping[str, Any], error: ValidationError) -> bool:
+    """Whether input that doesn't fit `schema` leaves out a required value altogether, rather
+    than giving it under another name: there are more fields missing than fields the tool
+    doesn't have."""
+    missing: dict[tuple[int | str, ...], int] = {}
+    given: dict[tuple[int | str, ...], Any] = {}
+    for found in error.errors():
+        if found["type"] == "missing":
+            where = found["loc"][:-1]
+            missing[where] = missing.get(where, 0) + 1
+            given[where] = found["input"]
+    for where, count in missing.items():
+        fields = _fields_at(schema, where)
+        keys = given[where] if isinstance(given[where], Mapping) else ()
+        if count > len([key for key in keys if fields is not None and key not in fields]):
+            return True
+    return False
+
+
+def _fields_at(schema: Mapping[str, Any], where: Sequence[int | str]) -> Mapping[str, Any] | None:
+    """The fields of the object at `where` in input for `schema`, or None if it can't say."""
+    part: Any = schema
+    for step in (*where, None):
+        if isinstance(part, Mapping) and str(part.get("$ref", "")).startswith("#/$defs/"):
+            part = schema.get("$defs", {}).get(part["$ref"].removeprefix("#/$defs/"))
+        if not isinstance(part, Mapping):
+            return None
+        if step is not None:
+            part = part.get("items") if isinstance(step, int) else _fields(part).get(step)
+    return _fields(part) or None
+
+
+def _fields(schema: Mapping[str, Any]) -> Mapping[str, Any]:
+    fields = schema.get("properties")
+    return fields if isinstance(fields, Mapping) else {}
+
+
+def _never_written(schema: Mapping[str, Any], raw: str) -> set[str]:
+    """The required fields that broken JSON doesn't hold, going by the names in it. None when
+    they may be there under other names, or when there's no telling what it holds."""
+    names = {name for _, name in QUOTED_NAME.findall(raw)}
+    if not names and raw.strip(" \t\r\n{}"):
+        return set()
+    fields = _fields(schema)
+    missing = {name for name in schema.get("required", ()) if name in fields} - names
+    return missing if len(missing) > len(names - set(fields)) else set()
 
 
 @dataclass

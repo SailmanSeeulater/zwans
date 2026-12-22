@@ -187,6 +187,17 @@ def test_input_that_fits_another_tool_says_which_and_what_this_one_takes(
     assert "pydantic" not in result.content
 
 
+def test_input_with_a_value_missing_says_not_to_make_it_up(ctx: ToolContext) -> None:
+    provider = FakeProvider([calls("Write", path="a.txt"), says("What should it say?")])
+
+    events = asyncio.run(collect(run_turn(provider, [WriteTool()], [user("Make a.txt")], ctx)))
+
+    result = result_of(events)
+    assert result.is_error
+    assert "content is required" in result.content
+    assert result.content.endswith("look it up or ask the user: don't make it up.")
+
+
 def test_an_edit_with_nothing_to_replace_points_to_write(ctx: ToolContext, tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("x = 1\n")
     provider = FakeProvider(
