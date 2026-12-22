@@ -30,7 +30,8 @@ import {
 import { Rolling } from "./Impact";
 import { Reply } from "./Markdown";
 import { ModelPicker } from "./ModelPicker";
-import { ReadyButton, useFollow } from "./RaceView";
+import { useFollow } from "@/lib/useFollow";
+import { ReadyButton } from "./Ready";
 import { TokenMissing, useApi, useHasToken } from "./useApi";
 import { Enter, ZMark } from "./Working";
 

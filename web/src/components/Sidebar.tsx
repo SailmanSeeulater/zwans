@@ -1,18 +1,21 @@
 "use client";
 
-import { ChartColumn, Check, Download, Ellipsis, Flag, Command, Gauge, Monitor, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, Upload, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, ChartColumn, Check, Download, Ellipsis, Flag, Command, Gauge, Monitor, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2, Upload, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { api, ApiError, download, type ImportResult, type SavedSession, type SessionList, type SessionStatus } from "@/lib/api";
 import { shortcut, useIsMac } from "@/lib/platform";
-import { arrange } from "@/lib/sessions";
-import { closeDrawer, toggleSidebar } from "@/lib/sidebar";
-import { chooseTheme, readChoice, THEMES, type ThemeChoice } from "@/lib/theme";
+import { arrange, finishedUnseen } from "@/lib/sessions";
+import { closeDrawer, sayNeeds, toggleSidebar } from "@/lib/sidebar";
+import { chooseTheme, pressedAt, spreadFrom, THEMES, type ThemeChoice } from "@/lib/theme";
 import { SESSION_CHANGED } from "@/lib/signals";
+import { radioKeys } from "./Actions";
+import { Arrived, Burst } from "./Impact";
 import { useApi, useHasToken } from "./useApi";
-import { useSidebarShows } from "./useSidebar";
-import { StatusDot } from "./Working";
+import { useEdgeLight, useNeeds, useScrolledAway, useSidebarShows, useSliding, useThemeChoice } from "./useSidebar";
+import { StatusDot, ZMark } from "./Working";
 import { livenessOf, type Liveness } from "@/lib/working";
 
 const REFRESH_MS = 3_000;
@@ -28,6 +31,7 @@ interface Row {
   named: boolean;
   waiting: number;
   state: Liveness | null; // null for a session that isn't open
+  done: boolean; // finished while you were elsewhere
 }
 
 /** The left column. Its top strip, which the window's buttons sit in on the desktop, and its
@@ -45,6 +49,21 @@ export function Sidebar() {
   const [query, setQuery] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
+  const nav = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const onScreen = path.startsWith("/session") ? currentId : null;
+
+  // What each listing changes about the last one: which sessions finished out of sight.
+  const [seen, setSeen] = useState<{ data: SessionList | null; onScreen: string | null; ran: Map<string, boolean>; done: Set<string> }>({
+    data: null,
+    onScreen: null,
+    ran: new Map(),
+    done: new Set(),
+  });
+  if (data && (seen.data !== data || seen.onScreen !== onScreen)) {
+    const ran = new Map(data.live.map((s) => [s.id, s.running]));
+    setSeen({ data, onScreen, ran, done: finishedUnseen(seen.ran, data.live, onScreen, seen.done) });
+  }
 
   // In a narrow window the sidebar is a drawer: it closes once it has taken you somewhere.
   useEffect(() => closeDrawer(), [path, currentId]);
@@ -56,16 +75,24 @@ export function Sidebar() {
   const [placing, setPlacing] = useState<{ data: unknown; workspace: string } | null>(null);
 
   const shown = arrange(data, query, RECENT);
+  const waiting = (data?.live ?? []).filter((s) => livenessOf(s) === "waiting" && s.id !== onScreen);
+  const working = (data?.live ?? []).filter((s) => livenessOf(s) === "working").length;
+  useEffect(() => sayNeeds(waiting.length), [waiting.length]);
+  const away = useScrolledAway(list, waiting.map((s) => s.id).join(" "));
+  useSliding(list, query);
+  const { light, plate } = useEdgeLight(nav, list);
+
   const statusOf = new Map((data?.live ?? []).map((s) => [s.id, s]));
   const fromStatus = (s: SessionStatus): Row => ({
     id: s.id,
     title: s.title || (s.chat ? "New chat" : "New session"),
-    sub: `${s.running ? (s.waiting_for.length ? "waiting for you" : "working") : "idle"} · ${placeOf(s)}`,
+    sub: `${s.running ? (s.waiting_for.length ? "needs you · " : "working · ") : seen.done.has(s.id) ? "finished · " : ""}${placeOf(s)}`,
     live: true,
     pinned: Boolean(s.pinned),
     named: false,
     waiting: s.waiting_for.length,
     state: livenessOf(s),
+    done: seen.done.has(s.id),
   });
   const fromSaved = (s: SavedSession): Row => {
     const status = statusOf.get(s.id);
@@ -79,6 +106,7 @@ export function Sidebar() {
       named: s.named,
       waiting: row?.waiting ?? 0,
       state: row?.state ?? null,
+      done: row?.done ?? false,
     };
   };
 
@@ -157,25 +185,79 @@ export function Sidebar() {
     await importSession(data);
   };
 
+  // The button a row's actions came from, for the keyboard to go back to once they've gone.
+  const backTo = (id: string) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      list.current?.querySelector<HTMLElement>(`[data-slide="${CSS.escape(id)}"] .sidebar-more`)?.focus({ preventScroll: true });
+    });
+
   // Every action folds the row's actions away again.
-  const act = (action: () => void) => {
+  const act = (id: string, action: () => void) => {
     setActing(null);
     action();
+    backTo(id);
+  };
+
+  // Escape backs out of the nearest thing open here, and doesn't also stop a turn.
+  const backOut = (event: React.KeyboardEvent, id: string) => {
+    if (event.key !== "Escape" || (acting !== id && asking !== id)) return;
+    event.preventDefault();
+    setActing(null);
+    setAsking(null);
+    backTo(id);
   };
 
   const row = (r: Row, extra = "") => {
-    const current = path.startsWith("/session") && currentId === r.id;
+    const current = onScreen === r.id;
+    const link = {
+      className: "sidebar-link",
+      "data-at": r.id,
+      "aria-current": current ? ("page" as const) : undefined,
+    };
     const body = (
-      <span style={{ minWidth: 0, flex: 1 }}>
-        <span className="sidebar-title">
-          {r.state && <StatusDot state={r.state} />}
-          {r.title}
+      <>
+        {/* Outside the title, which cuts off whatever leaves it. */}
+        {r.done && (
+          <Arrived.Provider value={true}>
+            <span className="sidebar-burst">
+              <Burst />
+            </span>
+          </Arrived.Provider>
+        )}
+        <span className="sidebar-words">
+          <span className="sidebar-title">
+            {r.state === "working" ? (
+              <span className="sidebar-mark">
+                <ZMark size={11} />
+              </span>
+            ) : r.done ? (
+              <span className="sidebar-mark sidebar-done">
+                <Check size={12} strokeWidth={3} aria-hidden="true" />
+              </span>
+            ) : (
+              r.state && <StatusDot state={r.state} />
+            )}
+            {r.title}
+          </span>
+          <span className="sidebar-sub">{r.sub}</span>
         </span>
-        <span className="sidebar-sub">{r.sub}</span>
-      </span>
+        {r.waiting > 0 && (
+          <span className="sidebar-badge" aria-label={`${r.waiting} waiting`}>
+            {r.waiting}
+          </span>
+        )}
+      </>
     );
     return (
-      <div key={r.id} className={`sidebar-row ${extra}`} data-asking={asking === r.id || undefined}>
+      <div
+        key={r.id}
+        className={`sidebar-row ${extra}`}
+        data-slide={r.id}
+        data-asking={asking === r.id || undefined}
+        data-needs={(r.state === "waiting" && !current) || undefined}
+        onKeyDown={(e) => backOut(e, r.id)}
+      >
         {editing === r.id ? (
           <RenameField
             title={r.named ? r.title : ""}
@@ -183,33 +265,22 @@ export function Sidebar() {
             onDone={(name) => {
               setEditing(null);
               if (name !== null) void mark(r.id, { name }, "rename it");
+              backTo(r.id);
             }}
           />
         ) : r.live ? (
           <Link
+            {...link}
             href={`/session/?id=${encodeURIComponent(r.id)}`}
-            className="sidebar-link"
-            aria-current={current ? "page" : undefined}
             onDoubleClick={(e) => {
               e.preventDefault();
               setEditing(r.id);
             }}
           >
             {body}
-            {r.waiting > 0 && (
-              <span className="sidebar-badge" aria-label={`${r.waiting} waiting`}>
-                {r.waiting}
-              </span>
-            )}
           </Link>
         ) : (
-          <button
-            className="sidebar-link"
-            style={{ border: 0, background: "transparent", font: "inherit", cursor: "pointer", textAlign: "left" }}
-            onClick={() => void resume(r.id)}
-            onDoubleClick={() => setEditing(r.id)}
-            title="Resume this session"
-          >
+          <button {...link} onClick={() => void resume(r.id)} onDoubleClick={() => setEditing(r.id)} title="Resume this session">
             {body}
           </button>
         )}
@@ -228,7 +299,7 @@ export function Sidebar() {
           <span className="sidebar-actions" role="group" aria-label={`Actions for ${r.title}`}>
             <button
               className="sidebar-action"
-              onClick={() => act(() => void mark(r.id, { pinned: !r.pinned }, r.pinned ? "unpin it" : "pin it"))}
+              onClick={() => act(r.id, () => void mark(r.id, { pinned: !r.pinned }, r.pinned ? "unpin it" : "pin it"))}
               aria-label={`${r.pinned ? "Unpin" : "Pin"} ${r.title}`}
               title={r.pinned ? "Unpin" : "Pin to the top"}
             >
@@ -237,7 +308,7 @@ export function Sidebar() {
             </button>
             <button
               className="sidebar-action"
-              onClick={() => act(() => setEditing(r.id))}
+              onClick={() => act(r.id, () => setEditing(r.id))}
               aria-label={`Rename ${r.title}`}
               title="Rename"
             >
@@ -246,7 +317,7 @@ export function Sidebar() {
             </button>
             <button
               className="sidebar-action"
-              onClick={() => act(() => void exportSession(r.id))}
+              onClick={() => act(r.id, () => void exportSession(r.id))}
               aria-label={`Export ${r.title}`}
               title="Export: save this session as a JSON file, to import here or on another machine. Keys and tokens are masked."
             >
@@ -255,7 +326,7 @@ export function Sidebar() {
             </button>
             <button
               className="sidebar-action sidebar-delete"
-              onClick={() => act(() => setAsking(r.id))}
+              onClick={() => act(r.id, () => setAsking(r.id))}
               aria-label={`Delete ${r.title}`}
               title="Delete this session. The files it changed stay."
             >
@@ -280,25 +351,57 @@ export function Sidebar() {
 
   const anySaved = (data?.saved.length ?? 0) > 0;
 
+  // One flat list, so a session that's pinned, opened or finished is the same row moved, not a
+  // new one: it slides to its new place, and keeps the keyboard's focus. A heading's name
+  // starts with a dash, which no session's does.
+  const heading = (name: string, extra = "") => (
+    <p key={`-${name}`} data-slide={`-${name}`} className={`sidebar-heading ${extra}`}>
+      {name}
+    </p>
+  );
+  const rows: ReactNode[] = shown.found
+    ? [
+        <p key="-found" data-slide="-found" className="sidebar-heading" role="status">
+          {shown.found.length ? `${shown.found.length} found` : "No session matches"}
+        </p>,
+        ...shown.found.map((s) => row(fromSaved(s))),
+      ]
+    : [
+        shown.pinned.length > 0 && heading("Pinned"),
+        ...shown.pinned.map((s) => row(fromSaved(s))),
+        shown.open.length > 0 && heading("Open"),
+        ...shown.open.map((s) => row(fromStatus(s))),
+        shown.recent.length > 0 && heading("Recent", "sidebar-recent"),
+        ...shown.recent.map((s) => row(fromSaved(s), "sidebar-recent")),
+      ];
+  const place = (href: string, name: string, icon: ReactNode) => (
+    <Link href={href} className="sidebar-link" data-at={href} aria-current={path.startsWith(href.slice(0, -1)) ? "page" : undefined}>
+      {icon}
+      {name}
+    </Link>
+  );
+
   return (
-    <nav className="sidebar glass" aria-label="Zwans">
-      <div className="sidebar-brand">Zwans</div>
+    <nav ref={nav} className="sidebar glass" aria-label="Zwans">
+      <span ref={plate} className="sidebar-plate" aria-hidden="true" />
+      <span ref={light} className="sidebar-light" aria-hidden="true" />
+      <div className="sidebar-brand">
+        Zwans
+        {working > 0 && (
+          <span className="sidebar-brand-mark" title={`${working} working`}>
+            <ZMark size={12} />
+          </span>
+        )}
+      </div>
       <div className="sidebar-top">
-      <Link href="/" className="sidebar-link" aria-current={path === "/" ? "page" : undefined}>
+      <Link href="/" className="sidebar-link" data-at="/" data-icon="plus" aria-current={path === "/" ? "page" : undefined}>
         <Plus size={16} aria-hidden="true" />
         New session
       </Link>
-      <button
-        className="sidebar-link button-quiet"
-        style={{ border: 0, background: "transparent", font: "inherit", cursor: "pointer", textAlign: "left" }}
-        onClick={() => window.dispatchEvent(new Event("zwans:palette"))}
-        title="Search sessions, views and commands"
-      >
+      <button className="sidebar-link sidebar-quiet" onClick={() => window.dispatchEvent(new Event("zwans:palette"))} title="Search sessions, views and commands">
         <Command size={16} aria-hidden="true" />
         Commands
-        <span className="kbd" style={{ marginLeft: "auto" }}>
-          {shortcut(mac, "K")}
-        </span>
+        <span className="kbd">{shortcut(mac, "K")}</span>
       </button>
 
       {anySaved && (
@@ -310,6 +413,10 @@ export function Sidebar() {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Escape") setQuery("");
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                list.current?.querySelector<HTMLElement>(".sidebar-row .sidebar-link")?.focus();
+              }
             }}
             placeholder="Find a session"
             aria-label="Find a session by its title, folder or model"
@@ -318,29 +425,12 @@ export function Sidebar() {
       )}
       </div>
 
-      <div className="sidebar-scroll">
-      {shown.found ? (
-        <>
-          <p className="sidebar-heading">
-            {shown.found.length ? `${shown.found.length} found` : "No session matches"}
-          </p>
-          {shown.found.map((s) => row(fromSaved(s)))}
-        </>
-      ) : (
-        <>
-          {shown.pinned.length > 0 && <p className="sidebar-heading">Pinned</p>}
-          {shown.pinned.map((s) => row(fromSaved(s)))}
-
-          {shown.open.length > 0 && <p className="sidebar-heading">Open</p>}
-          {shown.open.map((s) => row(fromStatus(s)))}
-
-          {shown.recent.length > 0 && <p className="sidebar-heading sidebar-recent">Recent</p>}
-          {shown.recent.map((s) => row(fromSaved(s), "sidebar-recent"))}
-        </>
-      )}
+      <div className="sidebar-scroll" ref={list}>
+      {rows}
       <button
-        className="sidebar-link button-quiet sidebar-recent"
-        style={{ border: 0, background: "transparent", font: "inherit", cursor: "pointer", textAlign: "left" }}
+        className="sidebar-link sidebar-quiet sidebar-recent"
+        data-slide="-import"
+        data-icon="up"
         onClick={() => picker.current?.click()}
         title="Import a session from a JSON file that Export or zwans session export wrote"
       >
@@ -396,31 +486,22 @@ export function Sidebar() {
           {problem}
         </p>
       )}
-
+      {away && (
+        <Link className="sidebar-away" data-up={away.up || undefined} href={`/session/?id=${encodeURIComponent(away.name)}`}>
+          {away.up ? <ArrowUp size={13} aria-hidden="true" /> : <ArrowDown size={13} aria-hidden="true" />}
+          <span className="sidebar-title">{waiting.find((s) => s.id === away.name)?.title || "A session"}</span>
+          needs you
+        </Link>
+      )}
       </div>
 
       <div className="sidebar-foot">
       <div className="sidebar-places">
-      <Link href="/room/" className="sidebar-link" aria-current={path.startsWith("/room") ? "page" : undefined}>
-        <Users size={16} aria-hidden="true" />
-        Rooms
-      </Link>
-      <Link href="/race/" className="sidebar-link" aria-current={path.startsWith("/race") ? "page" : undefined}>
-        <Flag size={16} aria-hidden="true" />
-        Races
-      </Link>
-      <Link href="/evals/" className="sidebar-link" aria-current={path.startsWith("/evals") ? "page" : undefined}>
-        <ChartColumn size={16} aria-hidden="true" />
-        Evals
-      </Link>
-      <Link href="/usage/" className="sidebar-link" aria-current={path.startsWith("/usage") ? "page" : undefined}>
-        <Gauge size={16} aria-hidden="true" />
-        Usage
-      </Link>
-      <Link href="/settings/" className="sidebar-link" aria-current={path.startsWith("/settings") ? "page" : undefined}>
-        <Settings size={16} aria-hidden="true" />
-        Settings
-      </Link>
+        {place("/room/", "Rooms", <Users size={16} aria-hidden="true" />)}
+        {place("/race/", "Races", <Flag size={16} aria-hidden="true" />)}
+        {place("/evals/", "Evals", <ChartColumn size={16} aria-hidden="true" />)}
+        {place("/usage/", "Usage", <Gauge size={16} aria-hidden="true" />)}
+        {place("/settings/", "Settings", <Settings size={16} aria-hidden="true" />)}
       </div>
       <ThemeMenu />
       </div>
@@ -449,7 +530,8 @@ export function SidebarToggle() {
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const what = shows ? "Hide the sidebar" : "Show the sidebar";
+  const waiting = useNeeds();
+  const what = shows ? "Hide the sidebar" : `Show the sidebar${waiting ? `: ${waiting} ${waiting === 1 ? "session needs" : "sessions need"} you` : ""}`;
   return (
     <>
       <div className="drawer-shade" onClick={closeDrawer} aria-hidden="true" />
@@ -497,21 +579,19 @@ function placeOf(session: { workspace: string; chat?: boolean }): string {
 
 function ThemeMenu() {
   const [open, setOpen] = useState(false);
-  const [choice, setChoice] = useState<ThemeChoice>("system");
+  const choice = useThemeChoice();
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    // localStorage only exists in the browser.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setChoice(readChoice());
-  }, []);
-
-  useEffect(() => {
     if (!open) return;
+    box.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: false });
     const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !box.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        event.preventDefault(); // so it doesn't also stop a turn
+        box.current?.querySelector<HTMLElement>("[aria-expanded]")?.focus();
+      } else if (box.current?.contains(event.target as Node)) return;
+      setOpen(false);
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
@@ -521,11 +601,6 @@ function ThemeMenu() {
     };
   }, [open]);
 
-  const pick = (next: ThemeChoice) => {
-    chooseTheme(next);
-    setChoice(next);
-  };
-
   const current = THEMES.find((t) => t.id === choice)?.name ?? "Match system";
   // One row for a theme: its own page and accent colours as a dot, then its name.
   const option = (id: ThemeChoice, name: string, about: string) => (
@@ -533,9 +608,10 @@ function ThemeMenu() {
       key={id}
       role="radio"
       aria-checked={choice === id}
+      tabIndex={choice === id ? 0 : -1}
       className="theme-option"
       title={about}
-      onClick={() => pick(id)}
+      onClick={(e) => spreadFrom(pressedAt(e), () => flushSync(() => chooseTheme(id)))}
     >
       {id === "system" ? (
         <Monitor size={16} aria-hidden="true" />
@@ -548,9 +624,9 @@ function ThemeMenu() {
   );
 
   return (
-    <div ref={box} style={{ position: "relative" }}>
+    <div ref={box} className="theme-box">
       {open && (
-        <div role="radiogroup" aria-label="Theme" className="theme-menu glass">
+        <div role="radiogroup" aria-label="Theme" className="theme-menu glass" onKeyDown={radioKeys}>
           {option("system", "Match system", "Paper by day, Graphite by night")}
           <p className="theme-heading">Light</p>
           {THEMES.filter((t) => !t.dark).map((t) => option(t.id, t.name, t.about))}
@@ -558,14 +634,12 @@ function ThemeMenu() {
           {THEMES.filter((t) => t.dark).map((t) => option(t.id, t.name, t.about))}
         </div>
       )}
-      <button
-        className="sidebar-link"
-        style={{ width: "100%", border: 0, background: "transparent", font: "inherit", cursor: "pointer", textAlign: "left", color: "var(--ink-2)" }}
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <Palette size={16} aria-hidden="true" />
-        Theme: {current}
+      <button className="sidebar-link sidebar-quiet" aria-expanded={open} aria-label={`Theme: ${current}`} onClick={() => setOpen(!open)}>
+        {/* With no theme named, it's drawn in the page's own colours, accent and all. */}
+        <span className="theme-swatch" aria-hidden="true" />
+        <span key={current} className="theme-now">
+          {current}
+        </span>
       </button>
     </div>
   );

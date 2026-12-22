@@ -510,6 +510,7 @@
 .roll {
   display: inline-flex;
   font-variant-numeric: tabular-nums;
+  line-height: round(1.3em, 1px); /* whole pixels, or the digits sit between two */
 }
 .roll-place {
   position: relative;

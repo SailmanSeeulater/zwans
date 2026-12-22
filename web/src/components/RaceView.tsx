@@ -24,8 +24,6 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type ReactNode,
-  type RefObject,
 } from "react";
 import {
   api,
@@ -68,6 +66,8 @@ import { AskBar, Conversation, type Answer } from "./Conversation";
 import { Arrived, Burst, Rolling } from "./Impact";
 import { ModelPicker } from "./ModelPicker";
 import { TokenMissing, useApi, useHasToken } from "./useApi";
+import { useFollow } from "@/lib/useFollow";
+import { ReadyButton } from "./Ready";
 import { ZMark } from "./Working";
 
 const RECONNECT_MS = 1_000;
@@ -95,75 +95,6 @@ export function RaceView() {
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-/** A form's main button. Pressed before the form is ready it says what's missing, shakes its
- * head and puts the cursor there, where a greyed-out button would leave you to guess. */
-export function ReadyButton({ need, field, busy, children }: { need: string | null; field?: string; busy: string | null; children: ReactNode }) {
-  const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    if (!asked) return;
-    const timer = setTimeout(() => setAsked(0), 2200);
-    return () => clearTimeout(timer);
-  }, [asked]);
-  const missing = need && !busy;
-  return (
-    <button
-      className={`button ready-button ${missing ? "not-ready" : "button-primary"}`}
-      disabled={Boolean(busy)}
-      data-asked={missing && asked ? asked % 2 : undefined}
-      title={missing ? need : undefined}
-      onClick={(e) => {
-        if (!missing) return;
-        e.preventDefault();
-        setAsked((n) => n + 1);
-        if (field) document.getElementById(field)?.focus();
-      }}
-    >
-      {busy ? (
-        <>
-          <ZMark size={14} mood="run" /> {busy}
-        </>
-      ) : missing && asked ? (
-        <span role="status">{need}</span>
-      ) : (
-        children
-      )}
-    </button>
-  );
-}
-
-/** Keeps a scrolling box at its end as what's in it grows, unless the reader scrolled up.
- * It watches the content's size, since a reply goes on typing after its last word arrived. */
-export function useFollow(box: RefObject<HTMLElement | null>, content: RefObject<HTMLElement | null>) {
-  const pinned = useRef(true);
-  const [atEnd, setAtEnd] = useState(true);
-  useEffect(() => {
-    const [outer, inner] = [box.current, content.current];
-    if (!outer || !inner) return;
-    const follow = () => {
-      if (pinned.current) outer.scrollTop = outer.scrollHeight;
-      else setAtEnd(outer.scrollHeight - outer.scrollTop - outer.clientHeight < 60);
-    };
-    const onScroll = () => {
-      pinned.current = outer.scrollHeight - outer.scrollTop - outer.clientHeight < 60;
-      setAtEnd(pinned.current);
-    };
-    const sizes = new ResizeObserver(follow);
-    sizes.observe(inner);
-    sizes.observe(outer);
-    outer.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      sizes.disconnect();
-      outer.removeEventListener("scroll", onScroll);
-    };
-  }, [box, content]);
-  const toEnd = () => {
-    pinned.current = true;
-    setAtEnd(true);
-    box.current?.scrollTo({ top: box.current.scrollHeight });
-  };
-  return { atEnd, toEnd };
-}
 
 /** Whether there's room for only one side's conversation at a time (as rooms.css has it). */
 const NARROW = "(max-width: 900px)";
