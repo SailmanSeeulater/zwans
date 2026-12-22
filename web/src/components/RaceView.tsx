@@ -24,7 +24,7 @@ import { usePrefs } from "@/lib/usePrefs";
 import { Conversation, type Answer } from "./Conversation";
 import { ModelPicker } from "./ModelPicker";
 import { TokenMissing, useApi, useHasToken } from "./useApi";
-import { Spark } from "./Working";
+import { ZMark } from "./Working";
 
 const RECONNECT_MS = 1_000;
 const REFRESH_MS = 2_500;
@@ -491,7 +491,7 @@ function LaneView({ lane, index, check, kept, keeping, onKeep, onSpent }: LanePr
           </span>
         )}
         <span className="race-state" data-state={state}>
-          {state === "working" ? <Spark size={12} /> : <i aria-hidden="true" />}
+          {state === "working" ? <ZMark size={12} /> : <i aria-hidden="true" />}
           {STATE_LABELS[state]}
         </span>
         <span className="race-lane-meta muted small">

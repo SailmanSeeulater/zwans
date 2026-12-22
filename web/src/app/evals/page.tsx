@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { CommandLine } from "@/components/CommandLine";
+import { ReadyLink } from "@/components/Impact";
 import { TokenMissing, useApi, useHasToken } from "@/components/useApi";
 import type { RunListing } from "@/lib/api";
 import { pct, plural, spent } from "@/lib/format";
@@ -41,23 +43,23 @@ export default function RunsPage() {
       </p>
       {error && <div className="notice notice-bad">{error}</div>}
       {!runs && !error && <p className="muted">Loading…</p>}
-      {runs && runs.length === 0 && <p className="muted">No reports yet. Run <code>zwans eval run</code>.</p>}
+      {runs && runs.length === 0 && (
+        <div className="empty-hint">
+          <p className="muted">No reports yet. This runs the starter tasks and writes one, for at most $5.</p>
+          <CommandLine command="zwans eval run --budget 5" />
+        </div>
+      )}
       {runs && runs.length > 0 && (
         <>
           <h2>Pass rate over time</h2>
           <History runs={runs} />
           <div className="row" style={{ margin: "20px 0 10px" }}>
-            <Link
-              className={`button button-primary ${a && b ? "" : "disabled"}`}
-              href={a && b ? `/evals/compare/?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}` : "#"}
-              aria-disabled={!(a && b)}
-              title={a && b ? undefined : "Tick exactly two runs in the table first"}
-              onClick={(e) => {
-                if (!(a && b)) e.preventDefault();
-              }}
+            <ReadyLink
+              href={a && b ? `/evals/compare/?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}` : null}
+              need="Tick exactly two runs in the table first"
             >
               Compare {a && b ? `${a} → ${b}` : "two runs"}
-            </Link>
+            </ReadyLink>
             <Link
               className="button"
               href={picked.length >= 2 ? `/evals/matrix/?runs=${picked.map(encodeURIComponent).join(",")}` : "/evals/matrix/"}

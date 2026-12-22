@@ -4,6 +4,7 @@ import { ChevronDown, Cpu } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, type ModelList, type ModelListing } from "@/lib/api";
 import { aboutModel, diskSize, marks, speedOf } from "@/lib/models";
+import { CommandLine } from "./CommandLine";
 
 interface Props {
   model: string;
@@ -190,13 +191,13 @@ export function ModelMenu({ model, onChoose, onError, onDone, open = true }: Men
           <summary className="muted small">Worth pulling for this machine ({pick.pull.length})</summary>
           {found?.machine && <p className="muted small model-machine">{found.machine.summary}</p>}
           {pick.pull.map((item) => (
-            <p key={item.name} className="model-pull" title={item.fit_note}>
-              <code>ollama pull {item.name}</code>
+            <div key={item.name} className="model-pull" title={item.fit_note}>
+              <CommandLine command={`ollama pull ${item.name}`} />
               <span className="model-about">
                 {[...item.kinds, diskSize(item.size)].join(" · ")}
                 {item.fit !== "fits" && <span className="model-fit"> · {item.fit}</span>}
               </span>
-            </p>
+            </div>
           ))}
           {!hasLocal && <p className="muted small">Start Ollama first, then pull one in a terminal.</p>}
         </details>

@@ -136,7 +136,10 @@ class LiveSession:
         # What its commands print as they run, for the clients; never saved (activity.py).
         self.activity = Activity(self._broadcast)
         self._stopping: set[asyncio.Task[None]] = set()  # jobs the person is stopping
+        self.compacting = False  # the older messages are being summarized
         opened.session.listeners.append(self._on_event)
+        if opened.session.compactor is not None:
+            opened.session.compactor.on_work = self._compaction
         jobs = opened.session.ctx.jobs
         if jobs is not None:
             jobs.on_start = lambda job: self._broadcast(self.status())
@@ -176,6 +179,7 @@ class LiveSession:
             ],
             "executor": opened.config.executor,
             "running": self.running,
+            "compacting": self.compacting,
             "budget": opened.budget.dollars if opened.budget else None,  # the cap, in $
             # Slash commands from Markdown files, and what's wrong with any that aren't.
             **self._commands_status(),
@@ -198,6 +202,10 @@ class LiveSession:
             "jobs": self._jobs_status(),  # background commands, running or over
             "terminal": self.terminal_problem() is None,  # whether one can be opened here
         }
+
+    def _compaction(self, working: bool) -> None:
+        self.compacting = working
+        self._broadcast(self.status())
 
     def _jobs_status(self) -> list[Message]:
         jobs = self.opened.session.ctx.jobs
@@ -1167,6 +1175,7 @@ class SessionHub:
             make_provider=make_provider or self.settings.make_provider,
             ask_later=True,  # the live session gives it its asker, in LiveSession
             suggest=True,
+            page=True,
             **kwargs,
         )
         try:

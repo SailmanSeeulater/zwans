@@ -6,6 +6,8 @@ import { useMemo, useState } from "react";
 import type { Leaderboard, LeaderRow } from "@/lib/api";
 import { dollars, pct, plural } from "@/lib/format";
 import { costScale, rateTicks } from "@/lib/leaderboard";
+import { CommandLine } from "./CommandLine";
+import { ReadyLink } from "./Impact";
 import { TokenMissing, useApi, useHasToken } from "./useApi";
 
 const STANDING: Record<LeaderRow["standing"], string> = {
@@ -61,9 +63,10 @@ export function LeaderboardView() {
       {error && <div className="notice notice-bad">{error}</div>}
       {!boards && !error && <p className="muted">Loading…</p>}
       {boards && boards.length === 0 && (
-        <p className="muted">
-          No reports yet. Run <code>zwans eval run</code>.
-        </p>
+        <div className="empty-hint">
+          <p className="muted">No reports yet. This runs the starter tasks and writes one, for at most $5.</p>
+          <CommandLine command="zwans eval run --budget 5" />
+        </div>
       )}
       {boards && board && (
         <>
@@ -83,21 +86,17 @@ export function LeaderboardView() {
                 </option>
               ))}
             </select>
-            <Link
-              className={`button ${a && b ? "button-primary" : "disabled"}`}
+            <ReadyLink
               href={
                 a && b
                   ? `/evals/compare/?a=${encodeURIComponent(a.runs.at(-1)!)}&b=${encodeURIComponent(b.runs.at(-1)!)}`
-                  : "#"
+                  : null
               }
-              aria-disabled={!(a && b)}
-              title={a && b ? "Compares each row's latest run" : "Tick two rows in the table first"}
-              onClick={(e) => {
-                if (!(a && b)) e.preventDefault();
-              }}
+              need="Tick two rows in the table first"
+              title="Compares each row's latest run"
             >
               Compare two rows
-            </Link>
+            </ReadyLink>
           </div>
 
           <Scatter rows={rows} />

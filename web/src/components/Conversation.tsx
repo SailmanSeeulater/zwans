@@ -1,5 +1,6 @@
 "use client";
 
+import { useContext } from "react";
 import { Check, CornerDownRight, GitFork, ImageIcon, Repeat, RefreshCw, RotateCcw } from "lucide-react";
 import {
   canAlwaysAllow,
@@ -14,15 +15,18 @@ import { lastLine } from "@/lib/format";
 import { usePrefs } from "@/lib/usePrefs";
 import { replyText } from "@/lib/reply";
 import { TODO_TOOL, todosOf } from "@/lib/todos";
+import { moodOf, phaseOfCall } from "@/lib/working";
 import { ActionButton, CopyButton } from "./Actions";
 import { AppView } from "./AppView";
 import { DiffBody } from "./DiffBody";
 import { DiffCount } from "./Glance";
-import { Markdown, Reply } from "./Markdown";
+import { Reply } from "./Markdown";
 import { FileChip, ResultImages, ResultMedia } from "./Media";
 import { Ticks } from "./Ticks";
 import { TodoList } from "./TodoList";
-import { Enter, Spark } from "./Working";
+import { Arrived, Burst } from "./Impact";
+import { Press } from "./Press";
+import { Enter, ZMark } from "./Working";
 
 export type Answer = "once" | "always" | "no";
 
@@ -51,7 +55,7 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
         <section key={i} className="turn">
           {(turn.prompt || turn.images > 0 || (turn.files?.length ?? 0) > 0) && (
             <Enter live={animate}>
-            <div className="prompt-row">
+            <div className="prompt-row" data-sent={animate || undefined}>
               {onUndo && undoable?.has(turn.number) && (
                 <button
                   className="button button-quiet undo-button"
@@ -135,8 +139,19 @@ function TurnFoot({ turn, onRetry, onFork }: { turn: Turn; onRetry?: () => void;
           </ActionButton>
         )}
       </span>
-      <span>{parts.join(" · ")}</span>
+      <TurnEnd ok={turn.stop.reason === "end_turn"}>{parts.join(" · ")}</TurnEnd>
     </div>
+  );
+}
+
+/** A turn's last line. One that ends while you watch signs off with the mark, drawn once. */
+function TurnEnd({ ok, children }: { ok: boolean; children: string }) {
+  const arrived = useContext(Arrived);
+  return (
+    <span className="turn-end">
+      {arrived && ok && <ZMark size={12} mood="done" />}
+      {children}
+    </span>
   );
 }
 
@@ -167,7 +182,10 @@ function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props[
     case "loop-end":
       return (
         <div className="loop-end" data-reason={item.reason} role="status">
-          {item.reason === "passed" ? <Check size={13} aria-hidden="true" /> : <Repeat size={13} aria-hidden="true" />}
+          <span className="burst-from">
+            {item.reason === "passed" ? <Check size={13} aria-hidden="true" /> : <Repeat size={13} aria-hidden="true" />}
+            <Burst when={item.reason === "passed"} />
+          </span>
           <span>Loop: {item.detail.replace(/`([^`]+)`/g, "$1")}</span>
         </div>
       );
@@ -190,15 +208,7 @@ function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props[
     case "error":
       return <div className="notice notice-bad">Error: {item.message}</div>;
     case "compacted":
-      return (
-        <details className="compacted">
-          <summary>
-            Compacted: the older messages became a summary, about {item.before.toLocaleString()} →{" "}
-            {item.after.toLocaleString()} tokens
-          </summary>
-          {item.summary && <Markdown text={item.summary} />}
-        </details>
-      );
+      return <Press before={item.before} after={item.after} summary={item.summary} />;
     case "hook":
       return (
         <div className="notice notice-warn">
@@ -245,14 +255,16 @@ function TodoCard({ call }: { call: ToolCall }) {
   const todos = todosOf(call);
   const done = todos.filter((t) => t.status === "completed").length;
   const now = todos.find((t) => t.status === "in_progress");
+  const finished = todos.length > 0 && done === todos.length;
   return (
     <details className="tool">
       <summary>
-        <span className="tool-mark tone-ok" aria-hidden="true">
-          ☰
+        <span className="tool-mark tone-ok burst-from" aria-hidden="true">
+          {finished ? "✓" : "☰"}
+          <Burst when={finished} />
         </span>
         <span className="tool-name">To-do</span>
-        <span className="tool-arg">{now ? now.content : done === todos.length ? "all done" : ""}</span>
+        <span className="tool-arg">{now ? now.content : finished ? "all done" : ""}</span>
         <span className="tool-state">
           {done} of {todos.length} done
         </span>
@@ -277,7 +289,7 @@ export function ToolCard({ call, onAnswer }: { call: ToolCall; onAnswer?: Props[
       >
         <summary>
           <span className={`tool-mark ${state.tone}`} aria-hidden="true">
-            {state.tone === "tone-run" ? <Spark size={12} /> : <span className="tool-mark-glyph">{state.mark}</span>}
+            {state.tone === "tone-run" ? <ZMark size={13} mood={moodOf(phaseOfCall(call))} /> : <span className="tool-mark-glyph">{state.mark}</span>}
           </span>
           <span className="tool-name">{call.name}</span>
           {call.byView && (

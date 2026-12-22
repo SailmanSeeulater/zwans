@@ -3,6 +3,7 @@
 import { Check, ExternalLink, GitBranch, GitPullRequest, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type GitInfo, type Shipped } from "@/lib/api";
+import { CommandLine } from "./CommandLine";
 
 interface Props {
   sessionId: string;
@@ -147,10 +148,11 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
                 Open a pull request into <span className="mono">{state.base || "the base branch"}</span>
                 {!state.github && state.remote && <span className="muted small"> · origin isn&apos;t on GitHub</span>}
                 {state.github && !state.gh && (
-                  <span className="muted small"> · install gh and run gh auth login</span>
+                  <span className="muted small"> · needs GitHub&apos;s gh, signed in</span>
                 )}
               </span>
             </label>
+            {state.github && !state.gh && <CommandLine command="gh auth login" />}
             <button className="button button-primary" disabled={busy || !ready || files.length === 0}>
               {busy ? "Working…" : label}
             </button>

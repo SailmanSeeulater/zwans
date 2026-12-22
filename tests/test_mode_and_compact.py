@@ -58,9 +58,13 @@ def test_compact_summarizes_the_older_messages_on_request(tmp_path: Path) -> Non
                 ws.send_json({"type": "prompt", "text": f"Message {n}"})
                 until(ws, "turn_ended")
             ws.send_json({"type": "compact"})
-            compacted = until(ws, "context_compacted")[-1]
+            during = until(ws, "context_compacted")
+            compacted = during[-1]
             after = until(ws, "status")
 
     assert "Nothing to compact yet" in early["message"]
     assert "Summary of it all." in compacted["summary"]  # the fake model reports no token counts
     assert after[-1]["running"] is False
+    # The page is told while the summary is being written, and once it's over.
+    states = [m["compacting"] for m in during if m["type"] == "status"]
+    assert True in states and states[-1] is False

@@ -6,7 +6,7 @@ import { ACCENTS, DEFAULT_PREFS, savePrefs, type Prefs } from "@/lib/prefs";
 import { usePrefs } from "@/lib/usePrefs";
 import { chooseTheme, readChoice, THEMES, type ThemeChoice } from "@/lib/theme";
 import { DiffCount } from "./Glance";
-import { Spark } from "./Working";
+import { ZMark } from "./Working";
 
 type Option<T extends string> = { id: T; label: string };
 
@@ -58,7 +58,7 @@ function Preview() {
         </div>
       </div>
       <div className="working" style={{ animation: "none" }}>
-        <Spark />
+        <ZMark />
         <span className="working-verb shimmer">Running the tests</span>
         <span className="working-meta">
           <span>12s</span>
@@ -116,7 +116,7 @@ export function SettingsView() {
             ))}
           </div>
         </Row>
-        <Row title="Accent" about="Buttons, your messages, edits and the working spark. Each has a lighter shade for the dark themes.">
+        <Row title="Accent" about="Buttons, your messages, edits and the mark while it works. Each has a lighter shade for the dark themes.">
           <div className="accent-row" role="radiogroup" aria-label="Accent">
             {ACCENTS.map((a) => (
               <button

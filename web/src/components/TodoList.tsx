@@ -13,10 +13,10 @@ export function TodoList({ todos, title }: { todos: Todo[]; title?: string }) {
       <ul>
         {todos.map((todo, i) => (
           <li key={i} className={`todo todo-${todo.status}`}>
-            <span className="todo-mark" aria-hidden="true">
+            <span key={todo.status} className="todo-mark" aria-hidden="true">
               {MARKS[todo.status]}
             </span>
-            <span>{todo.content}</span>
+            <span className="todo-text">{todo.content}</span>
             {todo.status === "in_progress" && <span className="sr-only"> (in progress)</span>}
             {todo.status === "completed" && <span className="sr-only"> (done)</span>}
           </li>

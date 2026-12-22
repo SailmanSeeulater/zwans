@@ -13,6 +13,8 @@ interface Props {
   folder: string;
   /** Whether its tab is the one showing: it takes the keyboard when it comes into view. */
   shown: boolean;
+  /** A command to put at the prompt, and a number that goes up with each. */
+  typed?: { command: string; n: number } | null;
 }
 
 type Problem = { text: string; retry: boolean } | null;
@@ -20,6 +22,8 @@ type Problem = { text: string; retry: boolean } | null;
 const RESIZE_DELAY = 80; // ms after the last size change before the shell hears of it
 const FIRST_RETRY = 500; // ms; doubles after each failed try
 const LAST_RETRY = 10_000;
+const TYPE_WAIT = 350; // ms before a command goes to the prompt, and between tries
+const TYPE_TRIES = 8;
 
 /**
  * The side pane's Terminal tab: the person's own shell, in the session's folder, as them and
@@ -27,7 +31,7 @@ const LAST_RETRY = 10_000;
  * tab, reloading the page or switching sessions only detaches; coming back shows what it
  * printed meanwhile. xterm.js is loaded only once this tab is first opened.
  */
-export function TerminalPanel({ sessionId, folder, shown }: Props) {
+export function TerminalPanel({ sessionId, folder, shown, typed = null }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<Terminal | null>(null);
   const fit = useRef<FitAddon | null>(null);
@@ -36,6 +40,10 @@ export function TerminalPanel({ sessionId, folder, shown }: Props) {
   const [exited, setExited] = useState<number | null | undefined>(undefined); // undefined: still running
   const [problem, setProblem] = useState<Problem>(null);
   const [connected, setConnected] = useState(false);
+  // The command last put at the prompt: waiting for the shell, there, or why it isn't.
+  const [placed, setPlaced] = useState<{ state: "waiting" | "there" | "refused"; why?: string } | null>(null);
+  const answer = useRef<((reply: { problem: string | null; busy: boolean }) => void) | null>(null);
+  const done = useRef(0); // the number of the last one, so a reconnect doesn't type it again
 
   useEffect(() => {
     let disposed = false;
@@ -64,7 +72,7 @@ export function TerminalPanel({ sessionId, folder, shown }: Props) {
           terminal.write(new Uint8Array(message.data as ArrayBuffer));
           return;
         }
-        let data: { type?: string; code?: unknown };
+        let data: { type?: string; code?: unknown; problem?: string | null; busy?: boolean };
         try {
           data = JSON.parse(message.data) as typeof data;
         } catch {
@@ -79,6 +87,8 @@ export function TerminalPanel({ sessionId, folder, shown }: Props) {
           setExited(undefined);
           setProblem(null);
           setConnected(true);
+        } else if (data.type === "typed") {
+          answer.current?.({ problem: data.problem ?? null, busy: Boolean(data.busy) });
         } else if (data.type === "exit") {
           gone = true;
           setExited(typeof data.code === "number" ? data.code : null);
@@ -127,7 +137,10 @@ export function TerminalPanel({ sessionId, folder, shown }: Props) {
       if (element.clientWidth > 0) fitter.fit();
 
       // Disposing the terminal removes these listeners too.
-      terminal.onData((text) => sendBytes(encoder.encode(text)));
+      terminal.onData((text) => {
+        setPlaced(null); // they've taken it from here
+        sendBytes(encoder.encode(text));
+      });
       // Some mouse reports are bytes that aren't UTF-8, one to a character.
       terminal.onBinary((text) => sendBytes(Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xff)));
       terminal.onResize(({ cols, rows }) => sendJson({ type: "resize", cols, rows }));
@@ -178,6 +191,33 @@ export function TerminalPanel({ sessionId, folder, shown }: Props) {
     };
   }, [sessionId]);
 
+  // Put the command at the prompt once the shell is there. A shell that has just started may
+  // still be running its startup files, so it's tried for a few seconds before giving up.
+  useEffect(() => {
+    if (!typed || !connected || typed.n === done.current) return;
+    done.current = typed.n;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const send = () => {
+      tries += 1;
+      setPlaced({ state: "waiting" });
+      socket.current?.send(JSON.stringify({ type: "type", text: typed.command }));
+    };
+    answer.current = ({ problem, busy }) => {
+      if (busy && tries < TYPE_TRIES) {
+        timer = setTimeout(send, TYPE_WAIT);
+        return;
+      }
+      setPlaced(problem ? { state: "refused", why: problem } : { state: "there" });
+      if (!problem) term.current?.focus();
+    };
+    timer = setTimeout(send, TYPE_WAIT);
+    return () => {
+      clearTimeout(timer);
+      answer.current = null;
+    };
+  }, [typed, connected]);
+
   // Coming into view: fit to the space it now has, and take the keyboard.
   useEffect(() => {
     if (!shown) return;
@@ -213,6 +253,17 @@ export function TerminalPanel({ sessionId, folder, shown }: Props) {
             <button className="button button-small" onClick={() => reconnect.current?.()}>
               Try again
             </button>
+          )}
+        </div>
+      )}
+      {placed && placed.state !== "waiting" && (
+        <div className="term-placed" data-state={placed.state} role="status">
+          {placed.state === "there" ? (
+            <>
+              Yours to run: press <span className="kbd">Return</span>
+            </>
+          ) : (
+            placed.why
           )}
         </div>
       )}

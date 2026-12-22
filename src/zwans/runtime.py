@@ -216,6 +216,7 @@ def open_session(
     asker: Asker | None = None,
     ask_later: bool = False,
     suggest: bool = False,
+    page: bool = False,
 ) -> OpenedSession:
     """A new session in `workspace`, a new chat (`chat`, which ignores `workspace`), or the
     saved one `resume` names. Raises ConfigError (JailError among them), SessionError or
@@ -223,7 +224,8 @@ def open_session(
 
     `asker` puts the model's questions to the person, which gives it the AskUser tool.
     `ask_later` gives it the tool with the asker still to come, as the server's is.
-    `suggest` offers next prompts after each turn, for a person at the keyboard."""
+    `suggest` offers next prompts after each turn, for a person at the keyboard. `page` is set
+    for one the web UI shows, whose prompt says how to hand the user a command."""
     model = canonical(model) if model else None
     store = SessionStore(config.home / "sessions.db")
     messages: list[Message] = []
@@ -269,22 +271,24 @@ def open_session(
         followed = [path for path, _ in instructions]
         notes = read_notes(config.home, root) if "Memory" not in config.disabled_tools else []
         if chat:
-            system = chat_prompt(instructions, config.web)
+            system = chat_prompt(instructions, config.web, page)
         elif config.executor == "docker":
             system = system_prompt(
-                root, "bash", instructions, SANDBOX_OS, skills, config.web, notes
+                root, "bash", instructions, SANDBOX_OS, skills, config.web, notes, page=page
             )
         elif config.executor == "jail":
-            system = system_prompt(root, "bash", instructions, JAIL_OS, skills, config.web, notes)
+            system = system_prompt(
+                root, "bash", instructions, JAIL_OS, skills, config.web, notes, page=page
+            )
         elif config.executor == "seatbelt":
             shell = describe_shell(config.shell)
             system = system_prompt(
-                root, shell, instructions, SEATBELT_OS, skills, config.web, notes
+                root, shell, instructions, SEATBELT_OS, skills, config.web, notes, page=page
             )
         else:
             shell = describe_shell(config.shell)
             system = system_prompt(
-                root, shell, instructions, skills=skills, web=config.web, notes=notes
+                root, shell, instructions, skills=skills, web=config.web, notes=notes, page=page
             )
         info = SessionInfo(
             id=session_id, workspace=str(root), model=model or config.model, system=system

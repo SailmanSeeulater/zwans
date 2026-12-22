@@ -122,7 +122,7 @@ from zwans.server.live import (
 )
 from zwans.server.rooms import MAX_TURNS, LiveRoom, RoomHub
 from zwans.server.rooms import act as act_in_room
-from zwans.server.terminal import Sink, Terminal
+from zwans.server.terminal import BUSY, Sink, Terminal
 from zwans.store import SessionError, SessionStore
 
 AUTH_TIMEOUT = 10.0  # seconds a WebSocket has to send the token
@@ -974,7 +974,8 @@ async def _send_terminal(ws: WebSocket, terminal: Terminal, sink: Sink) -> None:
 async def _type_into(
     ws: WebSocket, terminal: Terminal, sink: Sink, has_room: Callable[[], bool]
 ) -> None:
-    """What the page sends: keys as binary frames, a resize or restart as JSON. Replies go
+    """What the page sends: keys as binary frames, a resize, a restart or a
+    command to put at the prompt as JSON. Replies go
     through the page's sink, so only one task ever writes to the socket."""
     while True:
         message = await ws.receive()
@@ -991,6 +992,9 @@ async def _type_into(
         kind = control.get("type") if isinstance(control, dict) else None
         if kind == "resize":
             terminal.resize(control.get("cols"), control.get("rows"))
+        elif kind == "type":
+            problem = terminal.type_command(control.get("text"))
+            sink.put({"type": "typed", "problem": problem, "busy": problem == BUSY})
         elif kind == "restart" and not await terminal.restart(has_room):
             sink.put({"type": "exit", "code": None})  # no room for another: it stays stopped
 

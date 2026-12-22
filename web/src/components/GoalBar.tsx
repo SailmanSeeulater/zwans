@@ -3,6 +3,7 @@
 import { Pause, Play, Target, X } from "lucide-react";
 import type { GoalInfo } from "@/lib/api";
 import { goalRounds } from "@/lib/goal";
+import { Burst } from "./Impact";
 
 interface Props {
   goal: GoalInfo;
@@ -29,7 +30,10 @@ export function GoalBar({ goal, running, ready, onPause, onResume, onClear }: Pr
   const finished = goal.status === "complete" || goal.status === "blocked";
   return (
     <div className="plan-bar goal-bar" role="status" aria-label="Goal">
-      <Target size={15} aria-hidden="true" />
+      <span className="burst-from">
+        <Target size={15} aria-hidden="true" />
+        <Burst when={goal.status === "complete"} />
+      </span>
       <span className="plan-bar-text">
         <strong>{STATES[goal.status]}.</strong> {goal.objective}{" "}
         <span className="muted">

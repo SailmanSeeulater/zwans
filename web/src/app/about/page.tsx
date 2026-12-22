@@ -1,3 +1,4 @@
+import { CommandLine } from "@/components/CommandLine";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Wtf is Zwans" };
@@ -146,6 +147,14 @@ const TOOLS: { group: string; tools: [string, string][] }[] = [
   },
 ];
 
+const TRY = [
+  { command: "zwans", what: "Chat in this folder" },
+  { command: 'zwans run "make the tests pass" -w path/to/project', what: "One task, from start to finish" },
+  { command: "zwans --mode auto", what: "Edits without asking" },
+  { command: 'zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b', what: "Two agents talk it over" },
+  { command: "zwans eval run --tasks evals/tasks --budget 5", what: "Measure it, for at most $5" },
+];
+
 export default function AboutPage() {
   const count = TOOLS.reduce((n, g) => n + g.tools.length, 0);
   return (
@@ -190,15 +199,14 @@ export default function AboutPage() {
       </div>
 
       <h2>Try it</h2>
-      <pre className="about-try">
-        <code>
-          {`zwans                                   # chat in this folder
-zwans run "make the tests pass" -w path/to/project
-zwans --mode auto                       # edits without asking
-zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b
-zwans eval run --tasks evals/tasks      # measure it`}
-        </code>
-      </pre>
+      <div className="about-try">
+        {TRY.map(({ command, what }) => (
+          <div key={command}>
+            <p className="muted small">{what}</p>
+            <CommandLine command={command} />
+          </div>
+        ))}
+      </div>
       <p className="muted">
         Press <span className="kbd">⌘K</span> (<span className="kbd">Ctrl K</span> off a Mac) to search, or start the demo there: a scripted session with real tools and
         no API calls.

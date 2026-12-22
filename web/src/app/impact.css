@@ -1,0 +1,927 @@
+/*
+ * How Zwans feels: what gives under a press, what glides, what lands. One idea runs through
+ * it, a light moving along an edge: along the mark while Zwans works, around the box you
+ * type in while a turn runs. Everything here is one-shot or slow, and all of it stops when
+ * motion is reduced (globals.css, and the pseudo-elements at the foot of this file).
+ *
+ * Colours are the theme's tokens, as everywhere.
+ */
+
+:root {
+  /* A spring: past the mark by a sixth, and settled. */
+  --spring: linear(
+    0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163,
+    1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%,
+    1.003 76.9%, 1.004 83.8%, 1
+  );
+  --glide: cubic-bezier(0.2, 0.8, 0.2, 1);
+  interpolate-size: allow-keywords; /* so a fold can open to its own height */
+}
+
+/* ---------------------------------------------------------------- the press of a button */
+
+.button,
+.chip,
+.starter,
+.next-step,
+.dock-chip,
+.dock-pick,
+.pane-tab,
+.pane-tab-close,
+.sidebar-link,
+.sidebar-action,
+.sidebar-toggle,
+.theme-tile,
+.accent-swatch,
+.hood-card,
+.model-option,
+.context-meter,
+.pill:is(button),
+.segmented > *,
+.mode-toggle button {
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.2s ease,
+    opacity 0.15s ease,
+    filter 0.15s ease,
+    scale 0.5s var(--spring);
+}
+:is(
+    .button,
+    .chip,
+    .next-step,
+    .dock-chip,
+    .pane-tab,
+    .theme-tile,
+    .context-meter,
+    .pill:is(button),
+    .segmented > *,
+    .mode-toggle button
+  ):active:not(:disabled, [aria-disabled="true"]) {
+  scale: 0.95;
+  transition-duration: 0.06s;
+}
+:is(.icon-button, .pane-tab-close, .sidebar-action, .sidebar-toggle, .accent-swatch):active:not(:disabled) {
+  scale: 0.86;
+  transition-duration: 0.06s;
+}
+/* Wide rows give less, or they'd look like they shrink. */
+:is(.starter, .dock-pick, .sidebar-link, .hood-card, .model-option):active:not(:disabled) {
+  scale: 0.985;
+  transition-duration: 0.06s;
+}
+/* Something to push against: an edge of light on top and a little weight below. */
+.button:not(.button-quiet, .icon-button) {
+  box-shadow:
+    inset 0 1px 0 var(--spec),
+    0 1px 2px var(--shadow);
+}
+.button-primary:not(.icon-button) {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--accent-ink) 26%, transparent),
+    0 1px 2px var(--shadow);
+}
+.button:not(.button-quiet, .icon-button):active {
+  box-shadow: inset 0 1px 3px var(--shadow);
+}
+/* A light crosses the main button once as you reach it. */
+.button-primary {
+  position: relative;
+  overflow: hidden;
+}
+.button-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, color-mix(in srgb, var(--accent-ink) 30%, transparent) 50%, transparent 65%);
+  translate: -110% 0;
+  pointer-events: none;
+}
+.button-primary:hover:not(:disabled)::after {
+  translate: 110% 0;
+  transition: translate 0.7s var(--glide);
+}
+/* Icons that mean a direction lean that way. */
+.button svg,
+.starter > svg,
+.sidebar-link svg {
+  transition: translate 0.35s var(--spring), rotate 0.35s var(--spring), scale 0.35s var(--spring);
+}
+.icon-button.button-primary:hover:not(:disabled) svg {
+  translate: 0 -2px;
+}
+.starter:hover:not(:disabled) > svg {
+  translate: 2px 0;
+}
+.stop-button:hover svg {
+  rotate: 90deg;
+}
+.stop-button {
+  animation: land 0.45s var(--spring) both;
+}
+.launched {
+  animation: launch 0.5s var(--glide) infinite;
+}
+@keyframes launch {
+  45% {
+    translate: 0 -24px;
+  }
+  45.1% {
+    translate: 0 24px;
+  }
+}
+@keyframes land {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+
+/* Needs something first: it says what, and shakes its head. */
+.not-ready {
+  color: var(--ink-2);
+}
+.not-ready[data-asked] {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+.not-ready[data-asked="1"] {
+  animation: no 0.36s ease;
+}
+.not-ready[data-asked="0"] {
+  animation: no-again 0.36s ease;
+}
+@keyframes no {
+  20%,
+  60% {
+    translate: -4px 0;
+  }
+  40%,
+  80% {
+    translate: 4px 0;
+  }
+}
+@keyframes no-again {
+  20%,
+  60% {
+    translate: -4px 0;
+  }
+  40%,
+  80% {
+    translate: 4px 0;
+  }
+}
+
+/* Focus arrives from outside in. */
+:is(.button, .chip, .starter, .next-step, .dock-chip, .pane-tab, .sidebar-link, .toggle, .cmd-type, .press > summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  animation: focus-in 0.25s var(--glide);
+}
+@keyframes focus-in {
+  from {
+    outline-offset: 7px;
+    outline-color: transparent;
+  }
+}
+
+/* ---------------------------------------------------------------- what's chosen glides to what's chosen next */
+
+.toggle:active .toggle-knob {
+  width: 22px;
+}
+.toggle[aria-checked="true"]:active .toggle-knob {
+  transform: translateX(12px);
+}
+.toggle-knob {
+  transition: transform 0.45s var(--spring), width 0.2s var(--glide);
+}
+/* One plate under the choices, which slides. Where a browser can't tie it to the choice, the
+   choice keeps its own plate, as before. */
+@supports (anchor-scope: --chosen) and (left: anchor(--chosen left)) {
+  .segmented,
+  .mode-toggle {
+    position: relative;
+    isolation: isolate;
+    anchor-scope: --chosen;
+  }
+  .segmented:has([aria-checked="true"], [aria-selected="true"], [aria-current="page"])::before,
+  .mode-toggle:has(.on)::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    left: anchor(--chosen left);
+    top: anchor(--chosen top);
+    width: anchor-size(--chosen width);
+    height: anchor-size(--chosen height);
+    border-radius: 8px;
+    background: light-dark(var(--raised), color-mix(in srgb, var(--raised), var(--ink) 9%));
+    box-shadow:
+      0 0 0 1px var(--edge),
+      0 1px 3px var(--shadow);
+    transition:
+      left 0.42s var(--spring),
+      width 0.42s var(--spring);
+  }
+  .mode-toggle::before {
+    border-radius: 6px;
+  }
+  .segmented > :is([aria-checked="true"], [aria-selected="true"], [aria-current="page"]),
+  .mode-toggle button.on {
+    anchor-name: --chosen;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+.pane-tab-label {
+  animation: tab-label 0.3s var(--glide) both;
+}
+@keyframes tab-label {
+  from {
+    opacity: 0;
+    max-width: 0;
+  }
+  to {
+    max-width: 140px;
+  }
+}
+.pane-tab-badge {
+  animation: land 0.45s var(--spring) both;
+}
+
+/* ---------------------------------------------------------------- the mark */
+
+.zmark {
+  flex: none;
+  color: var(--accent);
+  overflow: visible;
+}
+.zmark path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.zmark-bed {
+  opacity: 0.22;
+}
+/* Its stroke is 100 long. A light 30 long runs on at the top left and off at the foot. */
+.zmark-light {
+  stroke-dasharray: 30 100;
+  animation: zmark-run 1.5s cubic-bezier(0.55, 0.1, 0.35, 1) infinite;
+}
+@keyframes zmark-run {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+/* Reading: back and forth, as eyes go. */
+.zmark[data-mood="read"] .zmark-light {
+  stroke-dasharray: 22 100;
+  animation: zmark-read 1.1s ease-in-out infinite alternate;
+}
+@keyframes zmark-read {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -78;
+  }
+}
+/* Writing: the letter is written, held, and lifted off. */
+.zmark[data-mood="write"] .zmark-light {
+  stroke-dasharray: 100 100;
+  animation: zmark-write 1.9s var(--glide) infinite;
+}
+@keyframes zmark-write {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  45%,
+  60% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+/* Running something: quick, two at a time. */
+.zmark[data-mood="run"] .zmark-light {
+  stroke-dasharray: 16 34;
+  animation: zmark-march 0.62s linear infinite;
+}
+@keyframes zmark-march {
+  to {
+    stroke-dashoffset: -50;
+  }
+}
+.zmark[data-mood="wait"] .zmark-light {
+  stroke-dasharray: none;
+  animation: zmark-wait 1.8s ease-in-out infinite;
+}
+@keyframes zmark-wait {
+  50% {
+    opacity: 0.35;
+  }
+}
+/* Compacting: the whole letter under a press. */
+.zmark[data-mood="press"] {
+  animation: zmark-press 1.3s cubic-bezier(0.7, 0, 0.3, 1) infinite;
+}
+.zmark[data-mood="press"] .zmark-light {
+  stroke-dasharray: none;
+  animation: none;
+}
+@keyframes zmark-press {
+  45%,
+  60% {
+    transform: scaleY(0.24);
+  }
+}
+.zmark:is([data-mood="still"], [data-mood="done"]) .zmark-bed {
+  opacity: 0;
+}
+.zmark[data-mood="still"] .zmark-light {
+  stroke-dasharray: none;
+  animation: none;
+}
+.zmark[data-mood="done"] .zmark-light {
+  stroke-dasharray: 100 100;
+  animation: zmark-sign 0.7s 0.1s cubic-bezier(0.6, 0, 0.2, 1) both;
+}
+@keyframes zmark-sign {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.turn-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* While a turn runs, the same light goes round the box you type in. */
+@property --round {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.composer-field {
+  position: relative;
+  transition: border-color 0.2s ease, box-shadow 0.3s ease;
+}
+.composer-field:focus-within {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.composer-field[data-running]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--round), transparent 0 72%, color-mix(in srgb, var(--accent) 85%, transparent) 92%, transparent 100%);
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+  animation:
+    fade-in 0.6s ease both,
+    round 4.5s linear infinite;
+}
+@keyframes round {
+  to {
+    --round: 360deg;
+  }
+}
+/* In a narrow window the box itself says it (its words, its edge), so Stop keeps its place. */
+.composer {
+  container-type: inline-size;
+}
+@container (max-width: 540px) {
+  .composer-state {
+    display: none;
+  }
+}
+/* It's your move: the box says so until you make it. */
+.composer-field[data-waiting] {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--edge));
+}
+.ask {
+  animation: ask-in 0.5s var(--spring) both;
+}
+@keyframes ask-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+}
+
+/* ---------------------------------------------------------------- what arrives, lands */
+
+/* Your message comes up out of the box you wrote it in. */
+.enter:has(> .prompt-row) {
+  animation: none;
+}
+.enter > .prompt-row .prompt {
+  transform-origin: 100% 100%;
+  animation: sent 0.55s var(--spring) both;
+}
+@keyframes sent {
+  from {
+    opacity: 0;
+    transform: translateY(44px) scale(0.86);
+  }
+}
+.enter .tool-error > summary .tool-mark {
+  animation: no 0.36s ease;
+}
+.composer .notice,
+.home-dock .notice,
+.server-found,
+.next-steps .next-step {
+  animation: enter 0.35s var(--glide) both;
+}
+.next-steps .next-step:nth-child(2) {
+  animation-delay: 60ms;
+}
+.next-steps .next-step:nth-child(3) {
+  animation-delay: 120ms;
+}
+/* A page comes in under its title rather than all at once. */
+.page > *,
+.page-wide > * {
+  animation: enter 0.4s var(--glide) backwards;
+}
+.page > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.page > :nth-child(3) {
+  animation-delay: 80ms;
+}
+.page > :nth-child(n + 4) {
+  animation-delay: 120ms;
+}
+
+/* Folds open to their height, and close the same way. */
+:is(.tool, .thinking, .press, .loop-check, .compacted)::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition:
+    block-size 0.3s var(--glide),
+    opacity 0.2s ease,
+    content-visibility 0.3s allow-discrete;
+}
+:is(.tool, .thinking, .press, .loop-check, .compacted)[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+
+/* A step done: the line is drawn through it. */
+.todo-mark {
+  display: inline-block;
+}
+.todo-completed .todo-mark,
+.todo-in_progress .todo-mark {
+  animation: mark-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+}
+.todo-completed {
+  text-decoration: none;
+}
+.todo-text {
+  background: linear-gradient(currentColor, currentColor) 0 55% / 0 1px no-repeat;
+  transition: background-size 0.5s var(--glide), color 0.3s ease;
+}
+.todo-completed .todo-text {
+  background-size: 100% 1px;
+}
+
+/* -- numbers that roll (Impact.tsx) */
+.roll {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+.roll-place {
+  position: relative;
+  display: inline-block;
+  clip-path: inset(0 -1px);
+}
+.roll-ghost {
+  visibility: hidden; /* holds the digit's place and its baseline */
+}
+.roll-digits,
+.roll-mark {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+.roll-digits {
+  display: flex;
+  flex-direction: column;
+  transform: translateY(calc(var(--digit) * -10%));
+  transition: transform 0.7s var(--glide);
+}
+.meter > span {
+  transition: width 0.6s var(--glide);
+}
+
+/* -- something finished (Impact.tsx) */
+.burst-from {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.burst {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  pointer-events: none;
+}
+.burst > span {
+  position: absolute;
+  width: 6px;
+  height: 2px;
+  margin: -1px 0 0;
+  border-radius: 2px;
+  background: var(--ok);
+  transform-origin: 0 50%;
+  opacity: 0;
+  animation: burst 0.7s 0.12s cubic-bezier(0.1, 0.8, 0.3, 1) both;
+}
+.burst > span:nth-child(3n) {
+  background: var(--accent);
+}
+@keyframes burst {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--turn)) translateX(5px) scaleX(0.4);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--turn)) translateX(var(--far)) scaleX(1);
+  }
+}
+
+/* ---------------------------------------------------------------- the press: where context was compacted (Press.tsx) */
+
+.press {
+  margin: 26px 0;
+}
+.press > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+}
+.press > summary::-webkit-details-marker {
+  display: none;
+}
+.press-ticks {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  overflow: hidden;
+}
+.press-ticks > span {
+  flex: none;
+  width: 2px;
+  height: calc(22px * var(--tall));
+  border-radius: 2px;
+  background: var(--accent);
+  transition:
+    height 0.45s var(--spring),
+    opacity 0.3s ease;
+}
+.press-ticks > [data-gone] {
+  height: 2px;
+  background: var(--ink-2);
+  opacity: 0.4;
+}
+/* Reach for it, or open it, and what was there shows faintly again. */
+.press > summary:hover [data-gone],
+.press[open] > summary [data-gone] {
+  height: calc(16px * var(--tall));
+  opacity: 0.26;
+}
+.press > summary:hover .press-ticks > span {
+  transition-delay: calc((71 - var(--from-end)) * 4ms);
+}
+.press[data-arrived] [data-gone] {
+  animation: pressed 0.5s calc(var(--from-end) * 11ms + 150ms) cubic-bezier(0.7, 0, 0.2, 1) backwards;
+}
+@keyframes pressed {
+  from {
+    height: calc(22px * var(--tall));
+    background: var(--accent);
+    opacity: 1;
+  }
+}
+/* What's kept takes the last of the push, and springs back. */
+.press[data-arrived] .press-ticks > :not([data-gone]) {
+  animation: kept 0.7s calc(var(--gone) * 11ms + 420ms) var(--glide) backwards;
+}
+@keyframes kept {
+  30% {
+    transform: scaleY(0.45);
+  }
+  60% {
+    transform: scaleY(1.25);
+  }
+}
+.press-text {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.press-text strong {
+  color: var(--ink);
+}
+.press-lighter {
+  margin-left: 8px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.press[data-arrived] .press-lighter {
+  display: inline-block;
+  animation: land 0.5s calc(var(--gone) * 11ms + 650ms) var(--spring) backwards;
+}
+.press-chev {
+  flex: none;
+  transition: rotate 0.3s var(--glide);
+}
+.press[open] .press-chev {
+  rotate: 180deg;
+}
+.press-summary {
+  margin-top: 10px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--accent);
+}
+@container (max-width: 520px) {
+  .press-lighter,
+  .cmd-type-label {
+    display: none !important;
+  }
+}
+.session-column {
+  container-type: inline-size;
+}
+
+/* ---------------------------------------------------------------- a command to run (CommandLine.tsx) */
+
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  box-sizing: border-box;
+  margin: 8px 0;
+  padding: 4px 5px 4px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--raised);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  transition: border-color 0.2s ease;
+}
+.cmd:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));
+}
+.cmd-prompt {
+  flex: none;
+  color: var(--accent);
+  font-weight: 700;
+  transition: translate 0.35s var(--spring);
+}
+.cmd:hover .cmd-prompt {
+  translate: 2px 0;
+}
+.cmd .cmd-text,
+.markdown .cmd .cmd-text {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font-size: inherit;
+  color: var(--ink);
+  white-space: pre;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cmd-text [data-part="program"] {
+  font-weight: 700;
+}
+.cmd-text [data-part="flag"] {
+  color: var(--accent);
+}
+.cmd-text [data-part="text"] {
+  color: var(--ok);
+}
+.cmd-text [data-part="note"] {
+  color: var(--ink-2);
+}
+.cmd-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.cmd-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 600 12px/1 var(--sans);
+  cursor: pointer;
+  transition: background-color 0.15s ease, scale 0.5s var(--spring);
+}
+.cmd-type:hover {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.cmd-type:active {
+  scale: 0.93;
+  transition-duration: 0.06s;
+}
+.empty-hint {
+  max-width: 460px;
+}
+.code-block {
+  position: relative;
+}
+.code-block-tools {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.code-block:hover .code-block-tools,
+.code-block:focus-within .code-block-tools {
+  opacity: 1;
+}
+.code-block-language {
+  font-size: 11px;
+  color: var(--ink-2);
+}
+.term-placed {
+  flex: none;
+  margin: 8px 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 12.5px;
+  animation: land 0.45s var(--spring) both;
+}
+.term-placed[data-state="refused"] {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+/* ---------------------------------------------------------------- the empty session (HomeMark.tsx) */
+
+.home-mark {
+  position: relative;
+  width: 34px;
+  margin: 0 auto 20px;
+  cursor: pointer;
+}
+.home-mark svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  transition: scale 0.5s var(--spring);
+}
+.home-mark:hover svg {
+  scale: 1.08;
+}
+.home-mark:active svg {
+  scale: 0.88;
+  transition-duration: 0.06s;
+}
+.home-mark-line {
+  fill: none;
+  stroke: var(--ink-2);
+  stroke-width: 9;
+  stroke-dasharray: 100 100;
+  animation: zmark-sign 1s cubic-bezier(0.6, 0, 0.2, 1) both, mark-line-out 0.4s 0.95s ease forwards;
+}
+@keyframes mark-line-out {
+  to {
+    opacity: 0;
+  }
+}
+.home-mark-body {
+  fill: var(--ink-2);
+  opacity: 0.5;
+  animation: fade-in 0.5s 0.7s ease backwards;
+}
+.home-mark-ink {
+  fill: var(--accent);
+  clip-path: inset(calc((1 - var(--ink)) * 100%) 0 0 0);
+  transition: clip-path 0.6s var(--glide);
+}
+.home-mark svg[data-pressed] :is(.home-mark-line, .home-mark-body) {
+  animation: none;
+}
+.home-mark svg[data-pressed] .home-mark-line {
+  opacity: 0;
+}
+.home-mark svg[data-pressed] {
+  animation: struck 0.6s var(--spring);
+}
+@keyframes struck {
+  from {
+    transform: scale(0.8) rotate(-6deg);
+  }
+}
+.home-mark-ring {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 40px;
+  height: 40px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  animation: ring 0.7s var(--glide) both;
+  pointer-events: none;
+}
+@keyframes ring {
+  from {
+    transform: scale(0.6);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+.starters > .starter {
+  animation: enter 0.45s var(--glide) backwards;
+}
+.starters > .starter:nth-of-type(1) {
+  animation-delay: 0.12s;
+}
+.starters > .starter:nth-of-type(2) {
+  animation-delay: 0.17s;
+}
+.starters > .starter:nth-of-type(n + 3) {
+  animation-delay: 0.22s;
+}
+
+/* ---------------------------------------------------------------- less motion: none of it */
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) *::before,
+  :root:not([data-motion="full"]) *::after,
+  :root:not([data-motion="full"]) *::details-content {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after,
+:root[data-motion="reduced"] *::details-content {
+  transition: none !important;
+  animation: none !important;
+}
+/* With no light to run, the mark is simply whole, and a one-shot shape doesn't stay. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .zmark-light {
+    stroke-dasharray: none;
+  }
+  :root:not([data-motion="full"]) :is(.burst, .home-mark-ring, .home-mark-line),
+  :root:not([data-motion="full"]) .composer-field[data-running]::before {
+    display: none;
+  }
+}
+:root[data-motion="reduced"] .zmark-light {
+  stroke-dasharray: none;
+}
+:root[data-motion="reduced"] :is(.burst, .home-mark-ring, .home-mark-line),
+:root[data-motion="reduced"] .composer-field[data-running]::before {
+  display: none;
+}

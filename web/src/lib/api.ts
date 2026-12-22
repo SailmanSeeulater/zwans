@@ -275,6 +275,8 @@ export interface SessionStatus {
   demo?: boolean;
   /** A conversation with no project folder and none of Zwans's tools. */
   chat?: boolean;
+  /** The older messages are being summarized right now. */
+  compacting?: boolean;
   /** Estimated context tokens that trigger a compaction. */
   compact_at?: number;
   /** What /redo would bring back: the turn the last undo took, and its prompt. */

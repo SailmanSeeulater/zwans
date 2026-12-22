@@ -4,6 +4,7 @@ import { Maximize2 } from "lucide-react";
 import type { SessionStatus } from "@/lib/api";
 import { askedFor, cacheHitRate, contextTotal, latestTurnCall, type UnderTheHood as Data } from "@/lib/calls";
 import { dollars, pct, seconds, tokens } from "@/lib/format";
+import { Rolling } from "./Impact";
 import type { InspectorTab } from "./inspector/Inspector";
 
 export const PARTS = [
@@ -41,7 +42,7 @@ export function UnderTheHood({ data, status, onOpen }: Props) {
         {latest ? (
           <>
             <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-              <span className="stat-value">{total.toLocaleString()}</span>
+              <span className="stat-value"><Rolling value={total.toLocaleString()} /></span>
               <span className="muted">tokens</span>
             </div>
             <div className="meter" role="img" aria-label="How the context divides">
@@ -85,11 +86,11 @@ export function UnderTheHood({ data, status, onOpen }: Props) {
         <div className="hood-pair">
           <div>
             <h3>Cost so far</h3>
-            <span className="stat-value">{dollars(status?.dollars ?? 0)}</span>
+            <span className="stat-value"><Rolling value={dollars(status?.dollars ?? 0)} /></span>
           </div>
           <div>
             <h3>Cache hit rate</h3>
-            <span className="stat-value">{calls.length ? pct(cacheHitRate(calls)) : "–"}</span>
+            <span className="stat-value"><Rolling value={calls.length ? pct(cacheHitRate(calls)) : "–"} /></span>
           </div>
         </div>
       </button>

@@ -3025,14 +3025,6 @@ td.wf-time {
 .starters {
   width: min(400px, 100%);
 }
-.starters-mark {
-  display: block;
-  width: 26px;
-  height: 32px;
-  margin: 0 auto 18px;
-  fill: var(--ink-2);
-  opacity: 0.5;
-}
 .starter {
   display: flex;
   align-items: center;
@@ -3613,8 +3605,8 @@ td.wf-time {
   margin: 2px 0 0;
   font-size: 13px;
 }
-.about-try {
-  overflow-x: auto;
+.about-try p {
+  margin: 14px 0 -2px;
 }
 
 /* -- usage: tokens and cost over time */
@@ -3829,30 +3821,6 @@ td.wf-time {
 }
 
 /* ---------------------------------------------------------------- working (Working.tsx) */
-.spark {
-  flex: none;
-  color: var(--accent);
-  overflow: visible;
-}
-.spark line {
-  stroke: currentColor;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  opacity: 0.25;
-  animation: spark-ray 0.88s linear infinite;
-}
-.spark[data-still] line {
-  animation: none;
-  opacity: 0.9;
-}
-@keyframes spark-ray {
-  0% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0.18;
-  }
-}
 .working {
   display: flex;
   align-items: center;
@@ -4899,7 +4867,7 @@ td.wf-time {
   font-size: 13.5px;
   animation: changes-open 0.25s ease-out;
 }
-.handoff > .spark {
+.handoff > .zmark {
   margin-top: 2px;
   color: var(--accent);
 }
@@ -5007,7 +4975,7 @@ td.wf-time {
   font-size: 13px;
   animation: changes-open 0.2s ease-out;
 }
-.loop-chip .spark {
+.loop-chip .zmark {
   color: var(--accent);
 }
 .loop-chip-count {

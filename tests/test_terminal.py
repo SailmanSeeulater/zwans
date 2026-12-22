@@ -5,6 +5,7 @@ import asyncio
 import json
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -316,3 +317,32 @@ def test_a_restart_asked_as_the_session_closes_starts_nothing(
     restarted, running = asyncio.run(scenario())
     assert (restarted, running) == (False, False)
     assert "s1" not in terminals.by_session
+
+
+def test_a_command_from_the_page_waits_at_the_prompt_for_return(server: Server) -> None:
+    session_id = server.new_session(FakeProvider([]))
+    ws = terminal(server, session_id)
+    try:
+        screen = Screen(ws)
+        screen.control("started")
+        screen.run("echo ready$((0))", 1)
+        ws.send_text(json.dumps({"type": "type", "text": "echo ty$((40+2))ped"}))
+        typed = screen.control("typed")
+        shown = screen.until(b"ped")
+        ws.send_bytes(b"\r")
+        ran = screen.until(b"ty42ped")
+        refused = []
+        for text in ("echo a\recho b", "echo \u202egnp.exe", "", 7):
+            ws.send_text(json.dumps({"type": "type", "text": text}))
+            refused.append(screen.control("typed")["problem"])
+        ws.send_bytes(b"sleep 30\r")
+        time.sleep(0.5)
+        ws.send_text(json.dumps({"type": "type", "text": "echo no"}))
+        busy = screen.control("typed")["problem"]
+    finally:
+        ws.__exit__(None, None, None)
+
+    assert typed["problem"] is None
+    assert "ty42ped" not in shown and "ty42ped" in ran  # only Return ran it
+    assert all(refused)
+    assert "program is running" in busy

@@ -42,6 +42,8 @@ HIGH_WATER = 1024 * 1024  # bytes waiting for a slow page before the shell's out
 LOW_WATER = 256 * 1024
 HANGUP_WAIT = 2.0  # seconds a shell has to exit after SIGHUP before it's killed
 READ_BYTES = 65536
+BUSY = "A program is running in the terminal. Finish it first."
+MAX_TYPED = 2_000  # characters of a command put at the prompt for the person
 
 # Runs as the shell's first program: makes the terminal on its stdin its controlling one,
 # then becomes the shell. It's started in a new session (start_new_session), which is what
@@ -194,6 +196,31 @@ class Terminal:
         del self._unwritten[:written]
         if not self._unwritten:
             asyncio.get_running_loop().remove_writer(self._master)
+
+    def type_command(self, text: object) -> str | None:
+        """Put a command the page shows at the prompt, for the person to look at and run with
+        Return: it never sends one. Returns why it can't. A command in a reply is the model's
+        words, so nothing hidden goes in (control characters, zero-width and direction marks),
+        and nothing is typed into a program that's running, which would take it as keys."""
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_TYPED:
+            return "That isn't a command."
+        if not text.isprintable():
+            return "It has characters that don't show, so it wasn't typed."
+        if self._master is None or self.process is None:
+            return "The shell isn't running."
+        if not self._at_prompt():
+            return BUSY
+        self.write(text.encode())
+        return None
+
+    def _at_prompt(self) -> bool:
+        """Whether the shell itself has the keyboard, not a program it runs."""
+        if self._master is None or self.process is None:
+            return False
+        if sys.platform != "win32":
+            with contextlib.suppress(OSError):
+                return os.tcgetpgrp(self._master) == self.process.pid
+        return False
 
     def resize(self, cols: object, rows: object) -> None:
         self.cols, self.rows = clamp(cols, self.cols), clamp(rows, self.rows)
