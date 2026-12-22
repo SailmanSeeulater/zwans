@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -858,3 +859,13 @@ def test_here_strings_are_part_of_what_rules_see() -> None:
     [action] = analyze("bash /dev/stdin <<< 'ls -la'", inside)
     assert action.command == "bash /dev/stdin <<< ls -la"
     assert action.display == "bash /dev/stdin <<< 'ls -la'"
+
+
+def test_on_windows_a_program_is_named_without_its_exe(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Windows names python as python.exe, and paths there may use backslashes.
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert kinds("python.exe x.py") == [("python.exe x.py", Kind.EXECUTE)]
+    assert kinds("Git.EXE status") == [("Git.EXE status", Kind.READ)]
+    assert kinds("'C:\\Program Files\\Git\\cmd\\git.exe' log")[0][1] == Kind.READ
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert kinds("python.exe x.py")[0][1] == Kind.UNKNOWN  # elsewhere, a program of that name

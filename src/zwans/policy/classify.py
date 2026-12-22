@@ -9,11 +9,12 @@ import os
 import posixpath
 import re
 import shlex
+import sys
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from pathlib import PurePosixPath
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import NamedTuple
 
 from zwans.policy.shell import ShellParseError, SimpleCommand, Word, parse
@@ -1756,9 +1757,18 @@ def _short_values(args: list[str], flag: str, others: str) -> list[str]:
     return found
 
 
+WINDOWS_PROGRAMS = (".exe", ".cmd", ".bat", ".com")
+
+
 def _program_name(text: str) -> str:
-    """/usr/bin/git is git. `.` (as in `. venv/bin/activate`) stays itself."""
-    return PurePosixPath(text).name or text
+    """/usr/bin/git is git. `.` (as in `. venv/bin/activate`) stays itself. On Windows,
+    C:\\Python\\python.exe is python, as Windows names it: either slash, any case, and
+    without the suffix that makes it a program."""
+    if sys.platform != "win32":
+        return PurePosixPath(text).name or text
+    name = PureWindowsPath(text).name.lower() or text
+    stem, suffix = os.path.splitext(name)
+    return stem if stem and suffix in WINDOWS_PROGRAMS else name
 
 
 def _filled(word: Word) -> bool:
