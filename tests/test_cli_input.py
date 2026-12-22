@@ -347,7 +347,10 @@ def test_resume_lists_this_workspaces_sessions_and_picks_one(
     assert asyncio.run(commands.run("/resume")) is None
     assert "1. " in capsys.readouterr().out
     assert asyncio.run(commands.run("/resume 1")) == Reopen(resume=earlier.id)
-    assert asyncio.run(commands.run(f"/resume {earlier.id[:-2]}")) == Reopen(resume=earlier.id)
+    # As much of the id as tells the two apart: made in the same second, they differ late.
+    differ = next(i for i, (a, b) in enumerate(zip(earlier.id, opened.id, strict=True)) if a != b)
+    apart = earlier.id[: differ + 1]
+    assert asyncio.run(commands.run(f"/resume {apart}")) == Reopen(resume=earlier.id)
     assert asyncio.run(commands.run("/clear")) == Reopen(resume=None)
     capsys.readouterr()
     assert asyncio.run(commands.run("/resume nope")) is None  # stays in this session

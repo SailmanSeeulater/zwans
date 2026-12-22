@@ -73,13 +73,19 @@ def test_attach_drives_a_session_the_browser_could_see_too(
                 if live["turns"] == 1 and not live["running"]:
                     break
                 await asyncio.sleep(0.05)
+            said = capsys.readouterr().out
+            for _ in range(100):  # the reply may still be on its way here
+                if "Hi from the server." in said:
+                    break
+                await asyncio.sleep(0.05)
+                said += capsys.readouterr().out
         typed.close()  # end of input detaches
         await asyncio.wait_for(attached, 5)
-        return dict(live)
+        return dict(live) | {"said": said}
 
     live = asyncio.run(go())
 
-    assert "Hi from the server." in capsys.readouterr().out
+    assert "Hi from the server." in str(live["said"])
     assert live["title"] == "Say hi."
 
 

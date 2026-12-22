@@ -1,0 +1,1 @@
+Make me one HTML file, todolist.html, with no outside libraries. Type a task name and press enter to add it to a list. Each item has a checkbox to mark it done and an 'X' button to delete it. Save the entire list state in local storage so it remains when I close the tab and return later.

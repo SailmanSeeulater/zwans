@@ -173,12 +173,13 @@ def test_the_key_and_effort_go_only_where_configured() -> None:
 
 
 def test_missing_or_odd_tool_call_ids_are_made_valid_for_claude() -> None:
+    filled = '{"path": "a.txt", "content": "hi"}'
     server = Server(
         sse(
-            delta(tool_calls=[{"index": 0, "function": {"name": "Write", "arguments": "{}"}}]),
+            delta(tool_calls=[{"index": 0, "function": {"name": "Write", "arguments": filled}}]),
             delta(
                 tool_calls=[
-                    {"index": 1, "id": "fc.1:2", "function": {"name": "Write", "arguments": "{}"}}
+                    {"index": 1, "id": "fc.1:2", "function": {"name": "Write", "arguments": filled}}
                 ]
             ),
             finish("stop"),  # some servers say "stop" even when they called tools
@@ -525,3 +526,107 @@ def test_a_whole_turn_with_a_tool_call_runs_on_an_openai_compatible_model(
     second = server.bodies[1]["messages"]
     assert second[-2]["tool_calls"][0]["id"] == "call_1"
     assert second[-1]["role"] == "tool" and second[-1]["tool_call_id"] == "call_1"
+
+
+async def used(provider: OpenAICompatProvider, text: str = "Make a.txt") -> None:
+    async for _ in provider.stream("Be brief.", [user(text)], [WriteTool()]):
+        pass
+
+
+def test_typing_has_a_local_model_read_what_comes_before_the_message() -> None:
+    server = Server(httpx.Response(200, json={}), sse(delta(content="ok"), finish("stop")))
+
+    async def go() -> None:
+        provider = server.provider()
+        for _ in range(5):  # once a key
+            provider.warm("Be brief.", [], [WriteTool()])
+        await used(provider)  # sent before the warm-up was done, it waits for it
+        provider.warm("Be brief.", [], [WriteTool()])  # still warm from the turn
+        await provider.aclose()
+
+    asyncio.run(go())
+
+    ahead, real = server.bodies
+    assert ahead["max_tokens"] == 1 and ahead["stream"] is False
+    assert ahead["tools"] == real["tools"] and ahead["messages"][0] == real["messages"][0]
+
+
+def test_a_model_left_alone_or_switched_to_is_warmed_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = Server(*[httpx.Response(200, json={}) for _ in range(3)])
+    clock = [1000.0]
+    monkeypatch.setattr("zwans.providers.openai_compat.time.monotonic", lambda: clock[0])
+
+    async def go() -> None:
+        provider = server.provider()
+
+        async def warmed() -> int:
+            provider.warm("Be brief.", [], [])
+            if provider._warming is not None:
+                await provider._warming
+            return len(server.bodies)
+
+        assert [await warmed(), await warmed()] == [1, 1]
+        clock[0] += 300  # Ollama has unloaded it by now
+        assert await warmed() == 2
+        provider.set_model("gemma3:4b")
+        assert await warmed() == 3
+        await provider.aclose()
+
+    asyncio.run(go())
+
+
+def test_a_warm_up_that_fails_says_nothing_and_the_message_still_goes() -> None:
+    server = Server(httpx.Response(500), sse(delta(content="ok"), finish("stop")))
+
+    async def go() -> None:
+        provider = server.provider()
+        provider.warm("Be brief.", [], [])
+        await used(provider)
+        await provider.aclose()
+
+    asyncio.run(go())
+
+    assert len(server.bodies) == 2
+
+
+def test_only_a_model_on_this_machine_is_warmed() -> None:
+    async def sent(url: str) -> int:
+        server = Server(httpx.Response(200, json={}))
+        config = Config(providers={"mine": ProviderConfig(base_url=url)})
+        router = ModelRouter(
+            config, KEY, "mine/qwen3:8b", make_backend=lambda _: server.provider(base_url=url)
+        )
+        router.warm("Be brief.", [], [])
+        await asyncio.wait_for(router.aclose(), 5)
+        return len(server.bodies)
+
+    async def go() -> None:
+        assert await sent("https://models.example.com/v1") == 0
+
+    asyncio.run(go())
+
+
+def call(arguments: str) -> bytes:
+    function = {"name": "Write", "arguments": arguments}
+    return sse(
+        delta(tool_calls=[{"index": 0, "id": "c1", "function": function}]), finish("tool_calls")
+    )
+
+
+def test_a_call_left_empty_is_asked_for_again_without_the_model_seeing_it() -> None:
+    server = Server(call("{}"), call("{}"), call('{"path": "a.txt", "content": "hi"}'))
+
+    items = stream_all(server.provider(), [user("Make a.txt")])
+
+    [made] = [b for b in items[-1].content if isinstance(b, ToolUseBlock)]
+    assert made.input == {"path": "a.txt", "content": "hi"}
+    assert server.bodies[0] == server.bodies[2]
+
+
+def test_a_model_that_only_leaves_calls_empty_is_told_in_the_end() -> None:
+    server = Server(*[call("{}")] * 4)
+
+    items = stream_all(server.provider(), [user("Make a.txt")])
+
+    assert len(server.bodies) == 4
+    assert [b.input for b in items[-1].content if isinstance(b, ToolUseBlock)] == [{}]

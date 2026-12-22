@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from functools import partial
 from typing import Any
 
 from zwans import aside, planning, primary
@@ -24,6 +25,7 @@ from zwans.events import (
 )
 from zwans.ext.agents import AgentType
 from zwans.ext.hooks import Hooks
+from zwans.ext.skills import suggested, suggestion
 from zwans.goal import Goal
 from zwans.loop import finished_jobs, run_turn, user_text
 from zwans.lsp.servers import LanguageServers
@@ -32,10 +34,14 @@ from zwans.policy.engine import Permissions
 from zwans.providers.base import ModelResponse, Provider
 from zwans.study import Study, Watch
 from zwans.suggestions import Suggester
+from zwans.tools import pointers
 from zwans.tools.base import Tool, ToolContext
 from zwans.tools.github import GitHubTool
 from zwans.tools.goal import GoalTool
-from zwans.tools.on_demand import split
+from zwans.tools.meaning import MODEL as EMBEDDER
+from zwans.tools.meaning import Meaning
+from zwans.tools.on_demand import descriptions, split, to_offer
+from zwans.tools.skill import SkillTool
 from zwans.tools.study import StudyTool
 from zwans.tools.task import TaskTool
 from zwans.tools.web_local import WebFetchTool
@@ -92,6 +98,8 @@ class Session:
         self._watch = Watch()  # sees which sources the study's calls really opened
         # Set for someone at the keyboard: each turn that ends well offers next prompts.
         self.suggester: Suggester | None = None
+        self._compares: Meaning | None = None
+        self._preparing: asyncio.Task[bool] | None = None
         self._note: str | None = None  # a note for the next prompt, as plan mode ending
         # Said with the next prompt: the reports of subagents that commands started.
         self.reports: list[str] = []
@@ -209,6 +217,15 @@ class Session:
             await self.before_turn(self.turn)
         content: list[ContentBlock] = [*images, *([TextBlock(text=prompt)] if prompt else [])]
         content += attached
+        for tool in self.tools:
+            if isinstance(tool, SkillTool):
+                hint = suggestion(prompt, tool.skills.values(), self.messages)
+                tool.asked_for = suggested(prompt, tool.skills.values()) if hint else None
+                if hint:
+                    content.append(TextBlock(text=hint))
+        local = getattr(self.provider, "local", False)  # Claude looks for a tool by itself
+        if local and (names := await to_offer(prompt, self.tools, self.messages, self._meaning())):
+            content.append(TextBlock(text=pointers.note(names)))
         if prompt and self.recall is not None and (hint := self.recall(prompt)):
             content.append(TextBlock(text=hint))
         note = planning.PLANNING if self.planning else self._note
@@ -285,6 +302,24 @@ class Session:
         elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
             self.emit(Suggested(prompts=prompts))
         return stop_reason
+
+    def warm(self) -> None:
+        """Say that a message is being written, so a local model can load and read what comes
+        before it meanwhile."""
+        warm = getattr(self.provider, "warm", None)
+        if callable(warm):
+            warm(self.system, self.messages, self.tools)
+        meaning = self._meaning() if getattr(self.provider, "local", False) else None
+        if meaning is not None and self._preparing is None:
+            hidden = list(descriptions(self.tools).values())
+            self._preparing = asyncio.create_task(meaning.prepare(hidden))
+
+    def _meaning(self) -> Meaning | None:
+        """What tells which hidden tools a message asks for, when the provider can embed text."""
+        embed = getattr(self.provider, "embed", None)
+        if self._compares is None and callable(embed):
+            self._compares = Meaning(partial(embed, EMBEDDER))
+        return self._compares
 
     async def aside(self, question: str) -> AsyncIterator[str]:
         """Answer a side question (/btw) from the conversation so far, a piece of text at a

@@ -12,6 +12,7 @@ running or waits for an answer. A client may send:
     {"type": "prompt", "text": "..."}     (while a turn runs, steers it instead)
     {"type": "approve", "call_id": "...", "answer": "once" | "always" | "no"}
     {"type": "interrupt"}
+    {"type": "typing"}                    (a message is being written: get a local model ready)
     {"type": "loop", "argument": "until pytest -q"}   (/loop: work until a check passes)
     {"type": "goal", "argument": "..."}   (/goal: an objective, pause, resume, clear, rounds <n>)
     {"type": "study", "argument": "..."}  (/study: a topic to learn properly)
@@ -1042,6 +1043,9 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
             live.prompt(text, images, attached)
         except Busy as exc:
             return str(exc)
+    elif kind == "typing":
+        if live.opened.config.warm_up and not live.running:
+            live.opened.session.warm()
     elif kind == "loop":
         try:
             live.loop(str(message.get("argument", "")))

@@ -261,6 +261,12 @@ export function SessionView() {
   const custom = fromFiles(status?.commands); // commands from .zwans/commands files
   const planAllowed = Boolean(status && !status.chat && !status.demo);
   const idle = status !== null && !status.running;
+  // The first letter of a message has a local model load and read the prompt, so its reply
+  // starts sooner. The server ignores it for other models.
+  const writing = draft !== "";
+  useEffect(() => {
+    if (writing && live && idle) socket.current?.send(JSON.stringify({ type: "typing" }));
+  }, [writing, live, idle]);
 
   // What can be undone changes as turns finish, so ask again whenever the session settles.
   useEffect(() => {

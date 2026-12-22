@@ -14,14 +14,27 @@ Only the names and descriptions go in the system prompt. The model reads the res
 Skill tool when a task calls for it, so a dozen skills cost a few lines of context until one
 is used. A skill's folder can hold other files (templates, scripts, references) that the
 model loads the same way.
+
+A small model reads those descriptions and starts on the task anyway: in 8 tasks a skill
+covered, qwen3.5:4b loaded it in none, and in all 8 once the user's message named it. So a
+SKILL.md, or another .md file in its folder, can say which messages it's for, and Zwans
+points the model to it (`suggestion`). `when` is words the message has, in this order and in
+one sentence, with | between those that will do as well and ... between one and the next:
+
+    when: write|draft|update ... release notes|changelog
 """
 
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+from zwans.messages import Message, TextBlock, ToolUseBlock
 
 FILE_NAME = "SKILL.md"
 # The skills that come with Zwans, such as debug.
 BUILTIN = Path(__file__).resolve().parent.parent / "skills"
+HINT_MARK = "<skill_hint>"
 
 
 @dataclass(frozen=True)
@@ -29,6 +42,7 @@ class Skill:
     name: str
     description: str
     folder: Path
+    when: tuple[tuple[str, re.Pattern[str]], ...] = ()  # its files, and the messages they're for
 
     def instructions(self) -> str:
         return split_front_matter(self.read(FILE_NAME))[1].strip()
@@ -39,6 +53,11 @@ class Skill:
         if not path.is_relative_to(self.folder):
             raise PermissionError(f"{file} is outside the skill's folder")
         return path.read_text(encoding="utf-8-sig")
+
+    def guide(self, file: str) -> str:
+        """Another file for the model to read: a .md file without its front matter."""
+        text = self.read(file)
+        return split_front_matter(text)[1].lstrip("\n") if file.endswith(".md") else text
 
     def other_files(self) -> list[str]:
         files = (p for p in self.folder.rglob("*") if p.is_file() and p.name != FILE_NAME)
@@ -57,6 +76,50 @@ def find_skills(folders: list[Path]) -> list[Skill]:
             if skill is not None:
                 found[skill.name] = skill
     return list(found.values())
+
+
+def suggested(text: str, skills: Iterable[Skill]) -> tuple[str, str] | None:
+    """The skill and the file of it that `text`, a user's message, asks for. When several
+    match, it's the one whose words come first."""
+    found = [
+        (match.end(), skill.name, file)
+        for skill in skills
+        for file, pattern in skill.when
+        if (match := pattern.search(text))
+    ]
+    return min(found)[1:] if found else None
+
+
+def suggestion(text: str, skills: Iterable[Skill], messages: Sequence[Message] = ()) -> str:
+    """A note naming the skill's file that `text` asks for, or "" with none, or when the
+    conversation in `messages` already names or has loaded it."""
+    match = suggested(text, skills)
+    if match is None:
+        return ""
+    name, file = match
+    call = f'name="{name}"' + ("" if file == FILE_NAME else f', file="{file}"')
+    note = (
+        f"{HINT_MARK}Zwans has a guide for this kind of task. Load it before anything else: "
+        f"Skill({call}). If the task turns out to be something else, carry on "
+        "without it.</skill_hint>"
+    )
+    return "" if _said_or_loaded(note, call, messages) else note
+
+
+def is_hint(text: str) -> bool:
+    return text.startswith(HINT_MARK)
+
+
+def _said_or_loaded(note: str, call: str, messages: Sequence[Message]) -> bool:
+    for message in messages:
+        for block in message.content:
+            if isinstance(block, TextBlock) and block.text == note:
+                return True
+            if isinstance(block, ToolUseBlock) and block.name == "Skill":
+                name, file = block.input.get("name"), block.input.get("file")
+                if call == f'name="{name}"' + (f', file="{file}"' if file else ""):
+                    return True
+    return False
 
 
 def skill_folders(workspace: Path, home: Path | None, builtin: bool = False) -> list[Path]:
@@ -111,4 +174,30 @@ def _load(skill_file: Path) -> Skill | None:
     description = fields.get("description", "").strip()
     if not description:
         return None  # the model would have no way to know when to use it
-    return Skill(name=name, description=description, folder=skill_file.parent.resolve())
+    folder = skill_file.parent.resolve()
+    return Skill(name=name, description=description, folder=folder, when=_when(folder))
+
+
+def _when(folder: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """The .md files at the top of a skill's folder that say which messages they're for."""
+    found = []
+    for path in sorted(folder.glob("*.md")):
+        try:
+            fields, _ = split_front_matter(path.read_text(encoding="utf-8-sig"))
+            if fields.get("when"):
+                found.append((path.name, word_pattern(fields["when"])))
+        except (OSError, UnicodeDecodeError):
+            continue  # the skill still loads by name
+    return tuple(found)
+
+
+def word_pattern(when: str) -> re.Pattern[str]:
+    """The words of `when` as a regular expression. A skill can come with a project someone
+    else wrote, so it doesn't get to give one itself: some never finish."""
+    groups = []
+    for group in when.split("..."):
+        words = (re.escape(word.strip()).replace(r"\*", r"[\w-]*") for word in group.split("|"))
+        groups.append(rf"\b(?:{'|'.join(word for word in words if word)})s?\b")
+    # A sentence ends at a . that has a space after it: the one in report.md doesn't end one.
+    between = r"(?:[^.!?\n]|[.!?](?=\S)){0,60}?"
+    return re.compile(between.join(groups), re.IGNORECASE)
