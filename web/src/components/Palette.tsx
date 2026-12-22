@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { api, rememberFirstPrompt, type DemoInfo, type SessionList, type SessionStatus } from "@/lib/api";
 import { shortcut, useIsMac } from "@/lib/platform";
 import { hit } from "@/lib/sessions";
-import { chooseTheme, spreadFrom, THEMES, tryTheme, type ThemeChoice } from "@/lib/theme";
+import { chooseTheme, fadeTo, THEMES, tryTheme, type ThemeChoice } from "@/lib/theme";
 import { livenessOf } from "@/lib/working";
 import { TABS } from "./inspector/Inspector";
 import { useApi, useHasToken } from "./useApi";
@@ -238,11 +238,10 @@ function Dialog({ close }: { close: () => void }) {
     setActive((a) => (a + step + shown.length) % shown.length);
   };
 
-  const run = async (command: Command | undefined, at?: { x: number; y: number }) => {
+  const run = async (command: Command | undefined) => {
     if (!command) return;
     if (command.theme) {
-      const box = list.current?.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
-      spreadFrom(at ?? { x: (box?.x ?? 0) + 24, y: (box?.y ?? 0) + 18 }, () =>
+      fadeTo(() =>
         flushSync(() => {
           chooseTheme(command.theme!);
           close();
@@ -338,7 +337,7 @@ function Dialog({ close }: { close: () => void }) {
                     setMoved(true);
                     setActive(i);
                   }}
-                  onClick={(e) => void run(c, { x: e.clientX, y: e.clientY })}
+                  onClick={() => void run(c)}
                 >
                   <span className="palette-icon" aria-hidden="true">
                     {c.icon}

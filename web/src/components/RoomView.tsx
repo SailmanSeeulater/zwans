@@ -584,7 +584,7 @@ function RoomChat({ id }: { id: string }) {
               ))}
             </div>
           )}
-          <div className="composer-field" data-running={speaker !== null || undefined} style={speaker ? colourOf(agents, speaker) : undefined}>
+          <div className="composer-field" style={speaker ? colourOf(agents, speaker) : undefined}>
             <textarea
               ref={box}
               className="textarea"

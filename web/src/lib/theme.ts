@@ -17,9 +17,14 @@ export const THEMES = [
   { id: "lilac", name: "Lilac", about: "Pale violet, indigo accent", dark: false },
   { id: "sky", name: "Sky", about: "Pale blue, navy accent", dark: false },
   { id: "blush", name: "Blush", about: "Pale rose, wine accent", dark: false },
+  { id: "citrus", name: "Citrus", about: "Pale lemon, olive accent", dark: false },
   { id: "graphite", name: "Graphite", about: "Dark and plain", dark: true },
   { id: "slate", name: "Blue Slate", about: "Cool blue-grey glass", dark: true },
   { id: "mustard", name: "Mustard Charcoal", about: "Warm charcoal, mustard accent", dark: true },
+  { id: "midnight", name: "Midnight", about: "Near-black indigo, periwinkle accent", dark: true },
+  { id: "pine", name: "Pine", about: "Deep green, jade accent", dark: true },
+  { id: "plum", name: "Plum", about: "Dark aubergine, pink accent", dark: true },
+  { id: "espresso", name: "Espresso", about: "Dark roast brown, apricot accent", dark: true },
 ] as const;
 
 export type ThemeId = (typeof THEMES)[number]["id"];
@@ -60,40 +65,29 @@ export function tryTheme(choice: ThemeChoice | null) {
   document.documentElement.dataset.theme = resolve(choice ?? readChoice());
 }
 
-let spreads = 0;
+let changes = 0;
 
 /**
- * Makes a change of colours spread over the page in a circle from where it was asked for
- * (shell.css). `change` must have reached the page by the time it returns, so React state
- * goes through flushSync. Where a browser can't do it, or motion is reduced, it just happens.
+ * Fades the page from its old colours to its new ones (shell.css): one crossfade of the whole
+ * page, rather than each part changing in its own time. `change` must have reached the page
+ * by the time it returns, so React state goes through flushSync. Where a browser can't do it,
+ * or motion is reduced, it just happens.
  */
-export function spreadFrom(at: { x: number; y: number }, change: () => void) {
+export function fadeTo(change: () => void) {
   if (typeof document.startViewTransition !== "function" || lessMotion()) {
     change();
     return;
   }
   const root = document.documentElement;
-  const mine = ++spreads;
-  // As far as the furthest corner, so the circle ends when the page is covered.
-  const far = Math.hypot(Math.max(at.x, window.innerWidth - at.x), Math.max(at.y, window.innerHeight - at.y));
-  root.style.setProperty("--spread-x", `${at.x}px`);
-  root.style.setProperty("--spread-y", `${at.y}px`);
-  root.style.setProperty("--spread-r", `${Math.ceil(far)}px`);
-  root.dataset.spreading = "";
+  const mine = ++changes;
+  root.dataset.recolouring = "";
   const transition = document.startViewTransition(change);
   transition.ready.catch(() => {}); // another choice cut it short; the change itself still lands
   transition.finished
     .catch(() => {})
     .finally(() => {
-      if (mine === spreads) delete root.dataset.spreading;
+      if (mine === changes) delete root.dataset.recolouring;
     });
-}
-
-/** Where a press landed, or the middle of the control when it was the keyboard. */
-export function pressedAt(event: { clientX: number; clientY: number; detail: number; currentTarget: Element }): { x: number; y: number } {
-  if (event.detail > 0) return { x: event.clientX, y: event.clientY };
-  const box = event.currentTarget.getBoundingClientRect();
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 /** Runs in <head> before anything paints. Kept tiny and dependency-free. It also marks the

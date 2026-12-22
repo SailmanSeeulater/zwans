@@ -51,11 +51,11 @@ describe("themes", () => {
     expect(low).toEqual([]);
   });
 
-  it("has ten light themes beyond Paper, at least half of them on a white page", () => {
+  it("has eleven light themes beyond Paper, nearly half of them on a white page", () => {
     const light = THEMES.filter((theme) => !theme.dark && theme.id !== "paper");
     const white = light.filter((theme) => tokens(theme.id).base === "#ffffff");
 
-    expect(light).toHaveLength(10);
+    expect(light).toHaveLength(11);
     expect(white.length).toBeGreaterThanOrEqual(5);
     // A light theme says so to the browser, which draws its own controls to match.
     for (const theme of THEMES) {
@@ -63,6 +63,15 @@ describe("themes", () => {
         new RegExp(`\\[data-theme="${theme.id}"\\]\\s*\\{[^}]*color-scheme: ${theme.dark ? "dark" : "light"};`),
       );
     }
+  });
+});
+
+describe("a room's colours", () => {
+  it("are the light ones in every dark theme", () => {
+    const rooms = readFileSync(new URL("../app/feel/rooms.css", import.meta.url), "utf8");
+    const listed = /:is\(\s*((?:\[data-theme="\w+"\],?\s*)+)\)/.exec(rooms)?.[1] ?? "";
+    const ids = [...listed.matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    expect(ids.sort()).toEqual(THEMES.filter((theme) => theme.dark).map((theme) => theme.id).sort());
   });
 });
 

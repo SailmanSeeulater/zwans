@@ -34,7 +34,8 @@ import {
 } from "@/lib/attachments";
 import { applyAside, isAsideMessage, newAside, type Aside } from "@/lib/aside";
 import { buildCalls } from "@/lib/calls";
-import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent } from "@/lib/events";
+import { buildTurns, nextSteps, pendingQuestion, waitingCalls, type RawEvent, type Turn } from "@/lib/events";
+import { gotSomewhere, KEEP_GOING } from "@/lib/retry";
 import { ACTIVITY, CHANGES, DEFAULT_PANE, readPane, savePane, tabLabel, TERMINAL, withNewPage, type PaneState } from "@/lib/pane";
 import { applyOutput, EMPTY_OUTPUT, isOutputMessage, outputEntries, runningCount, type OutputState } from "@/lib/output";
 import { fileChanges, latestServer } from "@/lib/preview";
@@ -121,7 +122,8 @@ export function SessionView() {
   const pinned = useRef(true); // whether to follow new output to the bottom
   const touchY = useRef<number | null>(null); // where a touch on the conversation began
   const autoResumed = useRef(""); // the session this page has already tried to resume by itself
-  const resend = useRef<string | null>(null); // a prompt to send once the session reconnects: a retry
+  const resend = useRef<Record<string, unknown> | null>(null); // a message to send once the session reconnects: a retry
+  const lastSent = useRef<Record<string, unknown> | null>(null); // with its attachments, which only this page has
   const composer = useRef<HTMLTextAreaElement | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [fresh, setFresh] = useState(false); // something arrived while scrolled up
@@ -193,7 +195,7 @@ export function SessionView() {
           const first = backlog.length === 0 ? takeFirstPrompt(id) : null;
           if (first) ws.send(JSON.stringify({ type: "prompt", text: first }));
           else if (resend.current) {
-            ws.send(JSON.stringify({ type: "prompt", text: resend.current }));
+            ws.send(JSON.stringify(resend.current));
             resend.current = null;
           }
         } else if (data.type === "server_error") setNotice(String(data.message));
@@ -558,6 +560,7 @@ export function SessionView() {
     const files = attached.flatMap((a) => (a.upload ? [a.upload.path] : []));
     if (images.length) message.images = images;
     if (files.length) message.files = files;
+    lastSent.current = message;
     send(message);
     setDraft("");
     setAttached([]);
@@ -607,6 +610,36 @@ export function SessionView() {
     }
   };
 
+  /** The message that sends a turn's prompt again, or null when its attachments are gone. */
+  const messageOf = (turn: Turn): Record<string, unknown> | null => {
+    if (lastSent.current?.text === turn.prompt.trim()) return lastSent.current;
+    return turn.images + (turn.files?.length ?? 0) > 0 ? null : { type: "prompt", text: turn.prompt };
+  };
+
+  const afterError = (turn: Turn, how: "again" | "on") => {
+    if (how === "on") {
+      setNotice(null);
+      pinned.current = true;
+      send({ type: "prompt", text: KEEP_GOING });
+      return;
+    }
+    // What the turn did is undone first, where it can be. One the model never answered left
+    // nothing: the server has dropped its prompt already.
+    if (gotSomewhere(turn) && undoable && !undoable.problem) {
+      void undo(turn.number, true);
+      return;
+    }
+    const message = messageOf(turn);
+    if (message) {
+      setNotice(null);
+      pinned.current = true;
+      send(message);
+    } else {
+      setDraft(turn.prompt);
+      setNotice("Its attachments weren't kept: attach them again to resend it.");
+    }
+  };
+
   const undo = async (turn: number, again = false) => {
     setUndoBusy(true);
     try {
@@ -620,8 +653,9 @@ export function SessionView() {
       setUndoable(null);
       const undone = turns.find((t) => t.number === turn);
       const hadImages = (undone?.images ?? 0) + (undone?.files?.length ?? 0);
-      if (again && !hadImages && result.draft.trim()) {
-        resend.current = result.draft; // sent as soon as the session is back
+      const message = again && undone ? messageOf(undone) : null;
+      if (message) {
+        resend.current = message; // sent as soon as the session is back
         pinned.current = true;
         setNotice(null);
       } else {
@@ -987,6 +1021,7 @@ export function SessionView() {
                 streaming={running && !turns.at(-1)?.stop}
                 animate={animate}
                 onRetry={connection === "open" && !running ? (turn) => void undo(turn, true) : undefined}
+                onAfterError={connection === "open" && !running && !status?.demo && !undoBusy ? afterError : undefined}
                 onFork={connection === "open" && !running && !status?.demo && !forking ? (turn) => void fork(turn) : undefined}
               />
               </MediaSessionContext.Provider>
@@ -1263,7 +1298,7 @@ export function SessionView() {
               ))}
             </div>
           )}
-          <div className="composer-field" data-running={(running && waiting.length === 0 && !question) || undefined} data-waiting={waiting.length > 0 || Boolean(question) || undefined}>
+          <div className="composer-field" data-waiting={waiting.length > 0 || Boolean(question) || undefined}>
           {attached.length > 0 && (
             <div className="attachments" aria-label="Attached files">
               {attached.map((a) => (

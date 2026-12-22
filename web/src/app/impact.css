@@ -369,38 +369,14 @@
   gap: 7px;
 }
 
-/* While a turn runs, the same light goes round the box you type in. */
+/* How far round a light has gone (a session's row in the sidebar, feel/shell.css). */
 @property --round {
   syntax: "<angle>";
   inherits: false;
   initial-value: 0deg;
 }
 .composer-field {
-  position: relative;
-  transition: border-color 0.2s ease, box-shadow 0.3s ease;
-}
-.composer-field:focus-within {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 9%, transparent);
-}
-.composer-field[data-running]::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  padding: 1.5px;
-  border-radius: inherit;
-  background: conic-gradient(from var(--round), transparent 0 72%, color-mix(in srgb, var(--accent) 85%, transparent) 92%, transparent 100%);
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
-  pointer-events: none;
-  animation:
-    fade-in 0.6s ease both,
-    round 4.5s linear infinite;
-}
-@keyframes round {
-  to {
-    --round: 360deg;
-  }
+  transition: border-color 0.2s ease;
 }
 /* In a narrow window the box itself says it (its words, its edge), so Stop keeps its place. */
 .composer {
@@ -410,6 +386,40 @@
   .composer-state {
     display: none;
   }
+}
+/* What went wrong, with the way on from it at its end. */
+.error-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.error-notice-text {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.error-notice-actions {
+  display: flex;
+  gap: 6px;
+}
+.error-notice-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.failed-try {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 0 0 10px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.failed-try svg {
+  flex: none;
+  translate: 0 1.5px;
 }
 /* It's your move: the box says so until you make it. */
 .composer-field[data-waiting] {
@@ -920,16 +930,14 @@
   :root:not([data-motion="full"]) .zmark-light {
     stroke-dasharray: none;
   }
-  :root:not([data-motion="full"]) :is(.burst, .home-mark-ring, .home-mark-line),
-  :root:not([data-motion="full"]) .composer-field[data-running]::before {
+  :root:not([data-motion="full"]) :is(.burst, .home-mark-ring, .home-mark-line) {
     display: none;
   }
 }
 :root[data-motion="reduced"] .zmark-light {
   stroke-dasharray: none;
 }
-:root[data-motion="reduced"] :is(.burst, .home-mark-ring, .home-mark-line),
-:root[data-motion="reduced"] .composer-field[data-running]::before {
+:root[data-motion="reduced"] :is(.burst, .home-mark-ring, .home-mark-line) {
   display: none;
 }
 

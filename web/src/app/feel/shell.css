@@ -294,31 +294,19 @@ html[data-needs][data-sidebar="hidden"] .sidebar-toggle::after {
   animation: mark-pop 0.35s var(--spring) both;
 }
 
-/* -- a change of colours spreads from where it was pressed (spreadFrom in lib/theme.ts) */
-html[data-spreading]::view-transition {
+/* -- a change of colours: the page as it was fades into the page as it is (fadeTo in
+   lib/theme.ts), so nothing moves and it comes from nowhere in particular */
+html[data-recolouring]::view-transition {
   pointer-events: none; /* the next choice can be pressed while this one arrives */
 }
-html[data-spreading]::view-transition-group(root) {
-  animation: none;
-}
-html[data-spreading]::view-transition-old(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-html[data-spreading]::view-transition-new(root) {
-  mix-blend-mode: normal;
-  animation: spread 0.65s cubic-bezier(0.45, 0.05, 0.25, 1) both;
-}
-@keyframes spread {
-  from {
-    clip-path: circle(0 at var(--spread-x) var(--spread-y));
-  }
-  to {
-    clip-path: circle(var(--spread-r) at var(--spread-x) var(--spread-y));
-  }
+html[data-recolouring]::view-transition-group(root),
+html[data-recolouring]::view-transition-old(root),
+html[data-recolouring]::view-transition-new(root) {
+  animation-duration: 0.28s;
+  animation-timing-function: ease-out;
 }
 /* The desktop's page lets the window behind through, which would show the old one through the new. */
-html[data-desktop][data-spreading] body {
+html[data-desktop][data-recolouring] body {
   background: var(--base);
 }
 

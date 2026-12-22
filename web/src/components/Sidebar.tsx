@@ -9,7 +9,7 @@ import { api, ApiError, download, type ImportResult, type SavedSession, type Ses
 import { shortcut, useIsMac } from "@/lib/platform";
 import { arrange, finishedUnseen } from "@/lib/sessions";
 import { closeDrawer, sayNeeds, toggleSidebar } from "@/lib/sidebar";
-import { chooseTheme, pressedAt, spreadFrom, THEMES, type ThemeChoice } from "@/lib/theme";
+import { chooseTheme, fadeTo, THEMES, type ThemeChoice } from "@/lib/theme";
 import { SESSION_CHANGED } from "@/lib/signals";
 import { radioKeys } from "./Actions";
 import { Arrived, Burst } from "./Impact";
@@ -611,7 +611,7 @@ function ThemeMenu() {
       tabIndex={choice === id ? 0 : -1}
       className="theme-option"
       title={about}
-      onClick={(e) => spreadFrom(pressedAt(e), () => flushSync(() => chooseTheme(id)))}
+      onClick={() => fadeTo(() => flushSync(() => chooseTheme(id)))}
     >
       {id === "system" ? (
         <Monitor size={16} aria-hidden="true" />

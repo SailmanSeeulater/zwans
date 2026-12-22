@@ -39,7 +39,8 @@ with a jail on Linux and a Seatbelt sandbox on macOS.
   in context and what each model call cost), *Changes*, *Activity* (where it runs and the
   live output of its commands and jobs) and *Terminal* (your own shell in the project);
   pages beside the conversation, such as your dev server, reloading as files change; a
-  Usage page, Settings, notifications and fourteen themes.
+  Usage page, Settings, notifications and nineteen themes. When a turn fails, *Try again* or
+  *Keep going* is right there on the error.
 - **Evals:** five suites, 72 tasks (starter, hard, expert, long, prompt injection), run
   against Claude Code and Codex too, with a leaderboard ranked by pass rate, then cost.
 
@@ -48,7 +49,7 @@ servers, primary agents, shell lines in commands, `/init`): [docs/opencode.md](d
 
 ## How it's tested
 
-- **Tests:** over 1,700 Python tests and over 200 web tests, plus ruff, mypy, TypeScript and
+- **Tests:** over 2,200 Python tests and over 280 web tests, plus ruff, mypy, TypeScript and
   eslint, all run before each change lands on main (see [Development](#development)).
   Changes that matter are also reviewed, and tried by hand in the web UI and the desktop
   app.
@@ -84,9 +85,13 @@ a 95% range for each:
 
 ![The evals leaderboard: pass rate against cost per attempt](docs/screenshots/leaderboard.png)
 
-Fourteen themes, three of them dark. This is Graphite:
+Nineteen themes, seven of them dark. This is Graphite:
 
 ![The same session in the Graphite dark theme](docs/screenshots/dark.png)
+
+And six more:
+
+![The same session in Midnight, Pine, Plum, Espresso, Citrus and Blush](docs/screenshots/themes.png)
 
 ## Setup
 
@@ -2150,6 +2155,10 @@ one says so. A session that was open when the server stopped is resumed when you
   and sends its prompt again; it needs checkpoints, so a chat doesn't have it. Each finished
   turn has a fork button, which opens a new session with the conversation up to that turn
   (see [Forks](#forks)).
+- **When a turn fails:** the error has the way on from it. If the model never answered (Ollama
+  isn't running, say), *Try again* sends the same prompt, with its attachments; the model
+  sees it once however often you press it. If tools had already run, *Keep going* carries on
+  from what they did, and *Start over* undoes the turn and sends its prompt again.
 - **Keyboard:** ⌘K (Ctrl+K) searches sessions, views and commands from any page; Enter sends,
   Shift+Enter adds a line; Esc stops the turn; `/` goes to the message box; `J` jumps to the
   latest message; ⌘B (Ctrl+B) shows or hides the sidebar and `⌘\` (`Ctrl+\`) the side pane (in the
@@ -2251,11 +2260,11 @@ one says so. A session that was open when the server stopped is resumed when you
   command on a line of its own, with *Copy* and, in a session with a terminal, *Terminal*,
   which puts it at your prompt. It never presses Return: a command in a reply is the model's
   words, and running it is up to you. It won't type one with characters you can't see, or
-  into a program that's running. Empty and stuck screens show the command they need the same
+  into a program that's running, or where bash may be in vi's command mode. Empty and stuck screens show the command they need the same
   way.
 - **While it works:** the mark by the working line is a Z with a light running along it, and
   how it moves says what kind of work it is: reading goes back and forth, writing draws the
-  letter, a command marches. The same light goes round the message box. Where the context was
+  letter, a command marches. Where the context was
   compacted there's a line of ticks: they stand for the context as it was, and those still
   standing are the share that was kept, to scale. It opens to the summary. *Motion* in
   Settings turns all movement off, as your system's reduced motion setting does.
@@ -2273,11 +2282,13 @@ one says so. A session that was open when the server stopped is resumed when you
 - **Settings:** theme, accent colour, text size, density, conversation width, motion, whether
   thinking shows folded, notifications, and the mode and model new sessions start with. They
   are kept in this browser, and each change shows at once in a preview at the top.
-- **Themes:** fourteen, from the menu at the foot of the sidebar or the command palette.
-  Eleven are light: Paper, five on a white page that differ in their accent (Chalk, Lagoon,
-  Orchid, Ember, Fern) and five on a tinted one (Sand, Mint, Lilac, Sky, Blush). Three are
-  dark. "Match system" follows the system's light and dark mode with Paper and Graphite.
-  A test checks every theme's text against what it sits on, so each one can be read.
+- **Themes:** nineteen, from the menu at the foot of the sidebar or the command palette.
+  Twelve are light: Paper, five on a white page that differ in their accent (Chalk, Lagoon,
+  Orchid, Ember, Fern) and six on a tinted one (Sand, Mint, Lilac, Sky, Blush, Citrus). Seven
+  are dark: Graphite, Blue Slate, Mustard Charcoal, Midnight, Pine, Plum and Espresso. "Match
+  system" follows the system's light and dark mode with Paper and Graphite. The page fades
+  from one to the next. A test checks every theme's text against what it sits on, so each one
+  can be read.
 
 While working on the UI, `zwans serve --dev-origin http://localhost:3000` lets `npm run dev`
 (with `NEXT_PUBLIC_ZWANS_API=http://localhost:8765`) call the API.

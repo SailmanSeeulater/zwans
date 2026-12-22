@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { chime } from "@/lib/notify";
 import { ACCENTS, DEFAULT_PREFS, savePrefs, type Prefs } from "@/lib/prefs";
-import { chooseTheme, pressedAt, spreadFrom, THEMES, type ThemeChoice } from "@/lib/theme";
+import { chooseTheme, fadeTo, THEMES, type ThemeChoice } from "@/lib/theme";
 import { usePrefs } from "@/lib/usePrefs";
 import { radioKeys } from "./Actions";
 import { DiffCount } from "./Glance";
@@ -119,11 +119,10 @@ export function SettingsView() {
     setPermission(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
   }, []);
 
-  // A change of colours spreads over the page from where it was pressed.
-  const recolour = (event: React.MouseEvent, change: () => void) => spreadFrom(pressedAt(event), () => flushSync(change));
-  const pickTheme = (event: React.MouseEvent, next: ThemeChoice) => {
+  const recolour = (change: () => void) => fadeTo(() => flushSync(change));
+  const pickTheme = (next: ThemeChoice) => {
     if (next === theme) return;
-    recolour(event, () => {
+    recolour(() => {
       setBefore(null);
       chooseTheme(next);
     });
@@ -150,7 +149,7 @@ export function SettingsView() {
           aria-checked={theme === "system"}
           tabIndex={theme === "system" ? 0 : -1}
           className="theme-card"
-          onClick={(e) => pickTheme(e, "system")}
+          onClick={() => pickTheme("system")}
           title="Paper by day, Graphite by night"
         >
           <span className="theme-pages" aria-hidden="true">
@@ -166,7 +165,7 @@ export function SettingsView() {
             aria-checked={theme === t.id}
             tabIndex={theme === t.id ? 0 : -1}
             className="theme-card"
-            onClick={(e) => pickTheme(e, t.id)}
+            onClick={() => pickTheme(t.id)}
             title={t.about}
           >
             <span className="theme-pages" aria-hidden="true">
@@ -195,7 +194,7 @@ export function SettingsView() {
               data-swatch={a.id}
               // Drawn inside the theme's own colours, "Theme's own" is the accent it would give.
               data-theme={a.id === "theme" ? themeShown : undefined}
-              onClick={(e) => a.id !== prefs.accent && recolour(e, () => set({ accent: a.id }))}
+              onClick={() => a.id !== prefs.accent && recolour(() => set({ accent: a.id }))}
             >
               {prefs.accent === a.id && <Check size={14} aria-hidden="true" />}
             </button>
@@ -342,8 +341,8 @@ export function SettingsView() {
         {before ? (
           <button
             className="button button-quiet"
-            onClick={(e) =>
-              recolour(e, () => {
+            onClick={() =>
+              recolour(() => {
                 savePrefs(before.prefs);
                 chooseTheme(before.theme);
                 setBefore(null);
@@ -356,8 +355,8 @@ export function SettingsView() {
           <button
             className="button button-quiet"
             disabled={!changed}
-            onClick={(e) =>
-              recolour(e, () => {
+            onClick={() =>
+              recolour(() => {
                 setBefore({ prefs, theme });
                 savePrefs(DEFAULT_PREFS);
                 chooseTheme("system");

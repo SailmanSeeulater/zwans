@@ -5,9 +5,9 @@
  * tokens, never a color of its own. The theme is <html data-theme>, set before the first
  * paint by the script in layout.tsx (lib/theme.ts has the names).
  *
- * Paper and Graphite are the plain two; Blue Slate and Mustard Charcoal have character.
- * Ten more are light: five on a white page that differ in their accent, and five on a
- * tinted one. lib/themes.test.ts checks that every theme's text can be read on what it
+ * Paper and Graphite are the plain two. Six more are dark, each with a colour of its own, and
+ * eleven are light: five on a white page that differ in their accent, and six on a tinted
+ * one. lib/themes.test.ts checks that every theme's text can be read on what it
  * sits on, so a new theme that can't be fails there.
  * "Glass" is a translucent panel over the wallpaper: --glass for panels, --raised for
  * controls on them, --edge for hairlines, --spec for the bright top edge light catches.
@@ -135,6 +135,130 @@
   --on-s4: #f4efe6;
   --code: rgba(255, 240, 210, 0.06);
   --shadow: rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+[data-theme="midnight"] {
+  --base: #0d1020;
+  --wall-1: rgba(96, 92, 214, 0.34);
+  --wall-2: rgba(38, 52, 110, 0.5);
+  --glass: rgba(28, 32, 56, 0.62);
+  --raised: rgba(48, 54, 90, 0.75);
+  --edge: rgba(200, 205, 255, 0.12);
+  --spec: rgba(200, 205, 255, 0.13);
+  --ink: #eceefb;
+  --ink-2: #a3a9c9;
+  --accent: #a9adff;
+  --accent-ink: #10132b;
+  --accent-soft: rgba(169, 173, 255, 0.16);
+  --ok: #76d3a8;
+  --ok-soft: rgba(118, 211, 168, 0.14);
+  --bad: #f5a06e;
+  --bad-soft: rgba(245, 160, 110, 0.15);
+  --warn: #e8c874;
+  --s1: #eceefb;
+  --s2: #a9adff;
+  --s3: #565c9c;
+  --s4: #333a66;
+  --on-s1: var(--base);
+  --on-s2: #10132b;
+  --on-s3: #ffffff;
+  --on-s4: #eceefb;
+  --code: rgba(200, 205, 255, 0.06);
+  --shadow: rgba(2, 4, 14, 0.55);
+  color-scheme: dark;
+}
+
+[data-theme="pine"] {
+  --base: #101a15;
+  --wall-1: rgba(52, 142, 98, 0.32);
+  --wall-2: rgba(44, 78, 62, 0.5);
+  --glass: rgba(31, 46, 38, 0.62);
+  --raised: rgba(52, 73, 62, 0.75);
+  --edge: rgba(205, 240, 220, 0.12);
+  --spec: rgba(205, 240, 220, 0.13);
+  --ink: #e9f3ed;
+  --ink-2: #a1b8ab;
+  --accent: #74d3a0;
+  --accent-ink: #0b1a12;
+  --accent-soft: rgba(116, 211, 160, 0.16);
+  --ok: #8fd68a;
+  --ok-soft: rgba(143, 214, 138, 0.14);
+  --bad: #f0a06a;
+  --bad-soft: rgba(240, 160, 106, 0.15);
+  --warn: #e4c76f;
+  --s1: #e9f3ed;
+  --s2: #74d3a0;
+  --s3: #3f7459;
+  --s4: #2f4a3c;
+  --on-s1: var(--base);
+  --on-s2: #0b1a12;
+  --on-s3: #ffffff;
+  --on-s4: #e9f3ed;
+  --code: rgba(205, 240, 220, 0.06);
+  --shadow: rgba(2, 10, 6, 0.5);
+  color-scheme: dark;
+}
+
+[data-theme="plum"] {
+  --base: #1b1220;
+  --wall-1: rgba(186, 84, 160, 0.3);
+  --wall-2: rgba(88, 56, 110, 0.5);
+  --glass: rgba(48, 34, 58, 0.62);
+  --raised: rgba(76, 56, 88, 0.75);
+  --edge: rgba(243, 214, 255, 0.12);
+  --spec: rgba(243, 214, 255, 0.13);
+  --ink: #f5ecf7;
+  --ink-2: #bca8c4;
+  --accent: #f09ad0;
+  --accent-ink: #2a0f22;
+  --accent-soft: rgba(240, 154, 208, 0.16);
+  --ok: #8ad4a4;
+  --ok-soft: rgba(138, 212, 164, 0.14);
+  --bad: #f4a070;
+  --bad-soft: rgba(244, 160, 112, 0.15);
+  --warn: #e9c874;
+  --s1: #f5ecf7;
+  --s2: #f09ad0;
+  --s3: #875a94;
+  --s4: #55405f;
+  --on-s1: var(--base);
+  --on-s2: #2a0f22;
+  --on-s3: #ffffff;
+  --on-s4: #f5ecf7;
+  --code: rgba(243, 214, 255, 0.06);
+  --shadow: rgba(10, 2, 14, 0.5);
+  color-scheme: dark;
+}
+
+[data-theme="espresso"] {
+  --base: #1d1512;
+  --wall-1: rgba(190, 104, 70, 0.28);
+  --wall-2: rgba(98, 70, 56, 0.5);
+  --glass: rgba(51, 38, 31, 0.62);
+  --raised: rgba(80, 61, 52, 0.75);
+  --edge: rgba(255, 226, 210, 0.12);
+  --spec: rgba(255, 226, 210, 0.13);
+  --ink: #f6ede7;
+  --ink-2: #c0aca0;
+  --accent: #f2a27e;
+  --accent-ink: #2b130a;
+  --accent-soft: rgba(242, 162, 126, 0.16);
+  --ok: #a6d08c;
+  --ok-soft: rgba(166, 208, 140, 0.14);
+  --bad: #f2917f;
+  --bad-soft: rgba(242, 145, 127, 0.15);
+  --warn: #e8c06a;
+  --s1: #f6ede7;
+  --s2: #f2a27e;
+  --s3: #8d604b;
+  --s4: #574237;
+  --on-s1: var(--base);
+  --on-s2: #2b130a;
+  --on-s3: #ffffff;
+  --on-s4: #f6ede7;
+  --code: rgba(255, 226, 210, 0.06);
+  --shadow: rgba(8, 3, 1, 0.52);
   color-scheme: dark;
 }
 
@@ -449,6 +573,37 @@
   --on-s4: #33161c;
   --code: rgba(90, 20, 40, 0.06);
   --shadow: rgba(90, 20, 40, 0.13);
+  color-scheme: light;
+}
+
+[data-theme="citrus"] {
+  --base: #f6f4d8;
+  --wall-1: rgba(222, 206, 84, 0.38);
+  --wall-2: rgba(196, 206, 140, 0.38);
+  --glass: rgba(255, 255, 246, 0.66);
+  --raised: rgba(255, 255, 255, 0.9);
+  --edge: rgba(56, 56, 6, 0.12);
+  --spec: rgba(255, 255, 255, 0.9);
+  --ink: #25260f;
+  --ink-2: #5b5c40;
+  --accent: #5a6200;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(90, 98, 0, 0.12);
+  --ok: #1f6b3d;
+  --ok-soft: rgba(31, 107, 61, 0.12);
+  --bad: #a63c0f;
+  --bad-soft: rgba(166, 60, 15, 0.12);
+  --warn: #7b5200;
+  --s1: #25260f;
+  --s2: #6c6f3c;
+  --s3: #b3b57f;
+  --s4: #dedfb4;
+  --on-s1: var(--base);
+  --on-s2: #ffffff;
+  --on-s3: #25260f;
+  --on-s4: #25260f;
+  --code: rgba(56, 56, 6, 0.06);
+  --shadow: rgba(56, 56, 6, 0.13);
   color-scheme: light;
 }
 

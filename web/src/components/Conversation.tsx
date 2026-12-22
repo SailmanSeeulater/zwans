@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Check, CornerDownRight, GitFork, ImageIcon, Repeat, RefreshCw, RotateCcw } from "lucide-react";
 import {
   canAlwaysAllow,
@@ -14,6 +14,7 @@ import {
 import { lastLine } from "@/lib/format";
 import { usePrefs } from "@/lib/usePrefs";
 import { replyText } from "@/lib/reply";
+import { askedAgain, canAskAgain, failureOf, gotSomewhere } from "@/lib/retry";
 import { studyStep } from "@/lib/study";
 import { TODO_TOOL, todosOf } from "@/lib/todos";
 import { moodOf, phaseOfCall } from "@/lib/working";
@@ -45,15 +46,20 @@ interface Props {
   animate?: boolean;
   /** Send the last turn's prompt again, in place of that turn. */
   onRetry?: (turn: number) => void;
+  /** After the last turn failed: ask it again, or have it carry on from where it stopped. */
+  onAfterError?: (turn: Turn, how: "again" | "on") => void;
   /** Start a new session with the conversation up to the end of a turn. */
   onFork?: (turn: number) => void;
 }
 
-export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = false, animate = false, onRetry, onFork }: Props) {
+export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = false, animate = false, onRetry, onAfterError, onFork }: Props) {
   if (turns.length === 0) return <p className="muted">Nothing yet.</p>;
   return (
     <div>
-      {turns.map((turn, i) => (
+      {turns.map((turn, i) =>
+        askedAgain(turn, turns[i + 1]) ? (
+          <FailedTry key={i} turns={turns} at={i} />
+        ) : (
         <section key={i} className="turn">
           {(turn.prompt || turn.images > 0 || (turn.files?.length ?? 0) > 0) && (
             <Enter live={animate}>
@@ -99,6 +105,11 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
                 item={item}
                 onAnswer={onAnswer}
                 streaming={streaming && i === turns.length - 1 && j === turn.items.length - 1}
+                afterError={
+                  onAfterError && i === turns.length - 1 && item.kind === "error" && j === lastError(turn) && canAskAgain(turn)
+                    ? { gotSomewhere: gotSomewhere(turn), act: (how) => onAfterError(turn, how) }
+                    : undefined
+                }
               />
             </Enter>
           ))}
@@ -106,7 +117,7 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
             <TurnFoot
               turn={turn}
               onRetry={
-                onRetry && i === turns.length - 1 && turn.prompt && undoable?.has(turn.number)
+                onRetry && i === turns.length - 1 && turn.prompt && undoable?.has(turn.number) && failureOf(turn) === null
                   ? () => onRetry(turn.number)
                   : undefined
               }
@@ -114,7 +125,70 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
             />
           </Enter>
         </section>
-      ))}
+        ),
+      )}
+    </div>
+  );
+}
+
+const lastError = (turn: Turn) => turn.items.findLastIndex((item) => item.kind === "error");
+
+/** A prompt that failed and was asked again, as one line for however many tries it took. */
+function FailedTry({ turns, at }: { turns: Turn[]; at: number }) {
+  if (askedAgain(turns[at + 1]!, turns[at + 2])) return null; // the last of them says it
+  let tries = 1;
+  while (at - tries >= 0 && askedAgain(turns[at - tries]!, turns[at - tries + 1])) tries++;
+  return (
+    <p className="failed-try">
+      <RefreshCw size={12} aria-hidden="true" />
+      <span>
+        Tried again{tries > 1 ? ` ${tries} times` : ""} after: {failureOf(turns[at]!)}
+      </span>
+    </p>
+  );
+}
+
+type AfterError = { gotSomewhere: boolean; act: (how: "again" | "on") => void };
+
+/** What went wrong and, at the end of the conversation, the way on from it. */
+function ErrorNotice({ message, after }: { message: string; after?: AfterError }) {
+  const [pressed, setPressed] = useState(false);
+  // The turn that starts takes these away. If none does, they can be pressed again.
+  useEffect(() => {
+    if (!pressed) return;
+    const timer = setTimeout(() => setPressed(false), 3000);
+    return () => clearTimeout(timer);
+  }, [pressed]);
+  const act = (how: "again" | "on") => {
+    setPressed(true);
+    after?.act(how);
+  };
+  return (
+    <div className="notice notice-bad error-notice" role="alert">
+      <span className="error-notice-text">Error: {message}</span>
+      {after && (
+        <span className="error-notice-actions">
+          {after.gotSomewhere && (
+            <button
+              className="button button-small"
+              disabled={pressed}
+              onClick={() => act("on")}
+              title="Keep what it did so far, and have it carry on from there"
+            >
+              Keep going
+            </button>
+          )}
+          <button
+            className="button button-small"
+            disabled={pressed}
+            onClick={() => act("again")}
+            title={after.gotSomewhere ? "Undo what this turn did, and send its prompt again" : "Send the same prompt again"}
+          >
+            <RefreshCw size={12} aria-hidden="true" data-spin={pressed || undefined} />
+            {after.gotSomewhere ? "Start over" : "Try again"}
+          </button>
+        </span>
+      )}
     </div>
   );
 }
@@ -122,7 +196,9 @@ export function Conversation({ turns, onAnswer, undoable, onUndo, streaming = fa
 function TurnFoot({ turn, onRetry, onFork }: { turn: Turn; onRetry?: () => void; onFork?: () => void }) {
   if (!turn.stop) return null;
   const parts = [`${turn.modelCalls} model ${turn.modelCalls === 1 ? "call" : "calls"}`];
-  if (turn.stop.reason !== "end_turn") {
+  const failed = failureOf(turn) !== null; // the error above has said so
+  if (failed && turn.modelCalls === 0) return null;
+  if (turn.stop.reason !== "end_turn" && !failed) {
     parts.unshift(`Stopped: ${turn.stop.reason}${turn.stop.detail ? `, ${turn.stop.detail}` : ""}`);
   }
   const reply = replyText(turn);
@@ -173,7 +249,14 @@ function LoopCheck({ item }: { item: Extract<Item, { kind: "loop-check" }> }) {
   );
 }
 
-function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props["onAnswer"]; streaming: boolean }) {
+interface ItemProps {
+  item: Item;
+  onAnswer?: Props["onAnswer"];
+  streaming: boolean;
+  afterError?: AfterError;
+}
+
+function ItemView({ item, onAnswer, streaming, afterError }: ItemProps) {
   switch (item.kind) {
     case "text":
       return <Reply text={item.text} streaming={streaming} />;
@@ -211,7 +294,7 @@ function ItemView({ item, onAnswer, streaming }: { item: Item; onAnswer?: Props[
       return <ToolCard call={item.call} onAnswer={onAnswer} />;
     }
     case "error":
-      return <div className="notice notice-bad">Error: {item.message}</div>;
+      return <ErrorNotice message={item.message} after={afterError} />;
     case "compacted":
       return <Press before={item.before} after={item.after} summary={item.summary} />;
     case "hook":
