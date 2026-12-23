@@ -9,11 +9,11 @@ Because the API runs them, the permission policy can't stop a single search or f
 neither the jail nor Docker keeps them off the network. Turn them off with `web = false`.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from zwans.messages import ContentBlock, RawBlock
+from zwans.messages import ContentBlock, Message, RawBlock, ToolResultBlock
 
 SEARCH = "web_search"
 FETCH = "web_fetch"
@@ -69,6 +69,36 @@ def web_results(blocks: Iterable[ContentBlock]) -> list[WebResult]:
             content, is_error = describe(block.data.get("content"))
             results.append(WebResult(str(block.data.get("tool_use_id")), content, is_error))
     return results
+
+
+def unfinished(blocks: Iterable[ContentBlock]) -> set[str]:
+    """The IDs of server calls in `blocks` with no result there."""
+    calls, results = set(), set()
+    for block in blocks:
+        if isinstance(block, RawBlock):
+            if block.type == "server_tool_use":
+                calls.add(str(block.data.get("id")))
+            elif block.type.endswith("_tool_result"):
+                results.add(str(block.data.get("tool_use_id")))
+    return calls - results
+
+
+def awaited(messages: Sequence[Message]) -> set[str]:
+    """The server calls the API is still on. When a reply calls one of these and one of Zwans's
+    tools, the result comes in a later reply, and until then the API takes nothing but tool
+    results. Once the user has said anything else, it's no longer waited for."""
+    since = 0
+    for index, message in enumerate(messages):
+        if says_something(message):
+            since = index
+    return unfinished(block for message in messages[since:] for block in message.content)
+
+
+def says_something(message: Message) -> bool:
+    """Whether a user message holds anything but tool results."""
+    return message.role == "user" and any(
+        not isinstance(block, ToolResultBlock) for block in message.content
+    )
 
 
 def describe(content: Any) -> tuple[str, bool]:

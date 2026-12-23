@@ -87,7 +87,7 @@ def test_a_claude_code_agent_file_works_too(tmp_path: Path) -> None:
 
     assert found is not None
     assert found.name == "finder"  # from the file's name
-    assert found.model == "claude-sonnet-5-5"
+    assert found.model == "claude-sonnet-5-6"
     assert found.tools == ("Read", "Grep")
 
     inherit = load_agent(write(tmp_path, "same.md", "---\ndescription: x\nmodel: inherit\n---"))

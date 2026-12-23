@@ -56,8 +56,8 @@ BUILTIN = Path(__file__).resolve().parent.parent / "agents"
 # Claude Code's names for its models, as its agent files use them.
 MODEL_ALIASES = {
     "haiku": "claude-haiku-5-5",
-    "sonnet": "claude-sonnet-5-5",
-    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-6",
+    "opus": "claude-opus-5-6",
 }
 NAME = re.compile(r"^[A-Za-z0-9][\w.-]{0,63}$")
 

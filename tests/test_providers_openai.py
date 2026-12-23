@@ -439,7 +439,9 @@ def test_the_config_adds_providers_and_changes_built_in_ones() -> None:
     assert pricing.price_of("openrouter/unpriced") is None
 
 
-def test_listing_asks_local_servers_and_skips_remote_ones(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_listing_asks_local_servers_and_skips_remote_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def fake_list(endpoint: Endpoint, timeout: float = 3.0) -> list[str]:
         if endpoint.name == "ollama":
             return ["nomic-embed-text:latest", "qwen3:8b"]
@@ -450,8 +452,8 @@ def test_listing_asks_local_servers_and_skips_remote_ones(monkeypatch: pytest.Mo
 
     monkeypatch.setattr("zwans.providers.catalog.list_models", fake_list)
     monkeypatch.setattr("zwans.providers.catalog.local.ollama", no_details)
-    listings = {item.provider: item for item in asyncio.run(list_all(Config(), KEY))}
-    assert listings["anthropic"].ready and "claude-opus-5-5" in listings["anthropic"].models
+    listings = {item.provider: item for item in asyncio.run(list_all(Config(home=tmp_path), KEY))}
+    assert listings["anthropic"].ready and "claude-opus-5-6" in listings["anthropic"].models
     assert listings["ollama"].models == ["ollama/qwen3:8b"] and listings["ollama"].ready
     assert listings["lmstudio"].note == "not running"
     assert listings["openrouter"].note == "set OPENROUTER_API_KEY"

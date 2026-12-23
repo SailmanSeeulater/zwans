@@ -258,6 +258,8 @@ def models(
         for name in listing.models:
             about = listing.details[name].line if name in listing.details else ""
             typer.echo(f"  {name}" + (typer.style(f"  {about}", dim=True) if about else ""))
+        if listing.older:
+            typer.secho(f"  older: {', '.join(listing.older)}", dim=True)
     if provider is None:
         typer.secho(
             '\nUse one with --model, /model, or model = "..." in the config. Other providers\' '

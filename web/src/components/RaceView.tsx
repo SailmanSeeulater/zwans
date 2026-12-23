@@ -139,10 +139,10 @@ function RaceSetup() {
   const [now] = useState(() => Date.now());
   const form = useRef<HTMLFormElement | null>(null);
 
-  const base = prefs.newModel || demo?.model || "claude-sonnet-5-5";
+  const base = prefs.newModel || demo?.model || "claude-sonnet-5-6";
   const models: [string, string] = [
     picked[0] ?? base,
-    picked[1] ?? (base === "claude-opus-5-5" ? "claude-sonnet-5-5" : "claude-opus-5-5"),
+    picked[1] ?? (base === "claude-opus-5-6" ? "claude-sonnet-5-6" : "claude-opus-5-6"),
   ];
   // An agent type belongs to a folder: one the new folder doesn't have is no choice at all.
   const known = (name: string) => (!choices || choices.agents.some((a) => a.name === name) ? name : "");

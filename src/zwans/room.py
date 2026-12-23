@@ -125,7 +125,7 @@ def parse_agent(spec: str) -> AgentSpec:
     """`name=model`, as the CLI takes it. The model may hold colons, as ollama/qwen3:8b."""
     name, sep, model = spec.partition("=")
     if not sep or not name.strip() or not model.strip():
-        raise RoomError(f"{spec!r} isn't name=model, as ada=claude-opus-5-5.")
+        raise RoomError(f"{spec!r} isn't name=model, as ada=claude-opus-5-6.")
     return AgentSpec(name=name.strip(), model=model.strip())
 
 

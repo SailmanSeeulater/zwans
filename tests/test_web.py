@@ -9,6 +9,7 @@ from zwans.config import Credential
 from zwans.context.compaction import render_transcript
 from zwans.events import (
     ModelCalled,
+    Steered,
     TextDelta,
     ToolCallRequested,
     ToolResult,
@@ -17,7 +18,7 @@ from zwans.events import (
 )
 from zwans.executor.local import LocalExecutor
 from zwans.loop import run_turn
-from zwans.messages import Message, RawBlock, TextBlock
+from zwans.messages import Message, RawBlock, TextBlock, ToolResultBlock, ToolUseBlock
 from zwans.policy.engine import Permissions
 from zwans.policy.rules import Policy
 from zwans.pricing import cost
@@ -26,7 +27,7 @@ from zwans.providers.anthropic import AnthropicProvider, convert_content, to_res
 from zwans.providers.base import ModelResponse
 from zwans.providers.fake import FakeProvider
 from zwans.tools.base import ToolContext
-from zwans.web import describe
+from zwans.web import awaited, describe
 
 KEY = Credential(mode="api_key", token="sk-test")
 
@@ -206,3 +207,73 @@ def test_the_summarizer_sees_web_calls() -> None:
 def test_the_prompt_mentions_the_web_tools_only_when_offered(tmp_path: Path) -> None:
     assert "web_search" in system_prompt(tmp_path, "bash", [], web=True)
     assert "web_search" not in system_prompt(tmp_path, "bash", [])
+
+
+# A reply can call a web tool and one of Zwans's together. The web result then comes in a
+# later reply, and until it does the API takes nothing but tool results.
+READ = ToolUseBlock(id="toolu_1", name="Echo", input={"text": "hi"})
+ANSWER = Message(role="user", content=[ToolResultBlock(tool_use_id="toolu_1", content="hi")])
+BOTH = Message(role="assistant", content=[*raw(SEARCH_CALL), READ])
+
+
+def sent(*messages: Message) -> list[Any]:
+    provider = AnthropicProvider(KEY, "claude-opus-5-6", "medium", 64_000, web=True)
+    found: list[Any] = provider.request("", messages, [])["messages"]
+    return found
+
+
+def kinds(message: dict[str, Any]) -> list[str]:
+    return [block["type"] for block in message["content"]]
+
+
+def test_a_web_call_still_waited_for_is_sent_as_it_was() -> None:
+    more = Message(role="assistant", content=[ToolUseBlock(id="toolu_1", name="Echo", input={})])
+    conversation = [user("Go"), BOTH, ANSWER, more, ANSWER]
+    assert awaited(conversation) == {"srvtoolu_1"}
+    assert kinds(sent(*conversation)[1]) == ["server_tool_use", "tool_use"]
+
+
+def test_a_web_call_cut_off_by_a_new_prompt_is_left_out() -> None:
+    conversation = [user("Go"), BOTH, ANSWER, user("Never mind")]
+    assert awaited(conversation) == set()
+    assert kinds(sent(*conversation)[1]) == ["tool_use"]
+    assert conversation[1] is BOTH and len(BOTH.content) == 2  # the saved one is untouched
+
+
+def test_a_reply_that_was_only_a_cut_off_web_call_is_left_out_whole() -> None:
+    thought = {"type": "thinking", "thinking": "", "signature": "x"}
+    only = Message(role="assistant", content=list(raw(thought, SEARCH_CALL)))
+    assert [m["role"] for m in sent(user("Go"), only, user("Never mind"))] == ["user", "user"]
+
+
+def test_a_web_call_answered_later_is_kept_with_its_answer() -> None:
+    later = Message(role="assistant", content=[*raw(SEARCH_RESULT), TextBlock(text="Found it")])
+    messages = sent(user("Go"), BOTH, ANSWER, later, user("Thanks"))
+    assert kinds(messages[1]) == ["server_tool_use", "tool_use"]
+    assert kinds(messages[3]) == ["web_search_tool_result", "text"]
+
+
+def test_what_the_user_sends_waits_for_the_web_call(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        [
+            ModelResponse(content=BOTH.content, stop_reason="tool_use"),
+            ModelResponse(
+                content=[*raw(SEARCH_RESULT), TextBlock(text="Found it")], stop_reason="end_turn"
+            ),
+            ModelResponse(content=[TextBlock(text="With tabs")], stop_reason="end_turn"),
+        ]
+    )
+    waiting = ["Use tabs."]
+
+    def steer() -> list[str]:
+        taken = list(waiting)
+        waiting.clear()
+        return taken
+
+    messages = [user("Go")]
+    ctx = ToolContext(executor=LocalExecutor(tmp_path))
+    events = asyncio.run(collect(run_turn(provider, [], messages, ctx, steer=steer)))
+    after_call = messages[2].content
+    assert [type(block) for block in after_call] == [ToolResultBlock]
+    assert "Use tabs." in str(messages[4].content)
+    assert any(isinstance(event, Steered) and event.text == "Use tabs." for event in events)

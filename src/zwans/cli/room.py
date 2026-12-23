@@ -41,7 +41,7 @@ def room(
         typer.Option(
             "--agent",
             "-a",
-            help="An agent as name=model, as ada=claude-opus-5-5 or bo=ollama/qwen3:8b. "
+            help="An agent as name=model, as ada=claude-opus-5-6 or bo=ollama/qwen3:8b. "
             "Give one for each agent; they speak in this order.",
             show_default=False,
         ),

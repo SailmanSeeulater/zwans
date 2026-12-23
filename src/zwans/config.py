@@ -135,7 +135,7 @@ class LspServerConfig(BaseModel):
 class Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    model: str = "claude-opus-5-5"
+    model: str = "claude-opus-5-6"
     auth: AuthMode = "api_key"
     effort: Effort = "medium"  # how much the model thinks; the main cost and latency control
     max_tokens: int = 64_000  # per model call, thinking included
@@ -157,7 +157,7 @@ class Config(BaseModel):
     title_model: str | None = None
     # The model a session on a local model can hand its task to when it gets stuck: the web
     # UI offers it, and nothing is sent until the person says so. None never offers.
-    handoff_model: str | None = "claude-sonnet-5-5"
+    handoff_model: str | None = "claude-sonnet-5-6"
     # The most a session may cost, in dollars; turns stop before the call that would go on
     # past it. /budget changes it for a session. None is no cap.
     budget: float | None = None

@@ -455,6 +455,8 @@ export interface ModelListing {
   local: boolean;
   /** What's known of each model, by its full name. */
   details?: Record<string, ModelDetails>;
+  /** Earlier versions, newest first: Claude's only. */
+  older?: string[];
 }
 
 /** What a model is: only Ollama says more than the name does. */

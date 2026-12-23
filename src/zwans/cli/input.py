@@ -64,7 +64,8 @@ class Command:
     name: str
     help: str
     argument: str = ""  # shown in /help, as "/model [name]"
-    choices: tuple[str, ...] = ()  # what Tab completes the argument to
+    # What Tab completes the argument to; a function when that can change.
+    choices: tuple[str, ...] | Callable[[], tuple[str, ...]] = ()
 
 
 @dataclass
@@ -193,7 +194,12 @@ class ChatCompleter(Completer):
                     yield Completion(f"/{command.name}", -len(before), display_meta=command.help)
             return
         name, _, typed = before[1:].partition(" ")
-        choices = [c for command in self.commands if command.name == name for c in command.choices]
+        choices = [
+            choice
+            for command in self.commands
+            if command.name == name
+            for choice in (command.choices() if callable(command.choices) else command.choices)
+        ]
         if before.startswith("/") and choices and not any(c.isspace() for c in typed):
             for choice in choices:
                 if choice.startswith(typed):

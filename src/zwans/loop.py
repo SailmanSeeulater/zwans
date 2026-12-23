@@ -57,7 +57,7 @@ from zwans.tools import pointers
 from zwans.tools.base import Tool, ToolContext, ToolError, ToolOutput
 from zwans.tools.hints import invalid_input, missing_path, workspace_root
 from zwans.tools.on_demand import split
-from zwans.web import web_calls, web_results
+from zwans.web import awaited, web_calls, web_results
 
 INTERRUPTED = "Interrupted by the user before this finished."
 STOPPED = "Zwans stopped before this finished, so it may or may not have run."
@@ -361,6 +361,14 @@ async def run_turn(
 
         if len(never_ran) < len(calls):
             never_ran = []
+        if awaited(messages):
+            # The API is still on a web call from this turn, and takes only tool results until
+            # it's done. What the user sent, and jobs that finished, wait for the next reply.
+            if repeat_limit and repeats.count >= repeat_limit:
+                detail = f"{repeats.count} tool calls repeated earlier ones with the same results"
+                yield TurnEnded(stop_reason="repeating", detail=detail)
+                return
+            continue
         # What the user sent while the tools ran goes after their results, in the same message.
         said_since = steer() if steer is not None else []
         for text in said_since:

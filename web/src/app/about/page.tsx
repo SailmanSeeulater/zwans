@@ -20,7 +20,7 @@ const PARTS: { name: string; about: string }[] = [
   {
     name: "Any model",
     about:
-      "Claude by default (Opus 5.5 at medium effort), or any OpenAI-compatible API: OpenRouter, rented GPUs, or local models through Ollama. Switch in the middle of a chat with /model.",
+      "Claude by default (Opus 5.6 at medium effort), or any OpenAI-compatible API: OpenRouter, rented GPUs, or local models through Ollama. Switch in the middle of a chat with /model.",
   },
   {
     name: "Permissions",

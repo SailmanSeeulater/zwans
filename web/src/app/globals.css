@@ -1581,6 +1581,9 @@ html[data-desktop] .session-head .model-menu {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.model-older > summary {
+  padding: 5px 8px; /* in line with the names above it */
+}
 .model-option:hover,
 .model-option:focus-visible {
   background: var(--accent-soft);

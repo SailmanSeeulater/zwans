@@ -13,7 +13,7 @@ with a jail on Linux and a Seatbelt sandbox on macOS.
 
 ## What's in it
 
-- **Models:** Claude (Opus 5.5 by default), any OpenAI-compatible API, and local models.
+- **Models:** Claude (Opus 5.6 by default), any OpenAI-compatible API, and local models.
   `zwans recommend` picks a local model that fits this machine, and a stuck local session
   can be handed to Claude.
 - **Learning:** for a topic it doesn't know, Zwans searches, reads pages and repositories,
@@ -149,26 +149,32 @@ zwans session export 20261008-1412 > s.json  # the session as portable JSON
 zwans session import s.json                  # a new session from such a file
 zwans session fork 20261008-1412 --turn 3    # a new session from turn 3 of another
 zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b  # agents talk
-zwans race "fix the bug" -m claude-opus-5-5 -m claude-sonnet-5-5 --check "pytest -q"  # race
+zwans race "fix the bug" -m claude-opus-5-6 -m claude-sonnet-5-6 --check "pytest -q"  # race
 python examples/run_demo.py --scripted       # demo with a scripted model: free, offline
 python examples/run_demo.py                  # the same demo with the real model
 ```
 
 ### Choosing a model
 
-Zwans uses Claude Opus 5.5 at medium effort unless told otherwise. Pick another for one
+Zwans uses Claude Opus 5.6 at medium effort unless told otherwise. Pick another for one
 session with `--model`, switch in the chat with `/model <name>` (`/model` alone lists them),
 or set `model` (and `effort`) in `~/.zwans/config.toml` to change the default:
 
 | Model | Input / output, per million tokens | Good for |
 |---|---|---|
-| `claude-opus-5-5` (default) | $4 / $20 | Everyday coding: strong and fast |
+| `claude-opus-5-6` (default) | $4 / $20 | Everyday coding: strong and fast |
 | `claude-fable-5-2` | $8 / $40 | The hardest, longest tasks, when Opus falls short |
-| `claude-sonnet-5-5` | $2 / $10 | Most tasks at half Opus's price |
+| `claude-sonnet-5-6` | $2 / $10 | Most tasks at half Opus's price |
 | `claude-haiku-5-5` | $0.10 / $0.50 | Quick, simple tasks for almost nothing |
 
-Older models (`claude-fable-5-1`, `claude-opus-5`, `claude-opus-4-8`, `claude-haiku-4-5`)
-work too. Cache reads cost far less than fresh input, so a long session costs less per turn
+Anthropic requires 30-day data retention for Opus 5.6. If your organization has zero data
+retention, set `model = "claude-opus-5-5"`.
+
+New Claude models show up by themselves: `/model`, `zwans models` and the web UI's list ask
+Anthropic which ones your account can use (at most once an hour, for free), with older versions
+folded away. Offline, they show the last answer. Until Zwans knows a new model's price, it
+counts the dearest price of that line, so a budget still stops it, and says the price is a
+guess. Older models such as `claude-haiku-4-5` work by name. Cache reads cost far less than fresh input, so a long session costs less per turn
 than these prices suggest. `effort` (`low` to `max`) trades thinking for speed and cost.
 
 ### Other models: local, open-source, rented
@@ -186,7 +192,7 @@ zwans --model ollama/qwen3-coder:30b           # a model on this machine, free
 zwans --model openrouter/qwen/qwen3-coder      # a hosted open model
 ```
 
-In a session, `/model ollama/qwen2.5-coder:7b` switches to it, and `/model claude-opus-5-5`
+In a session, `/model ollama/qwen2.5-coder:7b` switches to it, and `/model claude-opus-5-6`
 switches back; the conversation carries over both ways. In the web UI, the model name in a
 session's header opens a menu that does the same, and the model chip on the home screen opens
 the same list to choose the model before a session or chat starts. It lists Claude's models,
@@ -798,7 +804,7 @@ they do is searching and reading, which a cheaper model does nearly as well, so 
 session can hand its legwork to Haiku at a fortieth of the price per token:
 
 ```toml
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 subagent_model = "claude-haiku-5-5"   # or a local one: "ollama/qwen3-coder:30b"
 ```
 
@@ -880,7 +886,7 @@ read code and write Markdown, on a cheaper model, looks like this:
 ---
 description: Writes and updates the docs to match the code.
 mode: primary
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 tools: Read, Glob, Grep, Outline, Write, Edit
 ---
 You keep README.md and docs/ in step with the code. Read the code before you describe it,
@@ -915,7 +921,7 @@ deleted, say), leaves its copy in place and its report says where. Undoing the t
 This lets an expensive model plan and review while cheaper ones write the code:
 
 ```toml
-model = "claude-opus-5-5"
+model = "claude-opus-5-6"
 subagent_model = "ollama/qwen3-coder:30b"   # what coder runs on, unless its file names a model
 ```
 
@@ -937,7 +943,7 @@ OpenAI-compatible servers and local models can share a room.
 
 ```bash
 zwans room "Should a three-person startup use a monorepo?" \
-  -a ada=claude-haiku-5-5 -a bo=claude-sonnet-5-5 -a cy=ollama/qwen2.5 \
+  -a ada=claude-haiku-5-5 -a bo=claude-sonnet-5-6 -a cy=ollama/qwen2.5 \
   --persona bo="a skeptical staff engineer" --turns 6 --budget 0.25
 zwans room --list                              # saved rooms
 zwans room --resume 20261121-1852              # carry on with one
@@ -1035,7 +1041,7 @@ the output on hover. Check again runs it in both copies after you've given a sid
 
 ```bash
 zwans race "Make the failing test pass" --agent careful --agent off --check "pytest -q" --mode auto --budget 2
-zwans race "Fix the bug" -m claude-opus-5-5 -m claude-sonnet-5-5
+zwans race "Fix the bug" -m claude-opus-5-6 -m claude-sonnet-5-6
 ```
 
 `--model` and `--agent` each go once for both sides or twice for one each; `--agent off`
@@ -2073,7 +2079,7 @@ When the conversation passes `compact_at` tokens, Zwans has the model write hand
 for the older part and keeps the latest `keep_messages` messages word for word. Set
 `compact_at` well above what one task needs at once: below that, Zwans compacts again and
 again, and the agent re-reads what was summarized (see [docs/findings.md](docs/findings.md)).
-`compact_model` names a cheaper model to write the notes (`claude-sonnet-5-5`, say); the
+`compact_model` names a cheaper model to write the notes (`claude-sonnet-5-6`, say); the
 session's model still decides when it's time, from its own context window. If a request
 still turns out too long for the model (one huge tool result, or a local server whose window
 is smaller than its `context_window` says), Zwans compacts right away and sends it again,
@@ -2495,7 +2501,7 @@ environment variables:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `model` | `claude-opus-5-5` | Model to call: a Claude model, or `<provider>/<model>` |
+| `model` | `claude-opus-5-6` | Model to call: a Claude model, or `<provider>/<model>` |
 | `auth` | `api_key` | `api_key` or `subscription` |
 | `effort` | `medium` | How much the model thinks: `low` to `max` |
 | `max_tokens` | `64000` | Output limit per model call, thinking included |
@@ -2528,7 +2534,7 @@ environment variables:
 | `follow_through` | `2` local, `0` other | Times a turn sends the model back when its final reply only announced the next step, showed code without writing it, gave up on a call that never ran, was empty, or left a file it wrote not parsing |
 | `titles` | `true` | After a session's first turn, ask a model for a few words to title it |
 | `title_model` | Haiku for Claude, else the session's | The model that writes titles |
-| `handoff_model` | `claude-sonnet-5-5` | The model the web UI offers a stuck local session to hand its task to; unset never offers |
+| `handoff_model` | `claude-sonnet-5-6` | The model the web UI offers a stuck local session to hand its task to; unset never offers |
 | `budget` | none | The most a session may cost, in dollars; `/budget` changes it for a session |
 | `study` | `true` | Offer `Study` and `GitHub`, for learning a topic first; only with `web` |
 | `compact_at` | `200000` | Estimated context tokens that trigger a compaction |

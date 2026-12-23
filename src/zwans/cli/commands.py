@@ -18,12 +18,21 @@ from zwans.command_runs import command_turn, run_as_subagent
 from zwans.config import Config, ConfigError
 from zwans.events import ContextCompacted
 from zwans.looping import describe, parse_loop, run_loop
+from zwans.providers import claude_models
 from zwans.providers.base import ProviderError
 from zwans.providers.catalog import CLAUDE_MODELS, PRESETS, canonical, is_known, list_all, split
 from zwans.providers.router import ModelRouter
 from zwans.runtime import OpenedSession, choose_agent
 from zwans.session import Session
 from zwans.store import SessionError
+
+
+def model_names() -> tuple[str, ...]:
+    """What Tab completes after /model: Claude's models, any newer ones Anthropic has listed,
+    and the providers."""
+    newer = sorted(claude_models.LISTED.difference(CLAUDE_MODELS), reverse=True)
+    return (*CLAUDE_MODELS, *newer, *(f"{name}/" for name in PRESETS))
+
 
 COMMANDS = [
     Command("help", "List these commands"),
@@ -44,7 +53,7 @@ COMMANDS = [
         "model",
         "Show the model, or switch to another",
         "[name]",
-        choices=(*CLAUDE_MODELS, *(f"{name}/" for name in PRESETS)),
+        choices=model_names,
     ),
     Command("cost", "What this session has cost, and how full its context is"),
     Command("budget", "Show the spending cap, or set one ($2, or off)", "[dollars]"),
@@ -378,7 +387,7 @@ class Commands:
             if isinstance(router, ModelRouter):
                 await _print_models(router.config, router.env, current)
             else:
-                for known in CLAUDE_MODELS:
+                for known in dict.fromkeys((*CLAUDE_MODELS, current)):
                     typer.echo(f"  {known}{'  (current)' if known == current else ''}")
             return
         switch = getattr(router, "set_model", None)
@@ -632,10 +641,14 @@ async def _print_models(config: Config, env: Mapping[str, str], current: str) ->
             continue  # a local server that isn't installed or started: noise here
         about = f"  ({listing.note})" if listing.note else ""
         typer.secho(f"  {listing.provider}: {listing.about}{about}", dim=not listing.ready)
-        for model in listing.models:
+        in_use = [current] if current in listing.older else []
+        for model in [*listing.models, *in_use]:
             about_model = listing.details[model].line if model in listing.details else ""
             typer.echo(
                 f"    {model}{'  (current)' if model == current else ''}"
                 + (typer.style(f"  {about_model}", dim=True) if about_model else "")
             )
+        older = [model for model in listing.older if model != current]
+        if older:
+            typer.secho(f"    older: {', '.join(older)}", dim=True)
     _say("Other providers' models: <provider>/<model>. `zwans models` lists them all.")

@@ -1,7 +1,7 @@
 """Which models Zwans can use, and where each one runs.
 
-A model's name says where it runs. Claude models go by their own names ("claude-opus-5-5",
-or "anthropic/claude-opus-5-5"). Every other model is "<provider>/<model ID>", where the
+A model's name says where it runs. Claude models go by their own names ("claude-opus-5-6",
+or "anthropic/claude-opus-5-6"). Every other model is "<provider>/<model ID>", where the
 provider is a server with an OpenAI-compatible API: one of the built-in ones below, or one
 set up in the config under [providers.<name>]. The model ID is whatever that server calls
 it, slashes and all, as "openrouter/qwen/qwen3-coder" or "ollama/qwen3-coder:30b".
@@ -17,20 +17,16 @@ from zwans import pricing
 from zwans.config import CREDENTIAL_HINTS, CREDENTIAL_VARS, Config, ConfigError
 from zwans.machine import Machine
 from zwans.pricing import Price
-from zwans.providers import local
+from zwans.providers import claude_models, local
 from zwans.providers.base import ProviderError
 from zwans.providers.local import Details, Measured, Pick
 from zwans.providers.openai_compat import Endpoint, list_models
 
 ANTHROPIC = "anthropic"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-# The Claude models /model offers; older ones still work by name.
-CLAUDE_MODELS = (
-    "claude-opus-5-5",
-    "claude-fable-5-2",
-    "claude-sonnet-5-5",
-    "claude-haiku-5-5",
-)
+# The Claude models Tab completes in /model. What's listed comes from Anthropic, through
+# claude_models.py.
+CLAUDE_MODELS = tuple(claude_models.newest_first(claude_models.BUILT_IN)[0])
 
 
 @dataclass(frozen=True)
@@ -250,16 +246,18 @@ def resolve(name: str, config: Config, env: Mapping[str, str]) -> Resolved:
 
 def is_known(name: str) -> bool:
     """Whether a model name is one Zwans recognizes rather than a possible typo: a Claude
-    model it has a price for, or any model of a named provider (those come and go)."""
+    model it has a price for or Anthropic has listed, or any model of a named provider (those
+    come and go)."""
     provider, model_id = split(name)
     if provider == ANTHROPIC:
-        return pricing.price_of(model_id) is not None
+        return pricing.listed(model_id) is not None or model_id in claude_models.LISTED
     return provider is not None
 
 
 def register_prices(config: Config) -> None:
     """Tell the cost meter what other models cost: what the config says, and nothing for
-    models on this machine."""
+    models on this machine. Also recall which Claude models Anthropic last listed."""
+    claude_models.saved(config.home)
     for info in providers(config).values():
         if info.local:
             pricing.FREE_PROVIDERS.add(info.name)
@@ -285,6 +283,7 @@ class Listing:
     # What's known of each model, by its full name: its kinds, and for Ollama's its size and
     # whether it fits this machine.
     details: dict[str, Details] = field(default_factory=dict)
+    older: list[str] = field(default_factory=list)  # earlier versions, shown folded
 
 
 async def list_all(
@@ -294,20 +293,23 @@ async def list_all(
     timeout: float = 2.0,
     machine: Machine | None = None,
 ) -> list[Listing]:
-    """Every provider and its models. Servers on this machine are asked what they have;
-    remote ones only when `only` names them, since some list hundreds. `machine` is the
-    computer the local models would run on: this one, unless a test says otherwise."""
+    """Every provider and its models. Anthropic and servers on this machine are asked what
+    they have; other remote ones only when `only` names them, since some list hundreds.
+    `machine` is the computer the local models would run on: this one, unless a test says
+    otherwise."""
     here = machine or machines.detect()
-    listings: list[Listing] = []
-    if only in (None, ANTHROPIC):
-        var = CREDENTIAL_VARS[config.auth]
-        ready = bool(env.get(var, "").strip())
-        listings.append(
-            Listing(ANTHROPIC, "Claude", list(CLAUDE_MODELS), ready, "" if ready else f"set {var}")
-        )
     known = providers(config)
     if only not in (None, ANTHROPIC) and only not in known:
         raise ModelError(f"There's no provider called {only!r}. Built in: {', '.join(PRESETS)}.")
+
+    async def claude() -> Listing:
+        var = CREDENTIAL_VARS[config.auth]
+        ready = bool(env.get(var, "").strip())
+        newest, older = claude_models.newest_first(
+            await claude_models.current(config, env, timeout)
+        )
+        note = "" if ready else f"set {var}"
+        return Listing(ANTHROPIC, "Claude", newest, ready, note, older=older)
 
     async def one(info: ProviderInfo) -> Listing:
         configured = [f"{info.name}/{m}" for m in info.models]
@@ -343,9 +345,9 @@ async def list_all(
             )
         return Listing(info.name, info.about, models, bool(models), note, info.local, details)
 
-    chosen = [info for name, info in known.items() if only in (None, name)]
-    listings += await asyncio.gather(*(one(info) for info in chosen))
-    return listings
+    asked = [claude()] if only in (None, ANTHROPIC) else []
+    asked += [one(info) for name, info in known.items() if only in (None, name)]
+    return list(await asyncio.gather(*asked))
 
 
 def pick_local(listings: Sequence[Listing], machine: Machine | None = None) -> Pick:

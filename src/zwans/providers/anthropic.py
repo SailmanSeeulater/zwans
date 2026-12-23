@@ -19,11 +19,12 @@ from zwans.messages import (
     ToolResultBlock,
     ToolUseBlock,
 )
+from zwans.pricing import DATED_ID, line_of
 from zwans.providers.base import ModelResponse, ProviderError, ServerBlock, StreamItem
 from zwans.tools.base import Tool, input_schema
 from zwans.tools.on_demand import NAME as SEARCH
 from zwans.tools.on_demand import searched, split
-from zwans.web import SERVER_TYPES
+from zwans.web import SERVER_TYPES, awaited, unfinished
 from zwans.web import tool_params as web_tool_params
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # if a classifier declines, use another model
@@ -44,7 +45,15 @@ class Traits:
     web_filtering: bool = True  # the web tool versions that filter results with code
 
 
+# Models from before progress notes and the check on earlier thinking.
+EARLIER = Traits(progress_notes=False, block_binding=False, fallbacks=False)
 TRAITS: dict[str, Traits] = {
+    "claude-opus-5": Traits(progress_notes=False, block_binding=False),
+    "claude-sonnet-5": EARLIER,
+    "claude-opus-4-8": EARLIER,
+    "claude-opus-4-7": EARLIER,
+    "claude-opus-4-6": EARLIER,
+    "claude-sonnet-4-6": EARLIER,
     "claude-haiku-5-5": Traits(progress_notes=False, fallbacks=False, web_filtering=False),
     "claude-haiku-4-5": Traits(
         adaptive_thinking=False,
@@ -55,6 +64,16 @@ TRAITS: dict[str, Traits] = {
         web_filtering=False,
     ),
 }
+
+
+def traits_of(model: str) -> Traits:
+    """What `model` accepts. One that isn't above is newer than this list: a Haiku is taken to
+    be like the last Haiku, and any other like the current Opus and Sonnet."""
+    found = TRAITS.get(model) or TRAITS.get(DATED_ID.sub("", model))
+    if found is None and line_of(model) == "haiku":
+        return TRAITS["claude-haiku-5-5"]
+    return found or Traits()
+
 
 # For models that take a thinking budget instead of an effort level: the budget that stands
 # in for each effort level, in tokens.
@@ -95,7 +114,7 @@ class AnthropicProvider:
 
     def set_model(self, model: str) -> None:
         self.model = model
-        self.traits = TRAITS.get(model, Traits())
+        self.traits = traits_of(model)
         self.betas = _betas(self.traits)
         if self.plan_token:
             self.betas.append(OAUTH_BETA)
@@ -175,7 +194,7 @@ class AnthropicProvider:
             "system": [{"type": "text", "text": system, **self._cache("system")}]
             if system
             else anthropic.omit,
-            "messages": [message_param(m, loads) for m in messages],
+            "messages": [message_param(m, loads) for m in without_abandoned(messages)],
             "tools": self._tools(tools, deferred) or anthropic.omit,
             # Automatic caching: a breakpoint on the conversation's last block, moving forward
             # each request, so every call re-reads everything before it from the cache.
@@ -313,6 +332,33 @@ def convert_content(blocks: list[dict[str, Any]]) -> list[TextBlock | ToolUseBlo
         else:
             converted.append(RawBlock(type=kind, data=block))
     return converted
+
+
+def without_abandoned(messages: Sequence[Message]) -> list[Message]:
+    """`messages` without web calls that will never get a result: the turn was stopped while
+    the API was on one, and the user has said something since. The API refuses a conversation
+    that holds one. A call still being waited for (web.awaited) stays."""
+    abandoned = unfinished(b for m in messages for b in m.content) - awaited(messages)
+    if not abandoned:
+        return list(messages)
+    kept = []
+    for message in messages:
+        content = [b for b in message.content if not _part_of(b, abandoned)]
+        if len(content) < len(message.content):
+            if not any(isinstance(b, (TextBlock, ToolUseBlock)) for b in content):
+                continue  # nothing was said but the call, and a reply can't be only thinking
+            message = message.model_copy(update={"content": content})
+        kept.append(message)
+    return kept
+
+
+def _part_of(block: ContentBlock, calls: set[str]) -> bool:
+    """Whether `block` is one of `calls`, or was made by the code one of them ran."""
+    if not isinstance(block, RawBlock):
+        return False
+    caller = block.data.get("caller")
+    made_by = caller.get("tool_id") if isinstance(caller, dict) else None
+    return block.data.get("id") in calls or made_by in calls
 
 
 def message_param(message: Message, loads: dict[str, list[str]] | None = None) -> dict[str, Any]:

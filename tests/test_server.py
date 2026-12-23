@@ -747,7 +747,7 @@ def test_only_a_local_session_offers_to_hand_off(
         local, _ = handshake(ws)
 
     assert hosted["local"] is False and hosted["handoff_model"] is None
-    assert local["local"] is True and local["handoff_model"] == "claude-sonnet-5-5"
+    assert local["local"] is True and local["handoff_model"] == "claude-sonnet-5-6"
 
 
 def _finished(server: Server, session_id: str) -> None:

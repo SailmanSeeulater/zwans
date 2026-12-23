@@ -137,7 +137,7 @@ def test_commands_and_paths_complete(workspace: Path) -> None:
     assert complete("fix @../", workspace) == []
     assert complete("/model zz", workspace) == []
     assert complete("/model oll", workspace) == ["ollama/"]
-    assert complete("/model claude-so", workspace) == ["claude-sonnet-5-5"]
+    assert complete("/model claude-so", workspace) == ["claude-sonnet-5-6"]
     assert complete("/etc/hosts @src/m", workspace) == ["@src/main.py"]
 
 
@@ -306,7 +306,7 @@ def test_compact_model_and_cost_commands(
     asyncio.run(go())
     out = capsys.readouterr().out
     assert "Zwans doesn't know claude-nonexistent-9." in out  # and stays on the one before
-    assert "  claude-sonnet-5-5  (current)" in out and "  claude-opus-5-5\n" in out
+    assert "  claude-sonnet-5-5  (current)" in out and "  claude-opus-5-6\n" in out
     assert "/rewind goes on a line of its own, so nothing was done." in out
     assert "Nothing to compact yet" in out
     assert out.count("Compacting: the model is summarizing") == 1  # said before the wait

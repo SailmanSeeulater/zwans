@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, Cpu } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type ModelList, type ModelListing } from "@/lib/api";
 import { aboutModel, diskSize, marks, speedOf } from "@/lib/models";
 import { CommandLine } from "./CommandLine";
@@ -183,6 +183,9 @@ export function ModelMenu({ model, onChoose, onError, onDone, open = true }: Men
             {listing.provider} <span className="muted">· {listing.about}</span>
           </div>
           {listing.models.map((name) => option(listing, name))}
+          {/* The one in use is never folded away. */}
+          {listing.older?.includes(model) && option(listing, model)}
+          <OlderModels names={(listing.older ?? []).filter((name) => name !== model)} option={(name) => option(listing, name)} />
           {listing.models.length === 0 && !listing.local && (
             <button type="button" className="button button-quiet small" onClick={() => void listMore(listing.provider)}>
               List its models
@@ -217,6 +220,17 @@ export function ModelMenu({ model, onChoose, onError, onDone, open = true }: Men
         </details>
       )}
     </>
+  );
+}
+
+/** Earlier versions, folded to a line. */
+function OlderModels({ names, option }: { names: string[]; option: (name: string) => ReactNode }) {
+  if (names.length === 0) return null;
+  return (
+    <details className="model-older">
+      <summary className="muted small">Older versions ({names.length})</summary>
+      {names.map(option)}
+    </details>
   );
 }
 
