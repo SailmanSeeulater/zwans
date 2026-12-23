@@ -1,5 +1,6 @@
 import json
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -208,3 +209,18 @@ def test_zwans_race_refuses_an_agent_type_that_isnt_there(tmp_path: Path) -> Non
     assert "no agent type called nobody" in result.output
     assert recent(tmp_path / "home") == []
     assert not list((tmp_path / "home" / "races").glob("*/a"))
+
+
+def test_a_race_can_be_read_while_its_being_saved(tmp_path: Path) -> None:
+    race = Race(id="r1", prompt="Fix it " * 20_000, workspace="/w", created_at="now")
+    save(tmp_path, race)
+
+    def keep_saving() -> None:
+        for _ in range(200):
+            save(tmp_path, race)
+
+    with ThreadPoolExecutor(1) as pool:
+        saving = pool.submit(keep_saving)
+        while not saving.done():
+            assert load(tmp_path, "r1").prompt == race.prompt
+        saving.result()

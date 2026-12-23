@@ -17,6 +17,7 @@ whether that side passed, judged the same way for both.
 import json
 import secrets
 import shutil
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -118,17 +119,26 @@ def copy_project(source: Path, dest: Path) -> None:
                 target.symlink_to(found.resolve(), target_is_directory=True)
 
 
+# The server saves a race while pages ask for it, and Windows won't replace a file being read.
+FILES = threading.Lock()
+
+
 def save(home: Path, race: Race) -> None:
     folder = home / RACES
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{race.id}.json").write_text(json.dumps(race.as_json(), indent=2))
+    path = folder / f"{race.id}.json"
+    temporary = path.with_suffix(".tmp")
+    with FILES:
+        temporary.write_text(json.dumps(race.as_json(), indent=2))
+        temporary.replace(path)  # never a half-written race
 
 
 def load(home: Path, race_id: str) -> Race:
     path = home / RACES / f"{race_id}.json"
     if "/" in race_id or not path.is_file():
         raise RaceError(f"There's no race {race_id}.")
-    data = json.loads(path.read_text())
+    with FILES:
+        data = json.loads(path.read_text())
     lanes = []
     for lane in data.pop("lanes", []):
         checked = lane.pop("checked", None)
