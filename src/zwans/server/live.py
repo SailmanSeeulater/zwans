@@ -71,6 +71,7 @@ from zwans.titles import title_model, write_title
 from zwans.tools.base import ToolError
 from zwans.tools.on_demand import split
 from zwans.tools.study import StudyTool
+from zwans.waiting import AnsweredElsewhere
 
 log = logging.getLogger(__name__)
 
@@ -196,7 +197,11 @@ class LiveSession:
             "context_tokens": opened.session.context_tokens(),
             # What nobody has answered yet: permission questions, by call, and the model's
             # own question.
-            "waiting_for": [*sorted(self.pending), *(["question"] if self.question else [])],
+            "waiting_for": [
+                *sorted(self.pending),
+                *(["question"] if self.question else []),
+                *([waiting.call_id] if (waiting := opened.session.waiting) else []),
+            ],
             "warnings": self.warnings,
             "demo": self.demo,
             "chat": opened.chat,  # no project and no tools: only a conversation
@@ -309,6 +314,7 @@ class LiveSession:
         session = self.opened.session
         if (
             self.running
+            or session.waiting is not None  # it would count as moving on from the question
             or self._closing
             or self.demo
             or not self.opened.config.background_wake
@@ -536,8 +542,20 @@ class LiveSession:
             self.turn.cancel()
 
     def answer(self, call_id: str, answer: str) -> bool:
+        if answer not in ANSWERS:
+            return False
+        session = self.opened.session
+        if session.waiting is not None and session.waiting.call_id == call_id and not self.running:
+            # A run with nobody there stopped at this (waiting.py): it goes on from here.
+            waiting = session.take_waiting()
+            self._wakes = 0
+            self.turn = asyncio.create_task(
+                self._run_work(session.carry_on(waiting, ANSWERS[answer]))
+            )
+            self._broadcast(self.status())
+            return True
         future = self.pending.get(call_id)
-        if future is None or future.done() or answer not in ANSWERS:
+        if future is None or future.done():
             return False
         future.set_result(ANSWERS[answer])
         return True
@@ -586,7 +604,7 @@ class LiveSession:
             async for step in gate(session.permissions, tool, call, session.ctx):
                 if isinstance(step, str):
                     refusal = step
-                else:
+                elif not isinstance(step, PermissionRequest):  # never: there's someone to ask
                     session.emit(step)
         if refusal is not None:
             session.emit(ToolResult(call_id=call.id, content=refusal, is_error=True))
@@ -841,6 +859,8 @@ class LiveSession:
         session = self.opened.session
         if session.compactor is None:
             raise ValueError("This session doesn't compact.")
+        if session.waiting is not None:
+            raise ValueError("Answer what it's waiting for before compacting.")
         if not session.compactor.can_compact(session.messages):
             raise ValueError("Nothing to compact yet: the conversation is too short.")
         self.turn = asyncio.create_task(self._run_work(self._compact()))
@@ -885,6 +905,8 @@ class LiveSession:
             ended = True
         except asyncio.CancelledError:
             pass  # interrupted; the session has already said so
+        except AnsweredElsewhere as exc:
+            self._on_event(Error(message=str(exc)))
         except Exception as exc:  # a bug, not a model error: those arrive as events
             log.exception("turn failed in session %s", self.id)
             self._on_event(Error(message=f"Zwans failed: {exc}"))

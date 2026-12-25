@@ -36,6 +36,9 @@ describe("arrange", () => {
 
   it("keeps only the latest few as recent", () => {
     expect(arrange(list, "", 1).recent.map((s) => s.id)).toEqual(["d"]);
+    // One that needs an answer comes first, however old.
+    const waits = { ...list, saved: list.saved.map((s) => ({ ...s, waiting: s.id === "e" })) };
+    expect(arrange(waits, "", 1).recent.map((s) => s.id)).toEqual(["e"]);
   });
 
   it("searches every saved session while something is typed", () => {

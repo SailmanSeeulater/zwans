@@ -13,10 +13,12 @@ export function arrange(list: SessionList | null | undefined, query: string, rec
   const saved = list?.saved ?? [];
   const pinned = saved.filter((s) => s.pinned);
   const pins = new Set(pinned.map((s) => s.id));
+  const rest = saved.filter((s) => !s.live && !s.pinned);
   return {
     pinned,
     open: (list?.live ?? []).filter((s) => !pins.has(s.id)),
-    recent: saved.filter((s) => !s.live && !s.pinned).slice(0, recentCount),
+    // Those that need an answer first, so an old one isn't cut off the end of the list.
+    recent: [...rest.filter((s) => s.waiting), ...rest.filter((s) => !s.waiting)].slice(0, recentCount),
     found: words(query).length ? saved.filter((s) => matches(s, query)) : null,
   };
 }

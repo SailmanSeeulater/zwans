@@ -22,6 +22,7 @@ from zwans.loop import answer_pending_calls, user_text
 from zwans.messages import Message
 from zwans.pricing import CostMeter
 from zwans.session import Session
+from zwans.waiting import Waiting
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -62,6 +63,9 @@ LATER_COLUMNS = {
     "pinned": "INTEGER NOT NULL DEFAULT 0",
     "goal": "TEXT NOT NULL DEFAULT ''",  # the session's goal (goal.py) as JSON; '' for none
     "study": "TEXT NOT NULL DEFAULT ''",  # what it's learning (study.py), the same way
+    # The call a run with nobody there stopped at (waiting.py), the same way.
+    "waiting": "TEXT NOT NULL DEFAULT ''",
+    "tainted": "INTEGER NOT NULL DEFAULT 0",  # whether it has read untrusted content
 }
 TITLE_CHARS = 80
 
@@ -125,6 +129,8 @@ class SessionInfo:
     pinned: bool = False
     goal: dict[str, Any] | None = None  # the session's goal, as Goal.as_dict() gave it
     study: dict[str, Any] | None = None  # and its study, as Study.as_dict() did
+    waiting: dict[str, Any] | None = None  # what it waits for, as Waiting.as_dict() did
+    tainted: bool = False  # it has read untrusted content, so commands are held to more
 
     @property
     def label(self) -> str:
@@ -248,6 +254,36 @@ class SessionStore:
         with self._db:
             self._db.execute("UPDATE sessions SET study = ? WHERE id = ?", (text, session_id))
 
+    def set_waiting(self, session_id: str, waiting: dict[str, Any] | None) -> None:
+        """Save the call the session waits for an answer to (waiting.py), or that it's none."""
+        text = json.dumps(waiting) if waiting is not None else ""
+        with self._db:
+            self._db.execute("UPDATE sessions SET waiting = ? WHERE id = ?", (text, session_id))
+
+    def claim_waiting(self, session_id: str, call_id: str, since: str) -> bool:
+        """Take the session's wait, to answer it. False when it isn't there any more: only
+        the first of two answers gets it, and an old page can't answer a newer question."""
+        self._db.execute("BEGIN IMMEDIATE")  # nobody else can take it in between
+        with self._db:
+            row = self._db.execute(
+                "SELECT waiting FROM sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+            waiting = json.loads(row["waiting"]) if row and row["waiting"] else {}
+            if (waiting.get("call_id"), waiting.get("since")) != (call_id, since):
+                return False
+            self._db.execute("UPDATE sessions SET waiting = '' WHERE id = ?", (session_id,))
+        return True
+
+    def waiting(self) -> list[SessionInfo]:
+        """The sessions waiting for an answer, the longest-waiting first."""
+        rows = self._db.execute(f"{SELECT} WHERE sessions.waiting != '' ORDER BY updated_at")
+        return [_info(row) for row in rows.fetchall()]
+
+    def set_tainted(self, session_id: str) -> None:
+        """Record that the session has read untrusted content, which a resumed one still has."""
+        with self._db:
+            self._db.execute("UPDATE sessions SET tainted = 1 WHERE id = ?", (session_id,))
+
     def set_model(self, session_id: str, model: str) -> None:
         """Record a /model switch, so resuming the session uses the new model."""
         with self._db:
@@ -275,7 +311,8 @@ class SessionStore:
                 "DELETE FROM messages WHERE session_id = ? AND turn > ?", (session_id, turn)
             )
             self._db.execute(
-                "UPDATE sessions SET turns = MIN(turns, ?), updated_at = ? WHERE id = ?",
+                "UPDATE sessions SET turns = MIN(turns, ?), waiting = '', updated_at = ?"
+                " WHERE id = ?",  # what it waited for was in the last turn, now gone
                 (turn, _now(), session_id),
             )
 
@@ -339,12 +376,19 @@ def load_session(
     store: SessionStore, id_or_prefix: str, rewind_to: int | None = None
 ) -> tuple[SessionInfo, list[Message], bool]:
     """Load a saved session to resume it. Returns its info, its messages, and whether tool
-    calls left unanswered (Zwans was killed mid-tool) had to be answered."""
+    calls left unanswered (Zwans was killed mid-tool) had to be answered. Those of a session
+    that waits for the person's OK (`info.waiting`) are left for their answer."""
     info = store.get(id_or_prefix)
     if rewind_to is not None:
         store.rewind(info.id, rewind_to)
         info = store.get(info.id)
     messages = store.load_messages(info.id)
+    waiting = Waiting.from_dict(info.waiting)
+    if waiting is not None and waiting.belongs_to(messages):
+        return info, messages, False
+    if info.waiting is not None:  # it can't be carried on
+        store.set_waiting(info.id, None)
+        info.waiting = None
     return info, messages, answer_pending_calls(messages)
 
 
@@ -369,6 +413,8 @@ class SessionRecorder:
         # even if a rewind has since dropped it, and it's what keeps such a session.
         self._titled = False
         self._saved = saved  # how many of session.messages are already in the database
+        permissions = session.permissions
+        self._tainted = permissions is not None and permissions.tainted  # as it's saved
 
     def on_event(self, event: Event) -> None:
         if isinstance(event, TurnStarted):
@@ -386,6 +432,12 @@ class SessionRecorder:
         # Its steps, and at the end of a turn the pages opened since the last one.
         if isinstance(event, StudyChanged | TurnEnded) and self.session.study is not None:
             self.store.set_study(self.session_id, self.session.study.as_dict())
+        if isinstance(event, TurnEnded) and self.session.waiting is not None:
+            self.store.set_waiting(self.session_id, self.session.waiting.as_dict())
+        permissions = self.session.permissions
+        if permissions is not None and permissions.tainted and not self._tainted:
+            self.store.set_tainted(self.session_id)
+            self._tainted = True
         # Saved as the turn starts and after each model call, not only as it ends, so a turn
         # that Zwans was killed in the middle of still counts, and so does what it cost.
         if isinstance(event, TurnStarted | UsageUpdated | TurnEnded):
@@ -457,4 +509,6 @@ def _info(row: sqlite3.Row) -> SessionInfo:
         pinned=bool(row["pinned"]),
         goal=json.loads(row["goal"]) if row["goal"] else None,
         study=json.loads(row["study"]) if row["study"] else None,
+        waiting=json.loads(row["waiting"]) if row["waiting"] else None,
+        tainted=bool(row["tainted"]),
     )

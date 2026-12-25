@@ -168,6 +168,9 @@ class Attached:
         typer.secho(f"  Allow it? [y]es / [a]lways ({always}) / [N]o: ", fg="yellow", nl=False)
 
     def _prompt(self) -> None:
+        if self.waiting:  # a run with nobody there stopped at a question, asked just above
+            typer.secho("\n  Allow it? [y]es / [N]o: ", fg="yellow", nl=False)
+            return
         typer.echo("\n> ", nl=False)
 
     async def _write(self, ws: ClientConnection) -> None:

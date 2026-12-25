@@ -1323,7 +1323,9 @@ export function SessionView() {
               question && waiting.length === 0
                 ? "Type your answer. Enter sends it."
                 : waiting.length
-                  ? "Answer the question above first."
+                  ? running
+                    ? "Answer the question above first."
+                    : "Answer above. If you send a message instead, it isn't run."
                   : running
                   ? "Steer Zwans: what you send now reaches it at its next step."
                   : status?.chat
@@ -1418,13 +1420,13 @@ export function SessionView() {
             <span className="muted small composer-state">
               {connection === "connecting"
                 ? "Connecting…"
-                : running
-                  ? waiting.length || question
-                    ? "Waiting for your answer."
-                    : "Working…"
-                  : connection === "open"
-                    ? "Ready."
-                    : ""}
+                : waiting.length || question
+                  ? "Waiting for your answer."
+                  : running
+                    ? "Working…"
+                    : connection === "open"
+                      ? "Ready."
+                      : ""}
             </span>
             {nextDemoPrompt && !draft && (
               <button className="chip" onClick={() => prompt(nextDemoPrompt)} title="The demo is scripted for this">

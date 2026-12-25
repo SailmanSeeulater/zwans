@@ -78,6 +78,8 @@ describe("livenessOf and tabTitle", () => {
     expect(livenessOf({ running: true, waiting_for: ["c1"] })).toBe("waiting");
     expect(livenessOf({ running: false, waiting_for: [] })).toBe("idle");
     expect(livenessOf(null)).toBe("idle");
+    // A scheduled run waits with nothing running.
+    expect(livenessOf({ running: false, waiting_for: ["c1"] })).toBe("waiting");
   });
 
   it("marks the tab while it works and counts what's waiting", () => {

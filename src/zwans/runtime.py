@@ -12,7 +12,7 @@ import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from zwans.budget import Budget
 from zwans.checkpoints import Checkpoints
@@ -115,6 +115,7 @@ from zwans.tools.video import VideoTool
 from zwans.tools.web_local import WebFetchTool, WebSearchTool
 from zwans.tools.write import WriteTool
 from zwans.transcript import TranscriptWriter
+from zwans.waiting import Unattended, Waiting
 
 type PolicyLoader = Callable[[Path, Path, Mode | None], LoadedPolicy]
 type ProviderFactory = Callable[[Config, str], Provider]
@@ -221,6 +222,7 @@ def open_session(
     ask_later: bool = False,
     suggest: bool = False,
     page: bool = False,
+    schedule: str = "",
 ) -> OpenedSession:
     """A new session in `workspace`, a new chat (`chat`, which ignores `workspace`), or the
     saved one `resume` names. Raises ConfigError (JailError among them), SessionError or
@@ -229,7 +231,10 @@ def open_session(
     `asker` puts the model's questions to the person, which gives it the AskUser tool.
     `ask_later` gives it the tool with the asker still to come, as the server's is.
     `suggest` offers next prompts after each turn, for a person at the keyboard. `page` is set
-    for one the web UI shows, whose prompt says how to hand the user a command."""
+    for one the web UI shows, whose prompt says how to hand the user a command. `schedule`
+    names the schedule this is a run of, with nobody there: a call that needs approval stops
+    it until someone answers (waiting.py). One that's waiting reopens as it was run, in its
+    mode and with its budget, unless `mode` says otherwise."""
     model = canonical(model) if model else None
     store = SessionStore(config.home / "sessions.db")
     messages: list[Message] = []
@@ -346,6 +351,9 @@ def open_session(
     if resume is None:
         store.create(info)  # only once the credential is known to be there
 
+    waiting = Waiting.from_dict(info.waiting)
+    if waiting is not None and mode is None:
+        mode = cast(Mode, waiting.mode) or None
     root = Path(info.workspace)
     chat = is_chat(root, config.home)  # a resumed chat is still one
     if chat:
@@ -377,6 +385,7 @@ def open_session(
         approver=approver,
         root=executor.root,
         sealed=executor.sealed,
+        tainted=info.tainted,
     )
     tools: list[Tool[Any]] = []
     changes: ShowChangesTool | None = None
@@ -522,6 +531,12 @@ def open_session(
         if saved_goal.status != session.goal.status:
             session.emit(session.goal.changed("Paused, as the session was opened again."))
     budget = Budget(meter, config.budget)
+    if waiting is not None:
+        budget.dollars = waiting.budget
+        session.waiting = waiting
+        session.claim = lambda taken: store.claim_waiting(info.id, taken.call_id, taken.since)
+    if schedule:
+        session.unattended = Unattended(schedule, policy.mode, budget.dollars)
     session.limit = budget.exceeded
     if suggest and config.suggestions:
         session.suggester = Suggester()

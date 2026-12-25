@@ -506,6 +506,8 @@ export interface SavedSession {
   updated_at: string;
   dollars: number;
   live: boolean;
+  /** A scheduled run that stopped until the person answers. */
+  waiting?: boolean;
   chat?: boolean;
 }
 

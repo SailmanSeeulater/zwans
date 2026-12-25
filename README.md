@@ -537,6 +537,8 @@ network = "ask"    # default: network commands ask even when a rule allows them
 write = "allow"
 ```
 
+A session keeps to `after_untrusted` when it's resumed or forked, too.
+
 A Bash rule's pattern matches each simple command, with `*` matching anything. It sees the
 command's redirections to files, so `Bash(cat)` doesn't allow `cat > app.py`, but not git's
 global options, so `Bash(git push *)` covers `git -C . push`. An allow rule with a `*` (or a
@@ -1961,6 +1963,7 @@ zwans schedule add "0 9 * * 1-5" "Run the tests and tell me what broke" -w ~/cod
 zwans schedule add "30 7 * * *" "Summarize today's news about AI chips" --model ollama/qwen3:8b
 zwans schedule list                 # when each runs next, and its last log
 zwans schedule run tests            # once now, exactly as it runs on schedule
+zwans schedule answer tests         # allow or refuse what a run stopped to ask you
 zwans schedule remove tests
 ```
 
@@ -1970,12 +1973,26 @@ when it ends. On macOS the first schedule installs a launchd agent that checks o
 (`~/Library/LaunchAgents/dev.zwans.schedules.plist`), and removing the last one takes it out
 again. On Linux, `add` prints the crontab line to add; Zwans doesn't edit your crontab.
 
-Nobody is there to answer, so a scheduled run is held in:
+When a run comes to something that needs your approval, it saves its place, stops, and sends
+a notification. Answer whenever you like: `zwans schedule answer tests` shows what it wants
+to do, with the diff, and the run goes on in the background from there. Opening the session
+works too, with `zwans --resume` or in the web UI, where the sidebar marks it.
 
-- Anything the policy would ask about is refused. The mode is `ask` unless `--mode` says
-  otherwise, so it reads, searches and runs what your rules allow, and changes nothing else.
-  `--mode auto` lets it edit files and run local commands in its folder unattended; network
-  commands still ask, so they're refused. `--mode read-only` only reads.
+- Nothing runs while it waits, not even the schedule's next runs, and you're reminded once a
+  day at most. The wait has no time limit and survives a restart.
+- You approve the change you were shown. If the file has changed since, so that the edit
+  would now do something else, it asks again.
+- Only one answer counts, wherever it comes from. If you send the session a message instead,
+  the call isn't run.
+- A subagent's call can't wait, so it's refused, and the run goes on without it.
+- `zwans schedule add ... --refuse` refuses such calls instead of waiting.
+
+Nobody is watching, so a scheduled run is held in:
+
+- The mode is `ask` unless `--mode` says otherwise, so it reads, searches and runs what your
+  rules allow, and asks before it changes anything else. `--mode auto` lets it edit files and
+  run local commands in its folder unattended; network commands still ask. `--mode read-only`
+  only reads.
 - Each run may spend `--budget` dollars at most, $1 unless you say otherwise.
 - A run doesn't start while the same schedule's last run is still going, and a laptop that
   slept through several runs does one when it wakes.

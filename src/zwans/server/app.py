@@ -127,6 +127,7 @@ from zwans.server.rooms import MAX_TURNS, LiveRoom, RoomHub
 from zwans.server.rooms import act as act_in_room
 from zwans.server.terminal import BUSY, Sink, Terminal
 from zwans.store import SessionError, SessionInfo, SessionStore
+from zwans.waiting import AnsweredElsewhere
 
 AUTH_TIMEOUT = 10.0  # seconds a WebSocket has to send the token
 CLOSE_UNAUTHORIZED = 4401
@@ -303,6 +304,7 @@ def create_app(settings: ServerSettings) -> FastAPI:
                     "updated_at": info.updated_at,
                     "dollars": float(info.usage.get("dollars", 0.0)),
                     "live": info.id in hub.live,
+                    "waiting": info.waiting is not None,  # for an answer (waiting.py)
                     "chat": is_chat(info.workspace, settings.config.home),
                 }
                 for info in saved
@@ -1115,8 +1117,11 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         except ValueError:
             return f"{message.get('dollars')} isn't an amount: try 2, $0.50 or off."
     elif kind == "approve":
-        if not live.answer(str(message.get("call_id", "")), str(message.get("answer", ""))):
-            return "Nothing is waiting for that answer."
+        try:
+            if not live.answer(str(message.get("call_id", "")), str(message.get("answer", ""))):
+                return "Nothing is waiting for that answer."
+        except AnsweredElsewhere as exc:
+            return str(exc)
     elif kind == "answer":
         if not live.answer_question(str(message.get("text", ""))):
             return "No question is waiting for an answer."

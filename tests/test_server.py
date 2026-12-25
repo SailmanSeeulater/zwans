@@ -23,6 +23,7 @@ from zwans.messages import ImageBlock, Message, TextBlock, ToolUseBlock
 from zwans.providers.base import ModelResponse, StreamItem
 from zwans.providers.fake import FakeProvider
 from zwans.providers.router import ModelRouter
+from zwans.runtime import open_session
 from zwans.server.app import ServerSettings, create_app
 from zwans.tools.base import Tool
 
@@ -245,6 +246,48 @@ def test_the_models_question_is_answered_over_the_websocket(server: Server) -> N
     assert asked["args"]["options"] == ["Spaces", "Tabs"]
     assert answered["content"] == "The user answered: Tabs"
     assert idle["waiting_for"] == []
+
+
+def test_a_scheduled_run_that_waits_is_answered_in_the_page(server: Server) -> None:
+    home = server.workspace.parent / "home"
+
+    async def scheduled_run() -> str:
+        opened = open_session(
+            Config(home=home, subagents=False),
+            {},
+            workspace=server.workspace,
+            mode="ask",
+            make_provider=lambda config, model: FakeProvider([write("made.txt", "1")]),
+            schedule="nightly",
+        )
+        try:
+            assert await opened.session.send("Make it") == "waiting"
+        finally:
+            await opened.close()
+        return opened.id
+
+    session_id = asyncio.run(scheduled_run())
+    [saved] = server.client.get("/api/sessions", headers=AUTH).json()["saved"]
+    assert saved["waiting"] and not saved["live"]
+
+    server.scripts.append(FakeProvider([say("Made it."), say("Yes?")]))
+    opened = server.client.post(f"/api/sessions/{session_id}/open", headers=AUTH).json()
+    assert opened["waiting_for"] == ["w1"] and not opened["running"] and opened["mode"] == "ask"
+    with connect(server, session_id) as ws:
+        _, events = handshake(ws)
+        assert [e["type"] for e in events[-2:]] == ["permission_requested", "turn_ended"]
+        ws.send_json({"type": "compact"})
+        assert "waiting for" in until(ws, "server_error")[-1]["message"]
+        ws.send_json({"type": "approve", "call_id": "w1", "answer": "maybe"})
+        until(ws, "server_error")
+        assert not (server.workspace / "made.txt").exists()
+        ws.send_json({"type": "approve", "call_id": "w1", "answer": "once"})
+        assert until(ws, "turn_ended")[-1]["stop_reason"] == "end_turn"
+        ws.send_json({"type": "approve", "call_id": "w1", "answer": "once"})
+        assert "Nothing is waiting" in until(ws, "server_error")[-1]["message"]
+    assert (server.workspace / "made.txt").read_text() == "1"
+    [saved] = server.client.get("/api/sessions", headers=AUTH).json()["saved"]
+    assert not saved["waiting"]
 
 
 def test_approvals_go_back_over_the_websocket(server: Server) -> None:

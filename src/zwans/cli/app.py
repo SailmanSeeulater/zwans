@@ -16,6 +16,7 @@ from prompt_toolkit.input.typeahead import get_typeahead
 
 from zwans import __version__, machine, races, replay, transcript
 from zwans.cli.approval import (
+    ask_waiting,
     can_prompt,
     load_with_trust,
     terminal_approver,
@@ -50,6 +51,7 @@ from zwans.providers.catalog import Listing, list_all, measure_local, pick_local
 from zwans.providers.local import CHECKED, disk_size, rate
 from zwans.runtime import OpenedSession, choose_agent, open_session
 from zwans.store import SessionError, SessionStore
+from zwans.waiting import EXIT_WAITING, AnsweredElsewhere
 
 app = typer.Typer(add_completion=False)
 app.add_typer(eval_app, name="eval")
@@ -118,6 +120,13 @@ AgentName = Annotated[
         "permissions.",
     ),
 ]
+ScheduleName = Annotated[
+    str,
+    typer.Option(
+        hidden=True,
+        help="The schedule this is a run of: what needs approval waits for it.",
+    ),
+]
 FakeScript = Annotated[
     Path | None,
     typer.Option(hidden=True, help="Replay model responses from a JSON file, for demos and tests."),
@@ -162,9 +171,37 @@ def run(
     mode: PermissionMode = None,
     agent: AgentName = None,
     fake_script: FakeScript = None,
+    schedule: ScheduleName = "",
 ) -> None:
     """Do one task, then exit. The exit code is 0 when the model finished normally."""
-    raise typer.Exit(_start(task, workspace, model, resume, rewind, mode, fake_script, agent))
+    raise typer.Exit(
+        _start(task, workspace, model, resume, rewind, mode, fake_script, agent, schedule)
+    )
+
+
+@app.command("carry-on", hidden=True)
+def carry_on(
+    session: Annotated[str, typer.Argument(help="The session that's waiting.")],
+    call_id: Annotated[str, typer.Argument(help="The call it waits for an answer to.")],
+    answer: Annotated[Approval, typer.Argument(help="once, always or no.")],
+    model: Model = None,
+    fake_script: FakeScript = None,
+    schedule: ScheduleName = "",
+) -> None:
+    """Answer a run that waits for your OK and finish it, as `zwans schedule answer` does."""
+    raise typer.Exit(
+        _start(
+            None,
+            None,
+            model,
+            session,
+            None,
+            None,
+            fake_script,
+            schedule=schedule,
+            answer=(call_id, answer),
+        )
+    )
 
 
 @app.command("replay")
@@ -452,7 +489,11 @@ def _start(
     mode: ModeName | None,
     fake_script: Path | None,
     agent: str | None = None,
+    schedule: str = "",
+    answer: tuple[str, Approval] | None = None,
 ) -> int:
+    """`schedule` is set for a schedule's run, with nobody there. `answer` is one to the call
+    a session waits on, which is all this then does: finish that turn."""
     _tolerate_unprintable_text()
     if rewind is not None and resume is None:
         typer.secho("--rewind only works together with --resume.", fg="red", err=True)
@@ -479,12 +520,13 @@ def _start(
                 rewind=rewind,
                 model=model,
                 mode=mode.value if mode else None,
-                approver=(asking := EchoingApprover() if can_prompt() else None),
+                approver=(asking := EchoingApprover() if can_prompt() and not schedule else None),
                 asker=asking.ask if asking is not None else None,
                 listeners=[Renderer(spinner=True).on_event],
                 policy_loader=load_with_trust,
                 fake_script=fake_script,
                 suggest=task is None and can_prompt(),  # a chat, with someone to type
+                schedule=schedule,
             )
         except (ConfigError, SessionError, PolicyError) as exc:
             typer.secho(str(exc), fg="red", err=True)
@@ -510,7 +552,7 @@ def _start(
                 err=True,
             )
         scripted = fake_script is not None
-        outcome = _run_session(opened, task, scripted, switch, files_kept)
+        outcome = _run_session(opened, task, scripted, switch, files_kept, answer)
         if not isinstance(outcome, Reopen):
             return outcome
         workspace = Path(opened.info.workspace)
@@ -554,6 +596,7 @@ def _run_session(
     scripted: bool,
     switch: Reopen | None = None,
     files_kept: bool = False,
+    answer: tuple[str, Approval] | None = None,
 ) -> int | Reopen:
     rewind = switch.rewind if switch is not None else None
     # The same session as before, so the banner would only repeat.
@@ -562,7 +605,7 @@ def _run_session(
         typer.secho(f"Went back to before turn {rewind + 1}.", dim=True)
     elif not rewound:
         _banner(opened, scripted, files_kept)
-        if opened.resumed and task is None:
+        if opened.resumed and task is None and answer is None:
             _replay(opened)
     # One event loop for the whole session, so the API client's connections stay usable.
     # SIGTERM and SIGHUP (the terminal closing) still close the session, stopping its jobs.
@@ -586,7 +629,11 @@ def _run_session(
                     count = sum(t.connection.name == name for t in tools)
                     if count:
                         typer.secho(f"MCP {name}: {_count(count, 'tool')}", dim=True)
-            if task is None:
+            if answer is not None:
+                outcome = _carry_on(opened, runner, *answer)
+            elif task is None:
+                if opened.session.waiting is not None and can_prompt():
+                    _answer_waiting(opened, runner)
                 outcome = _chat(opened, runner, switch.draft if switch else "", hint=not rewound)
             else:
                 outcome = _run_once(opened, runner, task)
@@ -791,7 +838,44 @@ def _run_once(opened: OpenedSession, runner: asyncio.Runner, task: str) -> int:
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     _print_turn(opened)
-    return 0 if stop_reason == "end_turn" else 1
+    return _exit_code(stop_reason)
+
+
+def _exit_code(stop_reason: str) -> int:
+    return {"end_turn": 0, "waiting": EXIT_WAITING}.get(stop_reason, 1)
+
+
+def _carry_on(
+    opened: OpenedSession, runner: asyncio.Runner, call_id: str, approval: Approval
+) -> int:
+    """Finish the turn that waited for this answer."""
+    session = opened.session
+    try:
+        if session.waiting is None or session.waiting.call_id != call_id:
+            raise AnsweredElsewhere
+        waiting = session.take_waiting()
+    except AnsweredElsewhere as exc:
+        typer.secho(str(exc), fg="yellow", err=True)
+        return 2
+    try:
+        stop_reason = runner.run(session.carry_on(waiting, approval))
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    _print_turn(opened)
+    return _exit_code(stop_reason)
+
+
+def _answer_waiting(opened: OpenedSession, runner: asyncio.Runner) -> None:
+    """The session stopped at a call that needs the person's OK: ask them, now they're here."""
+    waiting = opened.session.waiting
+    assert waiting is not None
+    typer.secho(f"\nIt stopped on {waiting.asked()} to ask you:", dim=True)
+    approval = ask_waiting(waiting)
+    if approval is None:
+        typer.secho("Left waiting. If you send a message instead, it isn't run.", dim=True)
+        return
+    if _carry_on(opened, runner, waiting.call_id, approval) == EXIT_INTERRUPTED:
+        typer.secho("Interrupted. The conversation is kept, so carry on.", fg="yellow")
 
 
 def _print_turn(opened: OpenedSession) -> None:

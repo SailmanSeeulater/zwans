@@ -27,10 +27,10 @@ from zwans.ext.agents import AgentType
 from zwans.ext.hooks import Hooks
 from zwans.ext.skills import suggested, suggestion
 from zwans.goal import Goal
-from zwans.loop import finished_jobs, run_turn, user_text
+from zwans.loop import finished_jobs, let_go, run_turn, user_text
 from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
-from zwans.policy.engine import Permissions
+from zwans.policy.engine import Approval, Permissions
 from zwans.providers.base import ModelResponse, Provider
 from zwans.study import Study, Watch
 from zwans.suggestions import Suggester
@@ -45,6 +45,7 @@ from zwans.tools.skill import SkillTool
 from zwans.tools.study import StudyTool
 from zwans.tools.task import TaskTool
 from zwans.tools.web_local import WebFetchTool
+from zwans.waiting import AnsweredElsewhere, Unattended, Waiting
 
 type Listener = Callable[[Event], None]
 
@@ -109,6 +110,12 @@ class Session:
         self.agent: AgentType | None = None  # the session's own agent (primary.py)
         self._agent_note: str | None = None  # for the next prompt, once an agent is off
         self._model_before: str | None = None  # what the agent's model replaced
+        # Set for a run with nobody there: a call that needs approval stops the turn, and
+        # `waiting` is what it stopped at, until the person answers (waiting.py).
+        self.unattended: Unattended | None = None
+        self.waiting: Waiting | None = None
+        # Takes the saved wait, so only one answer to it counts: False when it's gone.
+        self.claim: Callable[[Waiting], bool] | None = None
         for tool in self.tools:
             if isinstance(tool, TaskTool | WebFetchTool | GoalTool | StudyTool | GitHubTool):
                 tool.parent = self
@@ -209,7 +216,10 @@ class Session:
         (attachments.py). A turn that fails before the
         model answers is taken back: its prompt leaves the conversation and `turn` goes back.
         An empty prompt sends only the notes Zwans has for the model, as when a background
-        job that finished wakes the session (server/live.py)."""
+        job that finished wakes the session (server/live.py). A call that was waiting for the
+        person's answer isn't run: they've moved on. Raises AnsweredElsewhere."""
+        if self.waiting is not None:
+            let_go(self.messages, self.take_waiting())
         self.turn += 1
         self._studied = False
         self._measure_overhead()  # MCP tools may have joined since
@@ -245,6 +255,59 @@ class Session:
         content += [TextBlock(text=text) for text, _ in jobs]
         asked = Message(role="user", content=content, turn=self.turn)
         self.messages.append(asked)
+        stop_reason = await self._play(jobs)
+        if stop_reason is None:  # the loop stopped on an error, which it has reported
+            if self.messages and self.messages[-1] is asked:
+                # The model never answered, so the prompt isn't kept: sending it again with
+                # the next one would ask for both at once.
+                self.messages.pop()
+                self.turn -= 1
+                if note and not self.planning and self._note is None:
+                    self._note = note  # plan mode's end still needs telling
+                self.job_notes = jobs + self.job_notes  # as do the jobs that finished
+            stop_reason = "error"
+            self.emit(TurnEnded(stop_reason=stop_reason))
+        elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
+            self.emit(Suggested(prompts=prompts))
+        return stop_reason
+
+    def take_waiting(self) -> Waiting:
+        """Take what the session is waiting on, to answer it. Raises AnsweredElsewhere when
+        there's nothing, or another terminal or page got there first."""
+        waiting = self.waiting
+        if waiting is None or (self.claim is not None and not self.claim(waiting)):
+            raise AnsweredElsewhere
+        self.waiting = None
+        return waiting
+
+    async def carry_on(self, waiting: Waiting, approval: Approval) -> str:
+        """Go on with a turn that stopped for the person's OK, now they've answered.
+        `waiting` is from take_waiting. Returns why the turn ended, as `send` does."""
+        self._studied = False
+        self._measure_overhead()
+        if self.permissions is not None:
+            self.permissions.allow_always(waiting.session_rules)
+        stop_reason = await self._play([], (waiting, approval))
+        if stop_reason is None:
+            stop_reason = "error"
+            self.emit(TurnEnded(stop_reason=stop_reason))
+        elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
+            self.emit(Suggested(prompts=prompts))
+        return stop_reason
+
+    def _wait(self, waiting: Waiting) -> None:
+        """Keep what the turn stopped at; the recorder saves it as the turn ends."""
+        assert self.unattended is not None
+        rules = self.permissions.session_rules if self.permissions is not None else []
+        self.waiting = waiting.of(self.unattended, [str(rule) for rule in rules])
+
+    async def _play(
+        self,
+        jobs: list[tuple[str, JobFinished]],
+        resumed: tuple[Waiting, Approval] | None = None,
+    ) -> str | None:
+        """Run the loop to the end of the turn, telling the listeners. Returns why it ended,
+        or None when it stopped on an error. `jobs` are those the prompt told about."""
         stop_reason: str | None = None
         streamed = 0  # characters streamed since the last model call's usage came in
         model = str(getattr(self.provider, "model", "") or "")
@@ -264,6 +327,8 @@ class Session:
             limit=self.limit,
             repeat_limit=self.repeat_limit,
             servers=self.servers,
+            wait=self._wait if self.unattended is not None else None,
+            resumed=resumed,
         )
         try:
             async for event in turn:
@@ -288,24 +353,13 @@ class Session:
                 self.emit(UsageUpdated(input_tokens=0, output_tokens=tokens, model=model))
             self.emit(TurnEnded(stop_reason="interrupted"))
             raise
-        if stop_reason is None:  # the loop stopped on an error, which it has reported
-            if self.messages and self.messages[-1] is asked:
-                # The model never answered, so the prompt isn't kept: sending it again with
-                # the next one would ask for both at once.
-                self.messages.pop()
-                self.turn -= 1
-                if note and not self.planning and self._note is None:
-                    self._note = note  # plan mode's end still needs telling
-                self.job_notes = jobs + self.job_notes  # as do the jobs that finished
-            stop_reason = "error"
-            self.emit(TurnEnded(stop_reason=stop_reason))
-        elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
-            self.emit(Suggested(prompts=prompts))
         return stop_reason
 
     def warm(self) -> None:
         """Say that a message is being written, so a local model can load and read what comes
         before it meanwhile."""
+        if self.waiting is not None:
+            return  # the conversation stops in the middle of a call, which isn't one to send
         warm = getattr(self.provider, "warm", None)
         if callable(warm):
             warm(self.system, self.messages, self.tools)

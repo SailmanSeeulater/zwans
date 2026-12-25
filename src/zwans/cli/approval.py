@@ -8,6 +8,7 @@ from pathlib import Path
 import typer
 
 from zwans.cli.diffs import show_change
+from zwans.cli.render import summarize
 from zwans.cli.terminal_text import printable
 from zwans.executor.shutdown import reading_input
 from zwans.policy.engine import Approval, PermissionRequest
@@ -20,6 +21,7 @@ from zwans.policy.rules import (
     trust,
 )
 from zwans.policy.rules import Mode as PolicyMode
+from zwans.waiting import Waiting
 
 ANSWERS = {
     "y": Approval.ONCE,
@@ -43,6 +45,24 @@ async def terminal_approver(request: PermissionRequest) -> Approval:
     always = printable(", ".join(_cut(rule) for rule in request.rules))
     answer = _prompt(f"  Allow it? [y]es / [a]lways ({always}) / [N]o: ")
     return ANSWERS.get(answer.strip().lower(), Approval.NO)
+
+
+def ask_waiting(waiting: Waiting) -> Approval | None:
+    """Ask about the call a run with nobody there stopped at. None leaves it waiting."""
+    call = summarize(waiting.tool, waiting.args)
+    typer.secho(f"  ? {printable(waiting.reason)}", fg="yellow")
+    typer.echo(printable(f"    {waiting.tool} {call}".rstrip()))
+    show_change(waiting.tool, waiting.args, waiting.preview)
+    always = printable(", ".join(_cut(rule) for rule in waiting.rules))
+    answers = {**ANSWERS, "n": Approval.NO, "no": Approval.NO}
+    if not waiting.rules:
+        answers = {key: value for key, value in answers.items() if value != Approval.ALWAYS}
+    choice = f" / [a]lways ({always})" if waiting.rules else ""
+    while True:
+        answer = _prompt(f"  Allow it? [y]es{choice} / [n]o, or Enter to leave it waiting: ")
+        said = answer.strip().lower()
+        if not said or said in answers:
+            return answers.get(said)
 
 
 def terminal_question(question: str, options: Sequence[str]) -> str | None:

@@ -42,7 +42,7 @@ from prompt_toolkit.output import Output
 
 from zwans import attachments
 from zwans.attachments import AttachmentError
-from zwans.events import Event, Suggested, TurnStarted
+from zwans.events import Event, Suggested, TurnResumed, TurnStarted
 from zwans.images import ImageError, image_block, media_type
 from zwans.messages import ContentBlock, ImageBlock
 
@@ -300,7 +300,7 @@ class Composer:
         """Keep the suggestions of the turn that just ended, as a session listener."""
         if isinstance(event, Suggested):
             self.suggestions = list(event.prompts)
-        elif isinstance(event, TurnStarted):
+        elif isinstance(event, TurnStarted | TurnResumed):
             self.suggestions = []
 
     def _toolbar(self) -> FormattedText:

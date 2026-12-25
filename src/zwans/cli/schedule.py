@@ -11,8 +11,10 @@ from typing import Annotated, Literal, cast
 
 import typer
 
+from zwans.cli.approval import ask_waiting, can_prompt
 from zwans.cli.terminal_text import printable
 from zwans.config import ConfigError, load_settings
+from zwans.policy.engine import Approval
 from zwans.schedules import (
     DEFAULT_BUDGET,
     LABEL,
@@ -20,18 +22,23 @@ from zwans.schedules import (
     Scheduled,
     ScheduleError,
     add,
+    carry_on_argv,
     crontab_line,
     get,
     launch_agent,
     load,
     outcome,
     remove,
+    run_argv,
     run_now,
     start_detached,
     tick,
     upcoming,
+    waiting_run,
+    waiting_text,
 )
 from zwans.tools.cron import explain, parse
+from zwans.waiting import EXIT_WAITING
 
 schedule_app = typer.Typer(
     no_args_is_help=True,
@@ -69,13 +76,21 @@ def add_command(
         str,
         typer.Option(
             help="ask (default): reads, and changes only what rules allow. auto: edits files "
-            "and runs local commands too. read-only: reads only. Whatever would ask is refused."
+            "and runs local commands too. read-only: reads only."
         ),
     ] = "ask",
     model: Annotated[str | None, typer.Option(help="The model; the config's if left out.")] = None,
     budget: Annotated[
         float, typer.Option(help="Dollars a run may spend at most.")
     ] = DEFAULT_BUDGET,
+    refuse: Annotated[
+        bool,
+        typer.Option(
+            "--refuse",
+            help="Refuse what needs your approval and go on without it. Otherwise the run "
+            "stops there, notifies you, and goes on once you answer.",
+        ),
+    ] = False,
 ) -> None:
     """Do a task on a schedule. Its runs are saved sessions, and each ends with a notification."""
     home, _ = _home()
@@ -84,7 +99,15 @@ def add_command(
     chosen = cast(Literal["read-only", "ask", "auto"], mode)
     try:
         item = add(
-            home, name or _name_from(task, home), cron, task, workspace, chosen, model, budget
+            home,
+            name or _name_from(task, home),
+            cron,
+            task,
+            workspace,
+            chosen,
+            model,
+            budget,
+            on_ask="refuse" if refuse else "wait",
         )
     except ScheduleError as exc:
         raise _fail(exc) from exc
@@ -95,8 +118,12 @@ def add_command(
     if item.mode == "auto":
         typer.secho(
             "auto: it will edit files and run commands in that folder with nobody watching. "
-            "Network commands still ask, so they're refused.",
+            f"Network commands still {'ask, so they are refused' if refuse else 'ask you'}.",
             fg="yellow",
+        )
+    if not refuse:
+        typer.secho(
+            "A run that needs your approval waits for it, and you get a notification.", dim=True
         )
     _ensure_background(home)
 
@@ -118,6 +145,8 @@ def list_command() -> None:
         typer.echo(printable(f"  {item.task}"))
         nxt = upcoming(item, now, 1)
         details = [item.workspace, item.mode, f"${item.budget:g} a run"]
+        if item.on_ask == "refuse":
+            details.append("refuses what needs approval")
         if item.model:
             details.append(item.model)
         typer.secho(printable("  " + " · ".join(details)), dim=True)
@@ -126,6 +155,12 @@ def list_command() -> None:
         logs = sorted((home / LOGS / item.name).glob("*.log"))
         if logs:
             typer.secho(f"  log: {logs[-1]}", dim=True)
+        if (held := waiting_run(home, item.name)) is not None:
+            waiting = held[1]
+            typer.secho(
+                f"  waiting for you since {waiting.asked()}: zwans schedule answer {item.name}",
+                fg="yellow",
+            )
 
 
 @schedule_app.command("remove")
@@ -137,6 +172,8 @@ def remove_command(name: Annotated[str, typer.Argument(help="The schedule's name
     except ScheduleError as exc:
         raise _fail(exc) from exc
     typer.echo(f"Removed {name}.")
+    if (held := waiting_run(home, name)) is not None:
+        typer.echo(f"Its last run still waits for your answer: zwans --resume {held[0]}")
     if not left:
         _stop_background(home)
 
@@ -145,6 +182,9 @@ def remove_command(name: Annotated[str, typer.Argument(help="The schedule's name
 def run_command(
     name: Annotated[str, typer.Argument(help="The schedule's name.")],
     log: Annotated[Path | None, typer.Option(hidden=True)] = None,
+    session: Annotated[str, typer.Option(hidden=True)] = "",
+    call: Annotated[str, typer.Option(hidden=True)] = "",
+    answer: Annotated[Approval | None, typer.Option(hidden=True)] = None,
 ) -> None:
     """Run a schedule's task now, as it runs on its schedule: unattended, in its mode."""
     home, _ = _home()
@@ -152,14 +192,58 @@ def run_command(
         item = get(home, name)
     except ScheduleError as exc:
         raise _fail(exc) from exc
+    if answer is not None:  # to a run that waited: finish that one
+        argv = carry_on_argv(item, ZWANS, session, call, answer)
+    elif waiting_run(home, name) is not None:
+        waits = f"{name}'s last run waits for your answer first: zwans schedule answer {name}"
+        raise _fail(ScheduleError(waits))
+    else:
+        argv = run_argv(item, ZWANS)
     path = log or home / LOGS / item.name / f"{datetime.now():%Y%m%d-%H%M%S}.log"
     if log is None:
         typer.secho(f"Running {item.name} unattended; its output goes to {path}", dim=True)
-    code, session = run_now(home, item, ZWANS, path, {**os.environ})
-    message = outcome(item, code, session)
+    code, session = run_now(home, item, argv, path, {**os.environ})
+    held = waiting_run(home, name) if code == EXIT_WAITING else None
+    message = outcome(item, code, session, held[1] if held is not None else None)
     typer.echo(printable(message))
     asyncio.run(_notify(f"Zwans: {item.name}", message))
     raise typer.Exit(code)
+
+
+@schedule_app.command("answer")
+def answer_command(
+    name: Annotated[str, typer.Argument(help="The schedule's name.")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Allow it this once.")] = False,
+    no: Annotated[bool, typer.Option("--no", "-n", help="Refuse it; the run goes on.")] = False,
+) -> None:
+    """Answer a run that stopped for your approval. It then goes on in the background, and
+    tells you when it's done or needs you again."""
+    home, _ = _home()
+    if yes and no:
+        raise _fail(ScheduleError("Say --yes or --no, not both."))
+    try:
+        item = get(home, name)
+    except ScheduleError as exc:
+        raise _fail(exc) from exc
+    held = waiting_run(home, name)
+    if held is None:
+        typer.echo(f"{name} isn't waiting for an answer.")
+        return
+    session, waiting = held
+    typer.echo(printable(f"{name}: {item.task}"))
+    typer.secho(f"  stopped on {waiting.asked()} · {session}", dim=True)
+    if yes or no:
+        answer: Approval | None = Approval.ONCE if yes else Approval.NO
+    elif can_prompt():
+        answer = ask_waiting(waiting)
+    else:
+        raise _fail(ScheduleError("There's no terminal to ask in: add --yes or --no."))
+    if answer is None:
+        typer.echo("Left waiting.")
+        return
+    options = ["--session", session, "--call", waiting.call_id, "--answer", answer.value]
+    start_detached(home, item, ZWANS, options)
+    typer.echo("It's going on in the background; a notification says how it went.")
 
 
 @schedule_app.command("tick", hidden=True)
@@ -167,7 +251,14 @@ def tick_command() -> None:
     """Start whatever has come due. The background job runs it once a minute."""
     home, _ = _home()
     try:
-        notes = tick(home, datetime.now(UTC), lambda item: start_detached(home, item, ZWANS))
+        notes = tick(
+            home,
+            datetime.now(UTC),
+            lambda item: start_detached(home, item, ZWANS),
+            lambda item, waiting: asyncio.run(
+                _notify(f"Zwans: {item.name} still waits", waiting_text(item, waiting))
+            ),
+        )
     except ScheduleError as exc:
         raise _fail(exc) from exc
     for note in notes:

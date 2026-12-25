@@ -209,7 +209,7 @@ footer a { color: inherit; }
       return c ? '<span class="' + c + '">' + esc(l) + "</span>" : esc(l) + "\n";
     }).join("");
   }
-  var REASONS = { end_turn: "done", interrupted: "stopped", budget: "out of budget", max_turns: "hit the step limit", error: "error", refusal: "refused" };
+  var REASONS = { end_turn: "done", interrupted: "stopped", budget: "out of budget", max_turns: "hit the step limit", error: "error", refusal: "refused", waiting: "waiting for an OK" };
 
   // -- drawing frames, one at a time
   var shown = 0, turn = null, reply = null, cards = {}, turnStart = 0, turnNumber = 0;

@@ -226,8 +226,12 @@ class Permissions:
         async with self._asking:
             approval = await self.approver(request)
         if approval == Approval.ALWAYS:
-            self.session_rules.extend(Rule.parse(r, "this session") for r in request.rules)
+            self.allow_always(request.rules)
         return approval
+
+    def allow_always(self, rules: Sequence[str]) -> None:
+        """Allow what these rules cover for the rest of the session."""
+        self.session_rules.extend(Rule.parse(rule, "this session") for rule in rules)
 
     def observe(self, tool_name: str, is_error: bool) -> bool:
         """Note a tool's result. Returns whether its output is untrusted."""

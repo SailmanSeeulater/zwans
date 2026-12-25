@@ -129,8 +129,8 @@ export function elapsed(seconds: number): string {
 export type Liveness = "working" | "waiting" | "idle";
 
 export function livenessOf(status: { running: boolean; waiting_for: string[] } | null | undefined): Liveness {
-  if (!status?.running) return "idle";
-  return status.waiting_for.length ? "waiting" : "working";
+  if (status?.waiting_for.length) return "waiting"; // even at rest: a scheduled run waits so
+  return status?.running ? "working" : "idle";
 }
 
 /** The browser tab's title: a mark while it works, a count while it waits for an answer. */

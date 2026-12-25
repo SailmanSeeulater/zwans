@@ -75,7 +75,10 @@ export function Sidebar() {
   const [placing, setPlacing] = useState<{ data: unknown; workspace: string } | null>(null);
 
   const shown = arrange(data, query, RECENT);
-  const waiting = (data?.live ?? []).filter((s) => livenessOf(s) === "waiting" && s.id !== onScreen);
+  const waiting = [
+    ...(data?.live ?? []).filter((s) => livenessOf(s) === "waiting" && s.id !== onScreen),
+    ...(data?.saved ?? []).filter((s) => s.waiting && !s.live), // a scheduled run's, not opened yet
+  ];
   const working = (data?.live ?? []).filter((s) => livenessOf(s) === "working").length;
   useEffect(() => sayNeeds(waiting.length), [waiting.length]);
   const away = useScrolledAway(list, waiting.map((s) => s.id).join(" "));
@@ -86,7 +89,7 @@ export function Sidebar() {
   const fromStatus = (s: SessionStatus): Row => ({
     id: s.id,
     title: s.title || (s.chat ? "New chat" : "New session"),
-    sub: `${s.running ? (s.waiting_for.length ? "needs you · " : "working · ") : seen.done.has(s.id) ? "finished · " : ""}${placeOf(s)}`,
+    sub: `${s.waiting_for.length ? "needs you · " : s.running ? "working · " : seen.done.has(s.id) ? "finished · " : ""}${placeOf(s)}`,
     live: true,
     pinned: Boolean(s.pinned),
     named: false,
@@ -100,12 +103,12 @@ export function Sidebar() {
     return {
       id: s.id,
       title: s.title || "(no prompt)",
-      sub: row?.sub ?? `${placeOf(s)} · ${s.turns} ${s.turns === 1 ? "turn" : "turns"}`,
+      sub: row?.sub ?? (s.waiting ? `needs you · ${placeOf(s)}` : `${placeOf(s)} · ${s.turns} ${s.turns === 1 ? "turn" : "turns"}`),
       live: Boolean(status),
       pinned: s.pinned,
       named: s.named,
-      waiting: row?.waiting ?? 0,
-      state: row?.state ?? null,
+      waiting: row?.waiting ?? (s.waiting ? 1 : 0),
+      state: row?.state ?? (s.waiting ? "waiting" : null),
       done: row?.done ?? false,
     };
   };

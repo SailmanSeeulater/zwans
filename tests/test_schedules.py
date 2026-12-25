@@ -107,8 +107,10 @@ def test_a_run_is_unattended_budgeted_and_from_zwans_home(tmp_path: Path) -> Non
     item = make(home, tmp_path, name="check", mode="auto", model="ollama/qwen3:8b", budget=0.5)
     assert run_argv(item, ["zwans"]) == [
         "zwans", "run", "Run the tests", "-w", str(tmp_path.resolve()), "--mode", "auto",
-        "--model", "ollama/qwen3:8b",
+        "--model", "ollama/qwen3:8b", "--schedule", "check",
     ]  # fmt: skip
+    refusing = item.model_copy(update={"on_ask": "refuse"})
+    assert "--schedule" not in run_argv(refusing, ["zwans"])
     # A stand-in for zwans that reports what it was given.
     fake = tmp_path / "fake_zwans.py"
     fake.write_text(
@@ -116,20 +118,24 @@ def test_a_run_is_unattended_budgeted_and_from_zwans_home(tmp_path: Path) -> Non
         "print(json.dumps({'cwd': os.getcwd(), 'budget': os.environ.get('ZWANS_BUDGET'),"
         " 'stdin_tty': sys.stdin.isatty(), 'stdin': sys.stdin.read()}))\n"
         "print('To continue it: zwans --resume 20270301-0900-abcd')\n"
-        "sys.exit(3)\n"
+        "sys.exit(1)\n"
     )
     log = home / "schedule-logs" / "check" / "a.log"
     code, session = run_now(
-        home, item, [sys.executable, str(fake)], log, {"PATH": os.environ["PATH"]}
+        home,
+        item,
+        run_argv(item, [sys.executable, str(fake)]),
+        log,
+        {"PATH": os.environ["PATH"]},
     )
-    assert code == 3 and session == "20270301-0900-abcd"
+    assert code == 1 and session == "20270301-0900-abcd"
     said = json.loads(log.read_text().splitlines()[1])
     # Windows calls NUL, which DEVNULL opens, a terminal; it gives nothing all the same.
     tty = sys.platform == "win32"
     assert said == {"cwd": str(home.resolve()), "budget": "0.5", "stdin_tty": tty, "stdin": ""}
     assert not (home / "schedule-runs" / "check.pid").exists()
     assert outcome(item, code, session) == (
-        "Stopped early (exit 3): Run the tests. zwans --resume 20270301-0900-abcd"
+        "Stopped early (exit 1): Run the tests. zwans --resume 20270301-0900-abcd"
     )
     assert outcome(item, 0, "") == "Done: Run the tests"
 

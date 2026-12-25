@@ -8,10 +8,13 @@ with its output in ~/.zwans/schedule-logs. Each run is a saved session, so it ca
 resumed, and a desktop notification says how it went.
 
 Nobody is there to answer, so it's held in:
-- Anything the policy would ask about is refused, since there's no one to ask. The mode is
-  `ask` unless the schedule says otherwise: it reads and searches, and changes nothing
-  that a rule doesn't allow. `auto` lets it edit files and run local commands in its
-  workspace; network commands still ask, so they're refused.
+- A run that comes to something the policy would ask about stops there, saves its place and
+  sends a notification. `zwans schedule answer <name>` shows what it wants to do, and the
+  run goes on once it's answered, however much later (waiting.py). Nothing runs meanwhile,
+  not even the schedule's next runs. A schedule can say to refuse such things instead.
+- The mode is `ask` unless the schedule says otherwise: it reads and searches, and changes
+  nothing unasked that a rule doesn't allow. `auto` lets it edit files and run local
+  commands in its workspace; network commands still ask.
 - Each run has a budget, $1 unless the schedule says otherwise, so a paid model can't run
   up a bill while you're away.
 - A run doesn't start while the schedule's last one is still going.
@@ -27,16 +30,19 @@ import re
 import signal
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from zwans.executor.local import pid_alive
+from zwans.policy.engine import Approval
+from zwans.store import SessionStore
 from zwans.tools.base import ToolError
 from zwans.tools.cron import local_zone, next_runs, parse
+from zwans.waiting import EXIT_WAITING, Waiting
 
 if sys.platform != "win32":
     import fcntl
@@ -46,9 +52,11 @@ LOGS = "schedule-logs"
 RUNNING = "schedule-runs"
 KEEP_LOGS = 20  # per schedule
 DEFAULT_BUDGET = 1.0
+REMIND_AFTER = timedelta(hours=23)  # so a daily schedule reminds you each day
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 RESUME = re.compile(r"zwans --resume (\S+)")
 Mode = Literal["read-only", "ask", "auto"]
+OnAsk = Literal["wait", "refuse"]
 
 
 class ScheduleError(Exception):
@@ -66,6 +74,9 @@ class Scheduled(BaseModel):
     created: datetime
     last_run: datetime | None = None  # the scheduled time of the last run started
     paused: bool = False
+    # What a run does at something that needs approval: wait for the answer, or go on without.
+    on_ask: OnAsk = "wait"
+    reminded: datetime | None = None  # when you were last told that a run still waits
 
 
 # -- the store
@@ -113,6 +124,7 @@ def add(
     model: str | None = None,
     budget: float = DEFAULT_BUDGET,
     now: datetime | None = None,
+    on_ask: OnAsk = "wait",
 ) -> Scheduled:
     if not NAME.match(name):
         raise ScheduleError(
@@ -136,6 +148,7 @@ def add(
         model=model,
         budget=budget,
         created=now or datetime.now(UTC),
+        on_ask=on_ask,
     )
     with locked(home):
         schedules = load(home)
@@ -205,9 +218,15 @@ def due(item: Scheduled, now: datetime) -> datetime | None:
     return latest
 
 
-def tick(home: Path, now: datetime, start: Callable[[Scheduled], None]) -> list[str]:
+def tick(
+    home: Path,
+    now: datetime,
+    start: Callable[[Scheduled], None],
+    remind: Callable[[Scheduled, Waiting], None] = lambda item, waiting: None,
+) -> list[str]:
     """Start each schedule that has come due, and note it as run. Returns the names started,
-    and for those still running from last time, a note."""
+    and for those still running from last time, a note. One whose last run waits for an
+    answer isn't started either: `remind` is called about it, once a day at most."""
     notes: list[str] = []
     with locked(home):
         schedules = load(home)
@@ -221,6 +240,15 @@ def tick(home: Path, now: datetime, start: Callable[[Scheduled], None]) -> list[
             if running(home, item.name):
                 notes.append(f"{item.name}: skipped, the last run is still going")
                 continue
+            held = waiting_run(home, item.name)
+            if held is not None:
+                notes.append(f"{item.name}: skipped, the last run waits for your answer")
+                told = item.reminded or datetime.fromisoformat(held[1].since)
+                if now - told >= REMIND_AFTER:
+                    item.reminded = now
+                    remind(item, held[1])
+                continue
+            item.reminded = None
             start(item)
             notes.append(f"{item.name}: started")
         if changed:
@@ -241,7 +269,25 @@ def running(home: Path, name: str) -> bool:
     return pid_alive(pid)
 
 
-def start_detached(home: Path, item: Scheduled, zwans: list[str]) -> None:
+def waiting_run(home: Path, name: str) -> tuple[str, Waiting] | None:
+    """The run of the schedule that waits for an answer: its session's id, and what it waits
+    for. Kept with the session, so deleting that ends the wait."""
+    if not (home / "sessions.db").exists():
+        return None
+    store = SessionStore(home / "sessions.db")
+    try:
+        for info in store.waiting():
+            waiting = Waiting.from_dict(info.waiting)
+            if waiting is not None and waiting.name == name:
+                return info.id, waiting
+    finally:
+        store.close()
+    return None
+
+
+def start_detached(
+    home: Path, item: Scheduled, zwans: list[str], options: Sequence[str] = ()
+) -> None:
     """Start `zwans schedule run <name>` as a process of its own, so the tick returns at
     once and a long run doesn't hold up the next."""
     folder = home / LOGS / item.name
@@ -249,7 +295,7 @@ def start_detached(home: Path, item: Scheduled, zwans: list[str]) -> None:
     log = folder / f"{datetime.now():%Y%m%d-%H%M%S}.log"
     with log.open("ab") as out:
         subprocess.Popen(
-            [*zwans, "schedule", "run", item.name, "--log", str(log)],
+            [*zwans, "schedule", "run", item.name, "--log", str(log), *options],
             cwd=home,
             stdin=subprocess.DEVNULL,
             stdout=out,
@@ -262,14 +308,32 @@ def run_argv(item: Scheduled, zwans: list[str]) -> list[str]:
     argv = [*zwans, "run", item.task, "-w", item.workspace, "--mode", item.mode]
     if item.model:
         argv += ["--model", item.model]
+    if item.on_ask == "wait":
+        argv += ["--schedule", item.name]
     return argv
 
 
+def carry_on_argv(
+    item: Scheduled, zwans: list[str], session: str, call_id: str, answer: Approval
+) -> list[str]:
+    """Finishes a run that waited, now that its call is answered. If it comes to another,
+    it waits again."""
+    argv = [*zwans, "carry-on", "--schedule", item.name]
+    if item.model:
+        argv += ["--model", item.model]
+    return [*argv, "--", session, call_id, answer.value]
+
+
 def run_now(
-    home: Path, item: Scheduled, zwans: list[str], log: Path, env: dict[str, str]
+    home: Path,
+    item: Scheduled,
+    argv: list[str],
+    log: Path,
+    env: dict[str, str],
 ) -> tuple[int, str]:
-    """Run the schedule's task to the end, unattended, with its output in `log`. Returns the
-    exit code and the session's id ("" when it didn't get as far as one)."""
+    """Run the schedule's task to the end, unattended, with its output in `log`: `argv` is
+    from run_argv, or carry_on_argv for one that waited. Returns the exit code and the
+    session's id ("" when it didn't get as far as one)."""
     pids = home / RUNNING
     pids.mkdir(parents=True, exist_ok=True)
     marker = pids / f"{item.name}.pid"
@@ -282,7 +346,7 @@ def run_now(
             out.write(head.encode())
             out.flush()
             child = subprocess.Popen(
-                run_argv(item, zwans),
+                argv,
                 cwd=home,  # not the workspace: its .env isn't Zwans's to read
                 env=child_env,
                 stdin=subprocess.DEVNULL,  # nobody to ask, so what would ask is refused
@@ -308,8 +372,19 @@ def prune(folder: Path) -> None:
         old.unlink(missing_ok=True)
 
 
-def outcome(item: Scheduled, code: int, session: str) -> str:
+def waiting_text(item: Scheduled, waiting: Waiting) -> str:
+    """The notification's text for a run that waits. The command comes first, as a long
+    reason may be cut."""
+    return (
+        f"Needs your OK. Answer: zwans schedule answer {item.name}\n"
+        f"{' '.join(waiting.reason.split())}"
+    )
+
+
+def outcome(item: Scheduled, code: int, session: str, waiting: Waiting | None = None) -> str:
     """The notification's text."""
+    if code == EXIT_WAITING and waiting is not None:
+        return waiting_text(item, waiting)
     what = item.task if len(item.task) <= 60 else item.task[:59] + "…"
     if code == 0:
         said = f"Done: {what}"

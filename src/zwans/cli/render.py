@@ -32,6 +32,7 @@ from zwans.events import (
     ToolCallRequested,
     ToolResult,
     TurnEnded,
+    TurnResumed,
     TurnStarted,
 )
 from zwans.study import study_line
@@ -111,10 +112,12 @@ class Renderer:
                 self._todo_calls.add(call_id)
                 self._todos(args)
             case ToolCallRequested(name=name, call_id=call_id, args=args):
-                label = f"{name} {_summarize(name, args)}".rstrip()
+                label = f"{name} {summarize(name, args)}".rstrip()
                 self._calls[call_id] = (name, label)
                 self._line(f"> {label}", fg="cyan")
                 self._last_call = call_id
+            case TurnResumed(call_id=call_id, name=name, args=args):  # shown before it waited
+                self._show(ToolCallRequested(call_id=call_id, name=name, args=args))
             case ToolResult(call_id=call_id, is_error=False) if call_id in self._todo_calls:
                 pass
             case ToolResult():
@@ -125,6 +128,8 @@ class Renderer:
                     self._previews[call_id] = preview
             case TurnEnded(stop_reason="end_turn" | "error"):  # an error has said why already
                 self._finish_line()
+            case TurnEnded(stop_reason="waiting", detail=detail):
+                self._line(f"[waiting for your OK: {detail}]", fg="yellow")
             case TurnEnded(stop_reason=reason, detail=detail):
                 if reason == "interrupted" and self._at_line_start and sys.stdout.isatty():
                     # Wipe the ^C the terminal echoed, which the renderer didn't write.
@@ -193,7 +198,7 @@ class Renderer:
             case SubagentEvent(task=inner_task):
                 self._subagent(f"{task} > {inner_task}", event.inner())
             case ToolCallRequested(name=name, args=args):
-                line = f"  [{task}] {name} {_summarize(name, args)}".rstrip()
+                line = f"  [{task}] {name} {summarize(name, args)}".rstrip()
                 self._line(line, fg="cyan", dim=True)
             case ToolResult(content=content, is_error=True):
                 self._line(f"  [{task}] ! {_error_summary(content)}", fg="red", dim=True)
@@ -312,7 +317,7 @@ class Renderer:
 
     def _track(self, event: Event) -> None:
         match event:
-            case TurnStarted():
+            case TurnStarted() | TurnResumed():
                 self._busy = True
             case TurnEnded() | Error():
                 self._busy = False
@@ -431,7 +436,7 @@ def _block_end(text: str) -> int | None:
     return end
 
 
-def _summarize(name: str, args: dict[str, Any]) -> str:
+def summarize(name: str, args: dict[str, Any]) -> str:
     edits, paths = args.get("edits"), args.get("paths")
     if name == "MultiEdit" and isinstance(edits, list):
         files = list(dict.fromkeys(str(e.get("path", "")) for e in edits if isinstance(e, dict)))

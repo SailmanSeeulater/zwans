@@ -173,6 +173,16 @@ class TurnEnded(_Event):
     detail: str = ""
 
 
+class TurnResumed(_Event):
+    """A turn that ended with "waiting" carries on, now that its call is answered."""
+
+    type: Literal["turn_resumed"] = "turn_resumed"
+    turn: int
+    call_id: str
+    name: str  # the call's tool and arguments, as it was asked about before
+    args: dict[str, Any]
+
+
 class Suggested(_Event):
     """What the person might send next, right after a turn ended (suggestions.py)."""
 
@@ -279,6 +289,7 @@ type Event = (
     | UsageUpdated
     | ModelCalled
     | TurnEnded
+    | TurnResumed
     | Suggested
     | Steered
     | JobFinished

@@ -349,6 +349,9 @@ class Commands:
         if session.compactor is None:
             _say("This session doesn't compact.", fg="yellow")
             return
+        if session.waiting is not None:
+            _say("Answer what it's waiting for first: zwans --resume asks again.", fg="yellow")
+            return
         if not session.compactor.can_compact(session.messages):
             _say("Nothing to compact yet: the conversation is too short.")
             return

@@ -28,6 +28,7 @@ from zwans.events import (
     ToolCallRequested,
     ToolResult,
     TurnEnded,
+    TurnResumed,
     TurnStarted,
 )
 from zwans.executor import background
@@ -48,7 +49,13 @@ from zwans.messages import (
     ToolResultBlock,
     ToolUseBlock,
 )
-from zwans.policy.engine import Approval, PermissionRequest, Permissions, denial_message
+from zwans.policy.engine import (
+    Approval,
+    PermissionRequest,
+    Permissions,
+    Verdict,
+    denial_message,
+)
 from zwans.policy.rules import Decision
 from zwans.providers.base import Provider, ProviderError, ServerBlock
 from zwans.repeats import NOTE as REPEATED
@@ -57,6 +64,7 @@ from zwans.tools import pointers
 from zwans.tools.base import Tool, ToolContext, ToolError, ToolOutput
 from zwans.tools.hints import invalid_input, missing_path, workspace_root
 from zwans.tools.on_demand import split
+from zwans.waiting import MOVED_ON, Answered, Waiting, answers
 from zwans.web import awaited, web_calls, web_results
 
 INTERRUPTED = "Interrupted by the user before this finished."
@@ -83,6 +91,8 @@ async def run_turn(
     limit: Callable[[], str | None] | None = None,
     repeat_limit: int = 0,
     servers: LanguageServers | None = None,
+    wait: Callable[[Waiting], None] | None = None,
+    resumed: tuple[Waiting, Approval] | None = None,
 ) -> AsyncIterator[Event]:
     """Run one user turn and yield events as they happen.
 
@@ -112,140 +122,169 @@ async def run_turn(
     `servers` are language servers: after a call that changes files, what they now report
     for those files is added to its result (see `language_check`).
 
-    `messages` must end with the user's message. The loop only ever appends to it: the
+    `wait` is given a call that needs approval when nobody is there to ask: the turn then
+    ends with stop_reason "waiting" and `messages` ends in the model's calls. `resumed` is
+    such a wait with its answer, and the turn goes on from there (waiting.py).
+
+    `messages` must otherwise end with the user's message. The loop only ever appends to it: the
     model's replies, then the tool results. Earlier turns are never edited, which the API
     requires before it accepts the model's earlier thinking blocks back.
     """
     tools_by_name = {tool.name: tool for tool in tools}
     web = _WebShown()
     asked = messages[-1] if messages else None
-    yield TurnStarted(
-        prompt=_last_user_text(messages),
-        turn=(asked.turn or 0) if asked else 0,
-        images=attachments.count_images(asked),
-        files=attachments.listed(asked),
-    )
+    waited = resumed[0] if resumed is not None else None  # until its calls have run
+    given = answers(*resumed) if resumed is not None else {}
+    if waited is not None:
+        yield TurnResumed(
+            turn=(asked.turn or 0) if asked else 0,
+            call_id=waited.call_id,
+            name=waited.tool,
+            args=waited.args,
+        )
+    else:
+        yield TurnStarted(
+            prompt=_last_user_text(messages),
+            turn=(asked.turn or 0) if asked else 0,
+            images=attachments.count_images(asked),
+            files=attachments.listed(asked),
+        )
 
-    changed = False  # whether a tool that can change files has run this turn
-    broken: dict[str, str] = {}  # files this turn wrote that don't parse, and why
+    # Whether a tool that can change files has run this turn.
+    changed = waited is not None and waited.changed
+    # Files this turn wrote that don't parse, and why.
+    broken: dict[str, str] = dict(waited.broken) if waited is not None else {}
     never_ran: list[str] = []  # the tools of the last calls, when none of them ran
     stop_blocks: Counter[HookSpec] = Counter()  # how often each stop hook sent the model back
     sent_back = 0  # how often follow_through has sent the model back this turn
     repeats = Repeats()
     shrunk = False  # whether a request too long for the model has been compacted this turn
     for _ in range(max_steps):
-        stop = limit() if limit is not None else None
-        if stop is not None:
-            yield TurnEnded(stop_reason="budget", detail=stop)
-            return
-        model_call = TimedCall()
-        streamed: list[str] = []  # the reply's text so far, kept if Ctrl+C cuts it off
-        try:
-            if compactor is not None:
-                for event in await compactor.maybe_compact(messages):
-                    yield event
-                model_call = TimedCall()  # a summary call isn't part of this one's time
-            async for item in model_call.stream(provider, system, messages, tools):
-                if isinstance(item, ServerBlock):
-                    for event in web.events([item.block], permissions):
+        done: dict[str, ToolResultBlock] = {}  # results from before a wait
+        shown: set[str] = set()  # calls already shown, as before a wait
+        if waited is not None:
+            calls = [b for b in messages[-1].content if isinstance(b, ToolUseBlock)]
+            done, shown = waited.done(), set(waited.shown)
+            waited = None
+        else:
+            given = {}  # those answers were for the calls that waited: a new one may share an id
+            stop = limit() if limit is not None else None
+            if stop is not None:
+                yield TurnEnded(stop_reason="budget", detail=stop)
+                return
+            model_call = TimedCall()
+            streamed: list[str] = []  # the reply's text so far, kept if Ctrl+C cuts it off
+            try:
+                if compactor is not None:
+                    for event in await compactor.maybe_compact(messages):
                         yield event
-                    continue
-                if isinstance(item, TextDelta):
-                    streamed.append(item.text)
-                yield item
-        except ProviderError as exc:
-            if compactor is not None and not shrunk and not streamed and too_long(str(exc)):
-                # The request outgrew the model's context before compaction thought it would
-                # (a huge tool result, or a smaller window than configured): compact now
-                # and ask again, once per turn.
-                shrunk = True
-                try:
-                    events = await compactor.compact(messages)
-                except ProviderError:
-                    events = []
-                for event in events:
-                    yield event
-                if any(isinstance(event, ContextCompacted) for event in events):
-                    continue
-            yield Error(message=str(exc))
-            return
-        except asyncio.CancelledError:
-            _keep_cut_off_reply(messages, "".join(streamed))
-            raise
-        response = model_call.response
-        if response is None:
-            yield Error(message="The model's stream ended without a response.")
-            return
+                    model_call = TimedCall()  # a summary call isn't part of this one's time
+                async for item in model_call.stream(provider, system, messages, tools):
+                    if isinstance(item, ServerBlock):
+                        for event in web.events([item.block], permissions):
+                            yield event
+                        continue
+                    if isinstance(item, TextDelta):
+                        streamed.append(item.text)
+                    yield item
+            except ProviderError as exc:
+                if compactor is not None and not shrunk and not streamed and too_long(str(exc)):
+                    # The request outgrew the model's context before compaction thought it would
+                    # (a huge tool result, or a smaller window than configured): compact now
+                    # and ask again, once per turn.
+                    shrunk = True
+                    try:
+                        events = await compactor.compact(messages)
+                    except ProviderError:
+                        events = []
+                    for event in events:
+                        yield event
+                    if any(isinstance(event, ContextCompacted) for event in events):
+                        continue
+                yield Error(message=str(exc))
+                return
+            except asyncio.CancelledError:
+                _keep_cut_off_reply(messages, "".join(streamed))
+                raise
+            response = model_call.response
+            if response is None:
+                yield Error(message="The model's stream ended without a response.")
+                return
 
-        yield response.usage_event()
-        offered = split(tools, messages)[0]  # without the tools not loaded yet
-        yield model_call.event(context_split(system, offered, messages, counted_input(response)))
-        messages.append(Message(role="assistant", content=list(response.content)))
-        if compactor is not None:
-            compactor.observe(response, len(messages))
-        for event in web.events(response.content, permissions):  # any not streamed already
-            yield event
-        calls = [block for block in response.content if isinstance(block, ToolUseBlock)]
+            yield response.usage_event()
+            offered = split(tools, messages)[0]  # without the tools not loaded yet
+            yield model_call.event(
+                context_split(system, offered, messages, counted_input(response))
+            )
+            messages.append(Message(role="assistant", content=list(response.content)))
+            if compactor is not None:
+                compactor.observe(response, len(messages))
+            for event in web.events(response.content, permissions):  # any not streamed already
+                yield event
+            calls = [block for block in response.content if isinstance(block, ToolUseBlock)]
 
-        if response.stop_reason == "pause_turn" and not calls:
-            # The API paused a long run of web searches. Sending the conversation back as it
-            # is, ending in the paused reply, lets the model carry on where it stopped.
-            continue
-        if response.stop_reason != "tool_use":
-            if calls:
-                # A cut-off response can hold half-written tool calls. Don't run them, but
-                # answer each one, because the API rejects a tool_use without a tool_result.
-                reason = f"Not run: the response stopped early ({response.stop_reason})."
-                skipped = ToolOutput(reason, is_error=True)
-                messages.append(_results_message(calls, {}, default=skipped))
-            elif response.stop_reason == "end_turn":
-                text = "".join(b.text for b in response.content if isinstance(b, TextBlock))
-                failures = []
-                if hooks is not None:
-                    failures = await hooks.stop(response.stop_reason, text, changed=changed)
-                for failure in failures:
-                    yield HookReported(
-                        event="stop", command=failure.spec.command, message=failure.message
-                    )
-                # A hook that has used up its max_blocks is reported but lets the turn end.
-                retry = [f for f in failures if _may_block(f.spec, stop_blocks)]
-                if retry:
-                    stop_blocks.update(f.spec for f in retry)
-                    said = "\n\n".join(failure.message for failure in retry)
-                    note = f"A stop hook says the task isn't finished yet:\n{said}"
-                    messages.append(Message(role="user", content=[TextBlock(text=note)]))
-                    continue
-                said_since = steer() if steer is not None else []
-                finished = finished_jobs(ctx.jobs, ctx.job_owner)
-                if said_since or finished:
-                    blocks = [TextBlock(text=STEER + text) for text in said_since]
-                    blocks += [TextBlock(text=note) for note, _ in finished]
-                    messages.append(Message(role="user", content=list(blocks)))
-                    for text in said_since:
-                        yield Steered(text=text)
-                    for _, told in finished:
-                        yield told
-                    continue
-                undone = None
-                if tools and sent_back < follow_through:
-                    undone = unfinished(text, changed, never_ran) or still_broken(broken)
-                if undone is None and left_off is not None and sent_back < follow_through:
-                    undone = left_off(text)
-                if undone:
-                    sent_back += 1
-                    yield HookReported(event="follow_through", command="", message=undone)
-                    messages.append(Message(role="user", content=[TextBlock(text=undone)]))
-                    continue
-            yield TurnEnded(stop_reason=response.stop_reason, detail=response.stop_detail)
-            return
+            if response.stop_reason == "pause_turn" and not calls:
+                # The API paused a long run of web searches. Sending the conversation back as it
+                # is, ending in the paused reply, lets the model carry on where it stopped.
+                continue
+            if response.stop_reason != "tool_use":
+                if calls:
+                    # A cut-off response can hold half-written tool calls. Don't run them, but
+                    # answer each one, because the API rejects a tool_use without a tool_result.
+                    reason = f"Not run: the response stopped early ({response.stop_reason})."
+                    skipped = ToolOutput(reason, is_error=True)
+                    messages.append(_results_message(calls, {}, default=skipped))
+                elif response.stop_reason == "end_turn":
+                    text = "".join(b.text for b in response.content if isinstance(b, TextBlock))
+                    failures = []
+                    if hooks is not None:
+                        failures = await hooks.stop(response.stop_reason, text, changed=changed)
+                    for failure in failures:
+                        yield HookReported(
+                            event="stop", command=failure.spec.command, message=failure.message
+                        )
+                    # A hook that has used up its max_blocks is reported but lets the turn end.
+                    retry = [f for f in failures if _may_block(f.spec, stop_blocks)]
+                    if retry:
+                        stop_blocks.update(f.spec for f in retry)
+                        said = "\n\n".join(failure.message for failure in retry)
+                        note = f"A stop hook says the task isn't finished yet:\n{said}"
+                        messages.append(Message(role="user", content=[TextBlock(text=note)]))
+                        continue
+                    said_since = steer() if steer is not None else []
+                    finished = finished_jobs(ctx.jobs, ctx.job_owner)
+                    if said_since or finished:
+                        blocks = [TextBlock(text=STEER + text) for text in said_since]
+                        blocks += [TextBlock(text=note) for note, _ in finished]
+                        messages.append(Message(role="user", content=list(blocks)))
+                        for text in said_since:
+                            yield Steered(text=text)
+                        for _, told in finished:
+                            yield told
+                        continue
+                    undone = None
+                    if tools and sent_back < follow_through:
+                        undone = unfinished(text, changed, never_ran) or still_broken(broken)
+                    if undone is None and left_off is not None and sent_back < follow_through:
+                        undone = left_off(text)
+                    if undone:
+                        sent_back += 1
+                        yield HookReported(event="follow_through", command="", message=undone)
+                        messages.append(Message(role="user", content=[TextBlock(text=undone)]))
+                        continue
+                yield TurnEnded(stop_reason=response.stop_reason, detail=response.stop_detail)
+                return
 
         outputs: dict[str, ToolOutput] = {}
         never_ran = []
+        waits = False  # whether the turn stops here for the person's answer
         try:
-            for batch in _batches(calls, tools_by_name):
+            for batch in _batches([c for c in calls if c.id not in done], tools_by_name):
                 runnable: list[ToolUseBlock] = []
                 for call in batch:
-                    yield ToolCallRequested(call_id=call.id, name=call.name, args=call.input)
+                    if call.id not in shown:
+                        shown.add(call.id)
+                        yield ToolCallRequested(call_id=call.id, name=call.name, args=call.input)
                     tool = tools_by_name.get(call.name)
                     refusal: str | None = None
                     if hooks is not None and tool is not None:
@@ -266,11 +305,25 @@ async def run_turn(
                             else:
                                 yield step
                     if refusal is None and permissions is not None and tool is not None:
-                        async for step in gate(permissions, tool, call, ctx):
-                            if isinstance(step, str):
-                                refusal = step
-                            else:
-                                yield step
+                        answered = given.get(call.id)
+                        async for judged in gate(
+                            permissions, tool, call, ctx, answered, can_wait=wait is not None
+                        ):
+                            if isinstance(judged, str):
+                                refusal = judged
+                            elif not isinstance(judged, PermissionRequest):
+                                yield judged
+                            elif wait is not None:
+                                waits = True
+                                waiting = _held(judged, calls, outputs, done, shown)
+                                held = {c.id for c in runnable}
+                                waiting.allowed = {
+                                    c: a.preview for c, a in given.items() if c in held
+                                }
+                                waiting.changed, waiting.broken = changed, broken
+                                wait(waiting)
+                                yield TurnEnded(stop_reason="waiting", detail=judged.reason)
+                                return
                     if refusal is None:
                         runnable.append(call)
                     else:
@@ -357,7 +410,8 @@ async def run_turn(
             # Also runs when Ctrl+C cancels the turn mid-tool, so the conversation stays valid
             # and the session can carry on.
             interrupted = ToolOutput(INTERRUPTED, is_error=True)
-            messages.append(_results_message(calls, outputs, default=interrupted))
+            if not waits:
+                messages.append(_results_message(calls, outputs, default=interrupted, done=done))
 
         if len(never_ran) < len(calls):
             never_ran = []
@@ -389,24 +443,49 @@ async def run_turn(
 
 
 async def gate(
-    permissions: Permissions, tool: Tool[Any], call: ToolUseBlock, ctx: ToolContext
-) -> AsyncIterator[Event | str]:
+    permissions: Permissions,
+    tool: Tool[Any],
+    call: ToolUseBlock,
+    ctx: ToolContext,
+    answered: Answered | None = None,
+    can_wait: bool = False,
+) -> AsyncIterator[Event | str | PermissionRequest]:
     """Check one call against the policy, asking the user when it says so. Yields the
     permission events, then, if the call must not run, the message for the model. Calls an
-    MCP app's view makes go through it too (LiveSession.app_call)."""
+    MCP app's view makes go through it too (LiveSession.app_call).
+
+    With `can_wait` and nobody to ask, the request itself comes last instead: the turn is to
+    stop and wait for its answer. `answered` is one given to such a request. The policy is
+    still checked, as it may have changed since, and an answer to a different change than
+    the call would make now isn't an answer: it's asked again."""
     verdict = permissions.check(tool, call.input)
+    if answered is not None and answered.approval == Approval.NO:
+        yield PermissionResolved(call_id=call.id, allowed=False)
+        said = Verdict(Decision.ASK, answered.reason or verdict.reason)
+        yield denial_message(said, Approval.NO, can_ask=True)
+        return
     if verdict.decision == Decision.ALLOW:
+        if answered is not None:
+            yield PermissionResolved(call_id=call.id, allowed=True)
         return
     can_ask = permissions.approver is not None
     approval: Approval | None = None
-    if verdict.decision == Decision.ASK and can_ask:
+    if verdict.decision == Decision.ASK and (can_ask or can_wait or answered is not None):
         preview = await _preview(tool, call, ctx)
+        if answered is not None and answered.preview == preview:
+            if answered.approval == Approval.ALWAYS:
+                permissions.allow_always(verdict.rules)
+            yield PermissionResolved(call_id=call.id, allowed=True)
+            return
         yield PermissionRequested(
             call_id=call.id, reason=verdict.reason, rules=list(verdict.rules), preview=preview
         )
         request = PermissionRequest(
             call.id, call.name, call.input, verdict.reason, verdict.rules, preview
         )
+        if not can_ask and can_wait:
+            yield request
+            return
         approval = await permissions.ask(request)
         yield PermissionResolved(call_id=call.id, allowed=approval != Approval.NO)
         if approval != Approval.NO:
@@ -679,7 +758,7 @@ async def start_server(
         async for step in gate(permissions, SERVER_START, start, ctx):
             if isinstance(step, str):
                 refusal = step
-            else:
+            elif not isinstance(step, PermissionRequest):  # it isn't told it can wait
                 yield step
     if refusal is not None:
         servers.refuse(spec)
@@ -788,6 +867,16 @@ def answer_pending_calls(messages: list[Message]) -> bool:
     return True
 
 
+def let_go(messages: list[Message], waiting: Waiting) -> None:
+    """Answer the calls of a turn that was waiting for the person, who has sent something
+    else: the results it had, and for the rest that they weren't run."""
+    calls = [block for block in messages[-1].content if isinstance(block, ToolUseBlock)]
+    unrun = ToolOutput(MOVED_ON, is_error=True)
+    message = _results_message(calls, {}, default=unrun, done=waiting.done())
+    message.turn = messages[-1].turn
+    messages.append(message)
+
+
 def _keep_cut_off_reply(messages: list[Message], text: str) -> None:
     """Keep the text the model had written when Ctrl+C stopped it, so it knows what it said
     and that it was cut off. Its thinking and half-written tool calls can't be sent back."""
@@ -817,10 +906,16 @@ def _may_block(spec: HookSpec, blocks: Counter[HookSpec]) -> bool:
 
 
 def _results_message(
-    calls: list[ToolUseBlock], outputs: dict[str, ToolOutput], default: ToolOutput
+    calls: list[ToolUseBlock],
+    outputs: dict[str, ToolOutput],
+    default: ToolOutput,
+    done: Mapping[str, ToolResultBlock] | None = None,
 ) -> Message:
     content: list[ContentBlock] = []
     for call in calls:
+        if done is not None and call.id in done:
+            content.append(done[call.id])
+            continue
         output = outputs.get(call.id, default)
         result: str | list[TextBlock | ImageBlock] = output.content
         if output.images:
@@ -829,6 +924,28 @@ def _results_message(
             ToolResultBlock(tool_use_id=call.id, content=result, is_error=output.is_error)
         )
     return Message(role="user", content=content)
+
+
+def _held(
+    request: PermissionRequest,
+    calls: list[ToolUseBlock],
+    outputs: dict[str, ToolOutput],
+    done: dict[str, ToolResultBlock],
+    shown: set[str],
+) -> Waiting:
+    """What to keep of a turn that stops to wait for `request`'s answer."""
+    over = [call for call in calls if call.id in outputs or call.id in done]
+    results = _results_message(over, outputs, default=ToolOutput(""), done=done)
+    return Waiting(
+        call_id=request.call_id,
+        tool=request.tool,
+        args=request.args,
+        reason=request.reason,
+        rules=list(request.rules),
+        preview=request.preview,
+        results=[block.model_dump(mode="json") for block in results.content],
+        shown=sorted(shown),
+    )
 
 
 def finished_jobs(jobs: BackgroundJobs | None, owner: str = "") -> list[tuple[str, JobFinished]]:

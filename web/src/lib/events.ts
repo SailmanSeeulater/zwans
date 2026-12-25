@@ -261,8 +261,11 @@ export function buildTurns(events: RawEvent[]): Turn[] {
       case "turn_ended":
         if (!parent) {
           current().stop = { reason: str(event.stop_reason), detail: str(event.detail) };
-          closeQuestions(current());
+          if (event.stop_reason !== "waiting") closeQuestions(current());
         }
+        break;
+      case "turn_resumed": // what it stopped to ask is answered, so the same turn goes on
+        if (!parent) delete current().stop;
         break;
       case "error":
         if (items) items.push({ kind: "error", message: str(event.message) });
@@ -289,7 +292,9 @@ export function waitingCalls(turns: Turn[], waitingFor?: string[]): ToolCall[] {
   // Only a turn still running can be waiting: a question left open by one that was stopped
   // has nobody to hear its answer.
   const last = turns.at(-1);
-  if (!last || last.stop) return waiting;
+  if (!last) return waiting;
+  // A run with nobody there stops to wait instead, for as long as the server says it does.
+  if (last.stop && !(last.stop.reason === "waiting" && waitingFor)) return waiting;
   for (const item of last.items) if (item.kind === "tool") visit(item.call);
   return waiting;
 }

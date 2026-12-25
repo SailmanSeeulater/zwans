@@ -198,7 +198,9 @@ function TurnFoot({ turn, onRetry, onFork }: { turn: Turn; onRetry?: () => void;
   const parts = [`${turn.modelCalls} model ${turn.modelCalls === 1 ? "call" : "calls"}`];
   const failed = failureOf(turn) !== null; // the error above has said so
   if (failed && turn.modelCalls === 0) return null;
-  if (turn.stop.reason !== "end_turn" && !failed) {
+  if (turn.stop.reason === "waiting") {
+    parts.unshift("Stopped to ask you");
+  } else if (turn.stop.reason !== "end_turn" && !failed) {
     parts.unshift(`Stopped: ${turn.stop.reason}${turn.stop.detail ? `, ${turn.stop.detail}` : ""}`);
   }
   const reply = replyText(turn);

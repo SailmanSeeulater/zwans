@@ -125,6 +125,34 @@ describe("buildTurns", () => {
     expect(stateOf(answered)).toBe("declined");
   });
 
+  it("keeps a scheduled run's question open after its turn stopped to wait", () => {
+    const asking: RawEvent[] = [
+      { type: "turn_started", prompt: "Push it." },
+      { type: "tool_call_requested", call_id: "c1", name: "Bash", args: { command: "git push" } },
+      { type: "permission_requested", call_id: "c1", reason: "`git push` uses the network", rules: [] },
+      { type: "turn_ended", stop_reason: "waiting" },
+    ];
+    expect(waitingCalls(buildTurns(asking), ["c1"]).map((c) => c.id)).toEqual(["c1"]);
+    expect(waitingCalls(buildTurns(asking), [])).toEqual([]); // answered somewhere else
+    expect(waitingCalls(buildTurns(asking))).toEqual([]); // a transcript, with nobody to ask
+
+    // Answered: the same turn goes on, and shows its call once.
+    const [turn, ...others] = buildTurns([
+      ...asking,
+      { type: "turn_resumed", turn: 1, call_id: "c1", name: "Bash", args: { command: "git push" } },
+      { type: "permission_resolved", call_id: "c1", allowed: true },
+      { type: "tool_result", call_id: "c1", content: "pushed" },
+    ]);
+    expect(others).toEqual([]);
+    expect(turn!.stop).toBeUndefined();
+    expect(turn!.items).toHaveLength(1);
+
+    // Sent something else instead.
+    const [left] = buildTurns([...asking, { type: "turn_started", prompt: "Never mind." }]);
+    const item = left!.items[0];
+    expect(item?.kind === "tool" && item.call.permission?.state).toBe("unanswered");
+  });
+
   it("waits only on the questions the server still holds open", () => {
     const turns = buildTurns([
       { type: "turn_started", prompt: "Push it." },

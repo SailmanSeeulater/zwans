@@ -250,8 +250,10 @@ def test_ctrl_c_during_a_long_command_gives_the_chat_back_with_the_session_intac
     env = {**os.environ, "ZWANS_HOME": str(home), "PYTHONUNBUFFERED": "1"}
     env["PYTHONPATH"] = os.pathsep.join(sys.path)  # this checkout's zwans
     argv = ["-w", str(workspace), "--mode", "auto", "--fake-script", str(script_path)]
+    # A shell starts its background jobs with Ctrl+C ignored, and tests run in one pass that on.
+    listen = "import signal; signal.signal(signal.SIGINT, signal.default_int_handler)"
     zwans = subprocess.Popen(
-        [sys.executable, "-c", "from zwans.cli.app import app; app()", *argv],
+        [sys.executable, "-c", f"{listen}; from zwans.cli.app import app; app()", *argv],
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

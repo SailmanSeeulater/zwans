@@ -116,6 +116,8 @@ async def fork(
         )
         store.create(info)
         _keep_goal(store, fork_id, source.goal)
+        if source.tainted:
+            store.set_tainted(fork_id)
         writer = TranscriptWriter(path)
         try:
             if chat:
@@ -273,6 +275,8 @@ def import_session(config: Config, data: object, workspace: Path | None = None) 
         if about.name:
             store.mark(session_id, name=about.name)
         _keep_goal(store, session_id, about.goal)
+        if any(_untrusted(event) for event in exported.events):
+            store.set_tainted(session_id)
         writer = TranscriptWriter(home / "transcripts" / f"{session_id}.jsonl")
         writer.append(exported.events)
         writer.close()
@@ -286,6 +290,14 @@ def _save(
 ) -> None:
     store.append_messages(info.id, 0, messages)
     store.update(info.id, title=title, turns=turns, usage={})  # it cost nothing yet
+
+
+def _untrusted(event: dict[str, Any]) -> bool:
+    """Whether an event brought untrusted content into the conversation, a subagent's too."""
+    inner = event.get("event")
+    if event.get("type") == "subagent" and isinstance(inner, dict):
+        return _untrusted(inner)
+    return bool(event.get("untrusted")) and not event.get("is_error")
 
 
 def _keep_goal(store: SessionStore, session_id: str, goal: dict[str, Any] | None) -> None:
