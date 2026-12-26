@@ -25,6 +25,7 @@ For real work, set `ANTHROPIC_API_KEY`, or [use a local model](docs/models.md) f
 
 ```bash
 zwans                                                   # chat in the current folder
+zwans tui                                               # the same, full screen
 zwans run "make the tests pass" -w path/to/project      # one task
 ```
 
@@ -43,12 +44,14 @@ More in [Setup](docs/setup.md).
   [scripts](docs/cli.md#json-output) the result.
 - **Sees a pull request through.** It can open one, then [follow
   it](docs/sessions.md#following-a-pull-request): fix what CI and reviewers find, test, push.
-- **Shows its work.** The [web UI](docs/web-ui.md) has every diff, what's in the model's
-  context, and what each call cost.
+- **Shows its work.** The [web UI](docs/web-ui.md) and the [full-screen
+  terminal](docs/cli.md) have every diff, what's in the model's context, and the cost.
 - **Connects.** [Over 50 built-in tools](docs/tools.md), plus
   [MCP servers (sign-in included), hooks, skills and LangGraph](docs/extending.md).
 - **Runs several agents.** [Subagents, races between two models, and rooms](docs/agents.md)
   where agents talk to each other.
+
+![The full-screen terminal asking before an edit, with the diff](docs/screenshots/tui.png)
 
 ![A session with Under the hood in the side pane: what's in context and what each model call cost](docs/screenshots/session.png)
 
@@ -87,7 +90,7 @@ and Codex can run the same tasks, for comparison.
 | Is the jail faster than Docker? | It starts in 4 ms, against 37.5 ms for `docker exec`, at the same pass rate. |
 
 The method, the transcripts and what didn't work are in [docs/findings.md](docs/findings.md).
-Behind the code are over 2,200 Python tests and 280 web tests, run on Linux and Windows.
+Behind the code are over 2,500 Python tests and 280 web tests, run on Linux and Windows.
 
 ![The evals leaderboard: pass rate against cost per attempt](docs/screenshots/leaderboard.png)
 
