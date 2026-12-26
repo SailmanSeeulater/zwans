@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type GitInfo, type Shipped } from "@/lib/api";
 import { CommandLine } from "./CommandLine";
 import { Arrived, Burst } from "./Impact";
+import { Ticks } from "./Ticks";
 
 interface Props {
   sessionId: string;
@@ -102,7 +103,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
       <button className="button" onClick={() => void follow()} disabled={busy} type="button">
         <Eye size={13} aria-hidden="true" /> Follow {done ? "it" : `#${info.pr.url.split("/").pop()}`}
       </button>
-      <p className="muted small">{info.pr.consent}</p>
+      <p className="muted small"><Ticks text={info.pr.consent} /></p>
     </div>
   );
 
