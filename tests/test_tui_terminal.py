@@ -49,6 +49,10 @@ class Shell:
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
         source = str(Path(__file__).parent.parent / "src")
+        # Newer versions of bash turn bracketed paste on at their prompt, which would look like
+        # Zwans having left it on.
+        inputrc = folder / "inputrc"
+        inputrc.write_text("set enable-bracketed-paste off\n")
         kept = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "SYSTEMROOT")}
         self.process = subprocess.Popen(
             ["bash", "--norc", "--noprofile", "-i"],
@@ -63,8 +67,11 @@ class Shell:
                 "LC_ALL": "C.UTF-8" if sys.platform == "linux" else "en_US.UTF-8",
                 **kept,
                 "HOME": str(folder),
+                "INPUTRC": str(inputrc),
                 "ZWANS_CONFIG": str(folder / "zwans.toml"),
-                "PYTHONPATH": source,
+                "PYTHONPATH": os.pathsep.join(
+                    [source, *filter(None, [os.environ.get("PYTHONPATH")])]
+                ),
                 "PS1": "ready> ",
                 "BASH_SILENCE_DEPRECATION_WARNING": "1",
                 "COLORFGBG": "15;0",
@@ -146,6 +153,11 @@ def as_it_was(shell: Shell, before: list[Any]) -> None:
     shell.read()
     assert not shell.terminal.modes & MODES, shell.terminal.modes
     assert "25" in shell.terminal.modes  # the cursor
+    # bash sets them for its prompt around the time it draws it, not at once.
+    ends = time.monotonic() + 3
+    while shell.settings() != before and time.monotonic() < ends:
+        shell.read()
+        time.sleep(0.02)
     assert shell.settings() == before
     assert "-m zwans" in shell.text and "▔▔" not in shell.text
 
