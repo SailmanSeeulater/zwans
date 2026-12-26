@@ -2574,3 +2574,7 @@ ruff check . && ruff format --check . && mypy && pytest
 ZWANS_LIVE_TESTS=1 pytest -s tests/test_example.py   # also run against the real API
 cd web && npm run lint && npm run typecheck && npm test && npm run build
 ```
+
+## License
+
+[MIT](LICENSE)

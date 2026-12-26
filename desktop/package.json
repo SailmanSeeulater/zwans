@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Zwans in its own window",
   "private": true,
+  "license": "MIT",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
