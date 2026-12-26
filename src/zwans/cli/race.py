@@ -195,7 +195,7 @@ async def _race(found: races.Race, opened: list[OpenedSession], changed: list[in
     async def side(index: int) -> None:
         session = opened[index]
         await session.start()
-        await session.session.send(found.prompt)
+        await session.session.send(found.prompt, said=found.prompt)
         if found.check:
             found.lanes[index].checked = await races.run_check(session.executor, found.check)
         if session.checkpoints is not None and session.checkpoints.available:

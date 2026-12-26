@@ -68,6 +68,16 @@ class PermissionDenied(_Event):
     reason: str
 
 
+class PermissionReviewed(_Event):
+    """Auto mode's reviewer (reviewer.py) looked at a call the person would have been asked
+    about. "ask" is followed by permission_requested, and "refuse" by permission_denied."""
+
+    type: Literal["permission_reviewed"] = "permission_reviewed"
+    call_id: str
+    decision: Literal["allow", "ask", "refuse"]
+    reason: str
+
+
 class PermissionResolved(_Event):
     type: Literal["permission_resolved"] = "permission_resolved"
     call_id: str
@@ -163,8 +173,9 @@ class UsageUpdated(_Event):
     model: str = ""
     web_searches: int = 0  # charged per search, apart from tokens
     # "title" for the small call that names a session (titles.py), and "aside" for a side
-    # question (/btw, aside.py): counted in what it cost, but not one of a turn's model calls.
-    purpose: Literal["turn", "title", "aside"] = "turn"
+    # question (/btw, aside.py), and "review" for auto mode's reviewer (reviewer.py): counted
+    # in what it cost, but not one of a turn's model calls.
+    purpose: Literal["turn", "title", "aside", "review"] = "turn"
 
 
 class TurnEnded(_Event):
@@ -295,6 +306,7 @@ type Event = (
     | ThinkingDelta
     | ToolCallRequested
     | PermissionRequested
+    | PermissionReviewed
     | PermissionResolved
     | PermissionDenied
     | ToolResult

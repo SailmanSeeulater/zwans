@@ -26,6 +26,7 @@ from zwans.events import (
     LoopEnded,
     PermissionRequested,
     PermissionResolved,
+    PermissionReviewed,
     StudyChanged,
     SubagentEvent,
     TextDelta,
@@ -123,6 +124,8 @@ class Renderer:
                 pass
             case ToolResult():
                 self._result(event)
+            case PermissionReviewed(decision="allow", reason=reason):  # the rest say their own
+                self._line(f"  reviewed: {reason}", dim=True)
             case PermissionRequested(call_id=call_id, preview=preview):
                 self._finish_line()  # the question comes next, on a line of its own
                 if preview:

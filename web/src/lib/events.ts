@@ -13,8 +13,9 @@ export interface RawEvent {
   [key: string]: unknown;
 }
 
-/** "unanswered": the turn ended, stopped say, while the question was still open. */
-export type PermissionState = "asking" | "allowed" | "declined" | "denied" | "unanswered";
+/** "unanswered": the turn ended, stopped say, while the question was still open. "reviewed":
+ *  auto mode's reviewer let it run, so nobody was asked. */
+export type PermissionState = "asking" | "reviewed" | "allowed" | "declined" | "denied" | "unanswered";
 
 export interface ToolCall {
   id: string;
@@ -178,6 +179,15 @@ export function buildTurns(events: RawEvent[]): Turn[] {
         if (call && event.time) started.set(call.id, Date.parse(str(event.time)));
         break;
       }
+      case "permission_reviewed": {
+        // Only what it let through: a question or a refusal comes next and says why itself.
+        const call = calls.get(str(event.call_id));
+        if (call && event.decision === "allow") {
+          call.permission = { state: "reviewed", reason: str(event.reason), rules: [], preview: null };
+          if (event.time) started.set(call.id, Date.parse(str(event.time)));
+        }
+        break;
+      }
       case "permission_denied": {
         const call = calls.get(str(event.call_id));
         if (call) call.permission = { state: "denied", reason: str(event.reason), rules: [], preview: null };
@@ -214,8 +224,9 @@ export function buildTurns(events: RawEvent[]): Turn[] {
         break;
       }
       case "usage_updated": {
-        // Naming the session, or a side question (/btw): paid for, but not part of the turn.
-        if (event.purpose === "title" || event.purpose === "aside") break;
+        // Naming the session, a side question (/btw) or auto mode's reviewer: paid for, but
+        // not the turn's own.
+        if (event.purpose && event.purpose !== "turn") break;
         const turn = current();
         turn.modelCalls += 1;
         turn.inputTokens +=

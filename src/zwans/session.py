@@ -32,6 +32,7 @@ from zwans.lsp.servers import LanguageServers
 from zwans.messages import ContentBlock, ImageBlock, Message, TextBlock
 from zwans.policy.engine import Approval, Permissions
 from zwans.providers.base import ModelResponse, Provider
+from zwans.reviewer import Reviewer
 from zwans.study import Study, Watch
 from zwans.suggestions import Suggester
 from zwans.tools import pointers
@@ -46,6 +47,8 @@ from zwans.tools.study import StudyTool
 from zwans.tools.task import TaskTool
 from zwans.tools.web_local import WebFetchTool
 from zwans.waiting import AnsweredElsewhere, Unattended, Waiting
+
+SAID_KEPT = 8_000  # characters kept of each thing the person typed
 
 type Listener = Callable[[Event], None]
 
@@ -83,6 +86,11 @@ class Session:
         # reply only announced (see followthrough.py): /model can change the answer.
         self.follow_through = follow_through
         self.messages: list[Message] = []
+        # What the person typed, with its turn: not the files it brought, nor the prompts
+        # Zwans writes itself. Auto mode's reviewer goes by it (reviewer.py), so whatever
+        # sends a prompt must say what of it was typed, or none of it counts.
+        self.said: list[tuple[int, str]] = []
+        self.reviewer: Reviewer | None = None  # told when they say something
         self.turn = 0  # how many user turns the session has had
         # What the user has sent during the running turn, for the model's next step.
         self.steering: list[str] = []
@@ -210,6 +218,7 @@ class Session:
         prompt: str,
         images: Sequence[ImageBlock] = (),
         attached: Sequence[ContentBlock] = (),
+        said: str = "",
     ) -> str:
         """Run one turn and return why it ended: "end_turn", "interrupted", "error", ...
         `images` go before the prompt, as the API recommends, and `attached` files after it
@@ -217,10 +226,12 @@ class Session:
         model answers is taken back: its prompt leaves the conversation and `turn` goes back.
         An empty prompt sends only the notes Zwans has for the model, as when a background
         job that finished wakes the session (server/live.py). A call that was waiting for the
-        person's answer isn't run: they've moved on. Raises AnsweredElsewhere."""
+        person's answer isn't run: they've moved on. `said` is what the person typed for it
+        (see hear). Raises AnsweredElsewhere."""
         if self.waiting is not None:
             let_go(self.messages, self.take_waiting())
         self.turn += 1
+        heard = self.hear(said)
         self._studied = False
         self._measure_overhead()  # MCP tools may have joined since
         if self.before_turn is not None:
@@ -244,10 +255,10 @@ class Session:
             content.append(TextBlock(text=note))
         if self.goal is not None and self.goal.status == "active":
             content.append(TextBlock(text=self.goal.note()))
-        said = primary.note(self.agent) if self.agent else self._agent_note
+        agent_note = primary.note(self.agent) if self.agent else self._agent_note
         self._agent_note = None
-        if said:
-            content.append(TextBlock(text=said))
+        if agent_note:
+            content.append(TextBlock(text=agent_note))
         reports, self.reports = self.reports, []
         content += [TextBlock(text=report) for report in reports]
         self.note_finished_jobs()
@@ -262,6 +273,8 @@ class Session:
                 # the next one would ask for both at once.
                 self.messages.pop()
                 self.turn -= 1
+                if heard is not None:
+                    self.said.remove(heard)
                 if note and not self.planning and self._note is None:
                     self._note = note  # plan mode's end still needs telling
                 self.job_notes = jobs + self.job_notes  # as do the jobs that finished
@@ -270,6 +283,17 @@ class Session:
         elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
             self.emit(Suggested(prompts=prompts))
         return stop_reason
+
+    def hear(self, text: str) -> tuple[int, str] | None:
+        """Keep what the person typed, for auto mode's reviewer. Call it only with their own
+        words: never a file's, a command's or a stranger's."""
+        if not text.strip():
+            return None
+        heard = (max(self.turn, 1), text.strip()[:SAID_KEPT])
+        self.said.append(heard)
+        if self.reviewer is not None:
+            self.reviewer.heard()
+        return heard
 
     def take_waiting(self) -> Waiting:
         """Take what the session is waiting on, to answer it. Raises AnsweredElsewhere when
@@ -340,7 +364,7 @@ class Session:
                     self.suggester.observe(event)
                 if isinstance(event, TextDelta | ThinkingDelta):
                     streamed += len(event.text)
-                elif isinstance(event, UsageUpdated):
+                elif isinstance(event, UsageUpdated) and event.purpose == "turn":
                     streamed, model = 0, event.model or model
                 elif isinstance(event, TurnEnded):
                     stop_reason = event.stop_reason

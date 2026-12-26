@@ -311,6 +311,7 @@ class Commands:
         else:
             task = custom_commands.expand(command, argument)
         if command.subagent:
+            self.opened.session.hear(f"/{name} {argument}".strip())
             try:
                 await run_as_subagent(self.opened, command, task)
             except ConfigError as exc:
@@ -321,6 +322,7 @@ class Commands:
         if not command.check:
             return Send(task, command if command.agent or command.model else None)
         spec = custom_commands.loop_spec(command, task)
+        self.opened.session.hear(f"/{name} {argument}".strip())
         _say(describe(spec), dim=True)
         try:
             with command_turn(self.opened, command):
@@ -465,6 +467,7 @@ class Commands:
             _say(str(exc), fg="yellow")
             return
         _say(describe(spec), dim=True)
+        self.opened.session.hear(f"/loop {argument}")
         await run_loop(self.opened.session, self.opened.executor, spec)
 
     async def _goal(self, argument: str) -> None:

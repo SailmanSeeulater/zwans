@@ -28,6 +28,7 @@ class ModelRouter:
         """Raises ModelError (a ConfigError) when `model` can't be used."""
         self.config = config
         self.env = env
+        self._given_backend = make_backend
         self._make_backend = make_backend or self._backend_for
         self._backends: dict[str, Backend] = {}  # by provider, made when first needed
         self._helpers: dict[str, ModelRouter] = {}  # other models' routers, by model name
@@ -111,6 +112,17 @@ class ModelRouter:
         if name not in self._helpers:
             self._helpers[name] = ModelRouter(self.config, self.env, model, self._make_backend)
         return self._helpers[name]
+
+    def plain(self, model: str) -> "ModelRouter":
+        """A router fixed on `model` whose requests offer no web search: for a small question
+        beside the conversation that must reach nothing but the model. Raises ModelError when
+        `model` can't be used."""
+        name = resolve(model, self.config, self.env).name
+        key = f"plain {name}"
+        if key not in self._helpers:
+            config = self.config.model_copy(update={"web": False})
+            self._helpers[key] = ModelRouter(config, self.env, name, self._given_backend)
+        return self._helpers[key]
 
     async def aclose(self) -> None:
         for backend in self._backends.values():
