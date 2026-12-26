@@ -146,6 +146,14 @@ def test_words_that_cant_be_paths_dont_break_the_check(tmp_path: Path) -> None:
         assert allowed.check(BashTool(), {"command": f"cat {word}"}).decision in ("allow", "ask")
 
 
+@plays
+async def test_a_command_the_system_cant_take_is_the_models_to_fix(run: Run) -> None:
+    opened = run.open(use(("b1", "Bash", {"command": "cat a\0b"})), say("Oh."), mode="auto")
+    assert await opened.session.send("Go", said="Go") == "end_turn"
+    await opened.close()
+    assert "null character" in run.results()["b1"]
+
+
 def test_a_link_out_of_the_workspace_is_always_asked_about(tmp_path: Path) -> None:
     root = tmp_path / "project"
     root.mkdir()

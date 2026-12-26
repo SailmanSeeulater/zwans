@@ -1029,6 +1029,11 @@ async def _run_tool(
         return ToolOutput(content=str(exc), is_error=True)
     except OSError as exc:  # missing file, permission denied, path outside the workspace, ...
         return ToolOutput(content=_describe_os_error(exc, ctx), is_error=True)
+    except ValueError as exc:
+        if "null byte" not in str(exc) and "null character" not in str(exc):
+            raise
+        why = "The arguments hold a null character, which no command or path can."
+        return ToolOutput(content=why, is_error=True)
     return await fit_output(output, call.id, ctx.executor)
 
 
