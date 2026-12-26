@@ -456,8 +456,11 @@ class Permissions:
         parts = PurePosixPath(path).parts
         if not parts or parts[0] in ("/", "~") or path.startswith("~") or ".." in parts:
             return False  # outside on its face, which the classifier judges
-        if not self.inside(path):
-            return True
+        try:
+            if not self.inside(path):
+                return True
+        except (OSError, ValueError):  # too long, or not a name at all: there's no such link
+            return False
         if self.root is None or not any(c in path for c in "*?["):
             return False
         # A glob counts as the files it names now: `cat docs/*` may name such a link. `**`

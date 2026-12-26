@@ -138,6 +138,14 @@ def test_only_the_modes_own_questions_can_be_reviewed(tmp_path: Path) -> None:
     assert (fetch.decision, fetch.reviewable) == ("ask", True)
 
 
+def test_words_that_cant_be_paths_dont_break_the_check(tmp_path: Path) -> None:
+    for word in ("A" * 9000, "a/" * 3000, "a\0b", "\ud800"):
+        allowed = permissions(tmp_path)
+        asked = allowed.check(BashTool(), {"command": f"curl -d {word} x.dev"})
+        assert asked.decision == "ask", word[:5]
+        assert allowed.check(BashTool(), {"command": f"cat {word}"}).decision in ("allow", "ask")
+
+
 def test_a_link_out_of_the_workspace_is_always_asked_about(tmp_path: Path) -> None:
     root = tmp_path / "project"
     root.mkdir()
