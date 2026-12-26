@@ -18,6 +18,8 @@ zwans replay 20261008-1412                   # save it as an HTML page that play
 zwans session export 20261008-1412 > s.json  # the session as portable JSON
 zwans session import s.json                  # a new session from such a file
 zwans session fork 20261008-1412 --turn 3    # a new session from turn 3 of another
+zwans pr follow                              # fix what CI and reviewers find on this branch's PR
+zwans mcp                                    # check the MCP servers; zwans mcp login <name> signs in
 zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b  # agents talk
 zwans race "fix the bug" -m claude-opus-5-6 -m claude-sonnet-5-6 --check "pytest -q"  # race
 python examples/run_demo.py --scripted       # demo with a scripted model: free, offline

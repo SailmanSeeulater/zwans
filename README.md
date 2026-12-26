@@ -34,15 +34,19 @@ More in [Setup](docs/setup.md).
 
 - **Asks first.** Every tool call is allowed, refused or put to you, by [rules you can
   write](docs/permissions.md). Commands can run in Docker, in Seatbelt on macOS, or in
-  Zwans's own [Rust jail](runtime/README.md) on Linux.
+  Zwans's own [Rust jail](runtime/README.md) on Linux. In `auto` mode a [second
+  model](docs/permissions.md#the-reviewer-in-auto-mode) looks at risky calls before you're asked.
 - **Can be undone.** Checkpoints, [undo, rewind and forks](docs/sessions.md) cover both the
   files and the conversation.
 - **Runs on its own.** [Scheduled runs](docs/sessions.md#scheduled-runs) stop when they need
-  your OK, and carry on once you answer.
+  your OK, and carry on once you answer. `zwans run --output json` gives
+  [scripts](docs/cli.md#json-output) the result.
+- **Sees a pull request through.** It can open one, then [follow
+  it](docs/sessions.md#following-a-pull-request): fix what CI and reviewers find, test, push.
 - **Shows its work.** The [web UI](docs/web-ui.md) has every diff, what's in the model's
   context, and what each call cost.
 - **Connects.** [Over 50 built-in tools](docs/tools.md), plus
-  [MCP servers, hooks, skills and LangGraph](docs/extending.md).
+  [MCP servers (sign-in included), hooks, skills and LangGraph](docs/extending.md).
 - **Runs several agents.** [Subagents, races between two models, and rooms](docs/agents.md)
   where agents talk to each other.
 
@@ -62,7 +66,9 @@ flowchart TD
   Tools -->|results| Loop
 ```
 
-The model decides what to try; ordinary code decides what's allowed. The loop sends out one
+The model decides what to try; ordinary code decides what's allowed, refused or asked about.
+In `auto` mode a second model, which sees only what you typed and the call, can answer some
+of those questions for you. The loop sends out one
 stream of typed events, and the terminal, the web UI, the saved transcript and the evals all
 read that same stream.
 
