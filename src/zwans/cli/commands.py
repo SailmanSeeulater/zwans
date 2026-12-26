@@ -1,7 +1,7 @@
 """Slash commands in the chat: things for Zwans itself rather than for the model."""
 
 import shlex
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -123,9 +123,20 @@ def is_command(line: str) -> bool:
     return first.startswith("/") and len(first) > 1 and "/" not in first[1:]
 
 
+async def _confirm_line(question: str) -> bool:
+    return can_prompt() and prompt_line(f"{question} [y/N]: ").lower() in ("y", "yes")
+
+
 class Commands:
-    def __init__(self, opened: OpenedSession) -> None:
+    def __init__(
+        self,
+        opened: OpenedSession,
+        confirm: Callable[[str], Awaitable[bool]] = _confirm_line,
+    ) -> None:
+        """`confirm` puts a yes-or-no question to the person: on a line of its own, unless
+        the interface that runs the command has its own way to ask (cli/tui)."""
         self.opened = opened
+        self._confirm = confirm
         self._listed: list[str] = []  # the ids /resume last showed, so "/resume 2" works
 
     async def run(self, line: str) -> Outcome:
@@ -299,10 +310,7 @@ class Commands:
                 f"{command.path} came with this project and runs {printable(command.runs)}.",
                 fg="yellow",
             )
-            if not can_prompt() or prompt_line("Trust this file? [y/N]: ").lower() not in (
-                "y",
-                "yes",
-            ):
+            if not await self._confirm("Trust this file?"):
                 _say("Not run. Type what it should do yourself.", fg="yellow")
                 return None
             command.trust(home)

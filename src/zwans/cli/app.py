@@ -162,6 +162,31 @@ def main(
 
 
 @app.command()
+def tui(
+    workspace: SessionWorkspace = None,
+    model: Model = None,
+    resume: Resume = None,
+    rewind: Rewind = None,
+    mode: PermissionMode = None,
+    agent: AgentName = None,
+    demo: Annotated[
+        bool, typer.Option("--demo", help="Watch a scripted session, with no key and no cost.")
+    ] = False,
+    fake_script: FakeScript = None,
+) -> None:
+    """Chat in a full-screen interface. `interface = "full"` in the config makes it what plain
+    `zwans` opens."""
+    if demo and not can_prompt():
+        typer.secho("The demo needs a terminal.", fg="red", err=True)
+        raise typer.Exit(2)
+    raise typer.Exit(
+        _start(
+            None, workspace, model, resume, rewind, mode, fake_script, agent, full=True, demo=demo
+        )
+    )
+
+
+@app.command()
 def run(
     task: Annotated[str, typer.Argument(help="What the agent should do.")],
     workspace: SessionWorkspace = None,
@@ -491,9 +516,12 @@ def _start(
     agent: str | None = None,
     schedule: str = "",
     answer: tuple[str, Approval] | None = None,
+    full: bool = False,
+    demo: bool = False,
 ) -> int:
     """`schedule` is set for a schedule's run, with nobody there. `answer` is one to the call
-    a session waits on, which is all this then does: finish that turn."""
+    a session waits on, which is all this then does: finish that turn. `full` asks for the
+    full-screen interface, as the config can."""
     _tolerate_unprintable_text()
     if rewind is not None and resume is None:
         typer.secho("--rewind only works together with --resume.", fg="red", err=True)
@@ -503,6 +531,27 @@ def _start(
     except ConfigError as exc:
         typer.secho(str(exc), fg="red", err=True)
         return 2
+    if task is None and answer is None and (full or config.interface == "full"):
+        # Imported only here: it's a good part of prompt_toolkit, and no other command needs it.
+        from zwans.cli.tui import terminal
+        from zwans.cli.tui.app import Options
+        from zwans.cli.tui.app import run as run_full
+
+        if terminal.can_show(env):
+            return run_full(
+                config,
+                env,
+                Options(
+                    given_workspace or Path("."),
+                    resume,
+                    rewind,
+                    model,
+                    mode.value if mode else None,
+                    agent,
+                    fake_script,
+                    demo,
+                ),
+            )
     # /clear, /resume and /undo close the session and open another, so this can go round again.
     switch: Reopen | None = None  # how the last session ended, when it was switched away from
     left: str | None = None  # that session's id

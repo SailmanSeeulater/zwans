@@ -2,12 +2,44 @@
 
 The commands, the chat, and the ways to steer a task.
 
-**On this page:** [Commands](#commands) · [The chat](#the-chat) · [Goals](#goals) · [Plan mode](#plan-mode) · [Side questions](#side-questions) · [Questions for you](#questions-for-you) · [To-do list](#to-do-list) · [What to do next](#what-to-do-next)
+**On this page:** [Full screen](#full-screen) · [Commands](#commands) · [The chat](#the-chat) · [Goals](#goals) · [Plan mode](#plan-mode) · [Side questions](#side-questions) · [Questions for you](#questions-for-you) · [To-do list](#to-do-list) · [What to do next](#what-to-do-next)
+
+## Full screen
+
+```bash
+zwans tui            # the whole terminal, with the same sessions, commands and approvals
+zwans tui --demo     # watch it fix a bug: scripted, so no key and no cost
+```
+
+![The full-screen interface asking before it changes a file](screenshots/tui.png)
+
+Put `interface = "full"` in the [config](setup.md) to have plain `zwans` open it. Where
+there's no terminal to draw on, you get the chat below instead.
+
+Every tool call is one line that opens: Tab goes into the conversation, ↑ and ↓ move, Space
+opens or closes, `c` copies, and Esc goes back to your message. Clicking works too.
+
+| Key | |
+|---|---|
+| Ctrl+K | Everything it can do: model, mode, theme, sessions, open every detail |
+| `?` | All the keys, when your message is empty |
+| Ctrl+S, Ctrl+F, Ctrl+B | Sessions, find, and the side pane with changed files, to-dos and context |
+| → | Take the next step it suggests, in grey on the empty line |
+| `y` `a` `n` | Answer a question: once, always, no |
+| Ctrl+C | Stop the turn, or clear the message; twice quits |
+
+What you send while a turn runs is read at its next step. Keys answer a question only once
+it's been on the screen for half a second with nothing typed; with a message begun, Tab turns
+to the question first. The themes are the web UI's, and Zwans remembers yours; until you pick
+one it matches the terminal, light or dark. With `NO_COLOR` set there are none. To select text
+with the mouse, hold Shift (Option in iTerm2), or give the mouse back to the terminal from
+Ctrl+K.
 
 ## Commands
 
 ```bash
 zwans                                        # chat in the current folder
+zwans tui                                    # the same, full screen
 zwans run "make the tests pass" -w path/to/project
 zwans sessions                               # list saved sessions
 zwans agents                                 # the agent types, for subagents and /agent

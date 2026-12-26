@@ -146,6 +146,9 @@ class Config(BaseModel):
     subagents: bool = True  # offer the Task tool
     checkpoints: bool = True  # snapshot the workspace before each turn, so /undo works
     todos: bool = True  # offer TodoWrite, a checklist the model keeps for long tasks
+    # What plain `zwans` opens in a terminal: "lines", a chat that scrolls by, or "full", the
+    # full-screen interface that `zwans tui` opens (cli/tui).
+    interface: Literal["lines", "full"] = "lines"
     warm_up: bool = True  # get a local model ready while a message is being typed
     suggestions: bool = True  # after a turn, offer next prompts to send (suggestions.py)
     # In the web UI, when a background command finishes while no turn is running, start one

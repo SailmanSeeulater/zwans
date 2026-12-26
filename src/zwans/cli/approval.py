@@ -83,6 +83,28 @@ def _cut(text: str, limit: int = 80) -> str:
     return first[:limit] + " ..." if len(first) > limit or newline else first
 
 
+def loosening(path: Path) -> list[str]:
+    """What a workspace's policy file would do that isn't done until the person trusts it, a
+    line for each."""
+    file = read_policy_file(path)
+    assert file is not None
+    found = [f"allow {rule}" for rule in file.allow]
+    if file.mode == "auto":
+        found.append('mode "auto"')
+    if file.after_untrusted is not None:
+        for name in ("network", "write"):
+            if getattr(file.after_untrusted, name) == Decision.ALLOW:
+                found.append(f"{name} allowed after untrusted content")
+    found.extend(f"run the {hook.event} hook `{hook.command}`" for hook in file.hooks)
+    return found
+
+
+def trusted_scripts(path: Path) -> list[str]:
+    """The scripts its hooks run, which trusting the file trusts too, as they are now."""
+    root = path.resolve().parent.parent
+    return [script.relative_to(root).as_posix() for script in hook_scripts(path)]
+
+
 def load_with_trust(workspace: Path, home: Path, mode: PolicyMode | None) -> LoadedPolicy:
     """Load the policy. A workspace policy that loosens the rules or runs hooks is used in full
     only once the user trusts it; when nobody can answer, those parts are left out."""
@@ -90,22 +112,10 @@ def load_with_trust(workspace: Path, home: Path, mode: PolicyMode | None) -> Loa
     if loaded.untrusted is None:
         return loaded
     path = loaded.untrusted
-    file = read_policy_file(path)
-    assert file is not None
-    loosening = [f"allow {rule}" for rule in file.allow]
-    if file.mode == "auto":
-        loosening.append('mode "auto"')
-    if file.after_untrusted is not None:
-        for name in ("network", "write"):
-            if getattr(file.after_untrusted, name) == Decision.ALLOW:
-                loosening.append(f"{name} allowed after untrusted content")
-    loosening.extend(f"run the {hook.event} hook `{hook.command}`" for hook in file.hooks)
-    root = path.resolve().parent.parent
-    scripts = [script.relative_to(root).as_posix() for script in hook_scripts(path)]
     typer.secho(f"{path} came with this workspace and would:", fg="yellow")
-    for item in loosening:  # from a file that came with the workspace, so possibly hostile
+    for item in loosening(path):  # from a file that came with the workspace, so possibly hostile
         typer.secho(f"  {printable(item)}", fg="yellow")
-    if scripts:
+    if scripts := trusted_scripts(path):
         typer.secho(
             f"Trusting it also trusts the scripts its hooks run, as they are now: "
             f"{printable(', '.join(scripts))}",

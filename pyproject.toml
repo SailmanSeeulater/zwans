@@ -70,5 +70,10 @@ plugins = ["pydantic.mypy"]
 module = ["playwright", "playwright.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# Comes with rich, without types; the full-screen interface colours code with it (cli/tui/code.py).
+module = ["pygments.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -61,6 +61,7 @@ environment variables:
 | `repeat_limit` | `3` | Tool calls in a turn that may repeat an earlier one, with the same result and nothing changed between, before the turn stops; `0` never stops one |
 | `subagents` | `true` | Offer the `Task` tool |
 | `todos` | `true` | Offer the `TodoWrite` tool |
+| `interface` | `"lines"` | What plain `zwans` opens in a terminal: the chat, or `"full"` for the [full-screen interface](cli.md#full-screen) |
 | `warm_up` | `true` | While you type a message, have a model on this machine load and read the prompt |
 | `suggestions` | `true` | After a turn, suggest what to send next |
 | `background_wake` | `true` | In the web UI, start a turn to tell the model when a background command finishes while none is running |
