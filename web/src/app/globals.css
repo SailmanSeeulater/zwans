@@ -5944,6 +5944,13 @@ button.env-fold-row:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.env-sub-detail[data-wraps] {
+  white-space: normal;
+}
+.env-sign-in {
+  flex: none;
+  align-self: center;
+}
 .env-tools {
   display: flex;
   flex-wrap: wrap;

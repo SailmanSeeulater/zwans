@@ -336,6 +336,7 @@ export function SessionView() {
   }, [id, hasToken, idle, changesFor, turnCount, generation]);
   // The Activity tab: where the session runs, asked for when the tab shows and again after
   // each turn, since a turn can start an MCP server or load a tool; and what's running.
+  const [signedIn, setSignedIn] = useState(0);
   const showingActivity = paneOpen && pane.active === ACTIVITY;
   const turnsEnded = useMemo(() => events.filter((e) => e.type === "turn_ended").length, [events]);
   useEffect(() => {
@@ -353,7 +354,37 @@ export function SessionView() {
     return () => {
       current = false;
     };
-  }, [id, hasToken, live, showingActivity, turnsEnded, generation]);
+  }, [id, hasToken, live, showingActivity, turnsEnded, generation, signedIn]);
+  // Signing in to an MCP server: the page opens in a new tab, and this ends when that does.
+  // The tab opens at once, empty, since a browser blocks one that opens after a wait. The
+  // desktop app hands addresses to the browser instead, whenever they come.
+  const signIn = useCallback(
+    async (server: string) => {
+      const base = `/api/sessions/${encodeURIComponent(id)}/mcp/login`;
+      const body = JSON.stringify({ server });
+      const desktop = Boolean(window.zwansDesktop);
+      const tab = desktop ? null : window.open("", "_blank");
+      let away = false;
+      try {
+        const { url } = await api<{ url: string | null }>(base, { method: "POST", body });
+        if (url === null) tab?.close();
+        else {
+          if (tab) {
+            tab.opener = null;
+            tab.location.href = url;
+          } else if (desktop) window.open(url, "_blank", "noopener,noreferrer");
+          else throw new Error("Your browser blocked the sign-in page. Allow pop-ups here and try again.");
+          away = true;
+          await api(`${base}/done`, { method: "POST", body });
+        }
+        setSignedIn((count) => count + 1);
+      } catch (error) {
+        if (!away) tab?.close();
+        throw error;
+      }
+    },
+    [id],
+  );
   const entries = useMemo(() => outputEntries(output, status?.jobs, turns, jobsAt), [output, status?.jobs, turns, jobsAt]);
   // A shell beside the conversation, for a session with a folder, when the server allows it.
   const terminalAllowed = Boolean(status?.terminal && !status.demo && !status.chat);
@@ -1487,6 +1518,7 @@ export function SessionView() {
               environmentProblem={environmentProblem?.id === id ? environmentProblem.text : null}
               entries={entries}
               onStop={connection === "open" && !status?.demo ? stopJob : undefined}
+              onSignIn={connection === "open" ? signIn : undefined}
             />
           }
           terminal={

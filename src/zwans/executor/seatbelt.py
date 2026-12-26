@@ -49,6 +49,7 @@ CREDENTIAL_FOLDERS = (
     ".config/gh",
     ".config/gcloud",
     "Library/Keychains",
+    ".zwans/mcp-auth",
 )
 CREDENTIAL_FILES = (".netrc", ".npmrc", ".pypirc", ".zwans/.env")
 # Devices a program may write to: discarding output, and the terminal.
@@ -83,14 +84,18 @@ class SeatbeltExecutor(LocalExecutor):
         spill_dir: Path | None = None,
         max_output_bytes: int = MAX_OUTPUT_BYTES,
         home: Path | None = None,
+        private: Sequence[Path] = (),
     ) -> None:
         super().__init__(root, shell, spill_dir, max_output_bytes)
         self.home = home
+        self.private = tuple(private)  # more folders commands can't read
         self.sandbox = find_sandbox()
-        self.profile = profile(self.root, home or Path.home())
+        self.profile = profile(self.root, home or Path.home(), self.private)
 
     def at(self, root: Path) -> "SeatbeltExecutor":
-        return SeatbeltExecutor(root, self._shell, self.spill_dir, self.max_output_bytes, self.home)
+        return SeatbeltExecutor(
+            root, self._shell, self.spill_dir, self.max_output_bytes, self.home, self.private
+        )
 
     async def _spawn(
         self, argv: Sequence[str], background: bool = False, stdin: int = asyncio.subprocess.DEVNULL
@@ -110,7 +115,7 @@ class SeatbeltExecutor(LocalExecutor):
         )
 
 
-def profile(workspace: Path, home: Path) -> str:
+def profile(workspace: Path, home: Path, private: Sequence[Path] = ()) -> str:
     """The Seatbelt rules for commands in `workspace`. The last rule that matches wins, so
     the broad ones come first."""
     temp = Path(tempfile.gettempdir()).resolve()
@@ -130,6 +135,7 @@ def profile(workspace: Path, home: Path) -> str:
         ")",
         "(deny file-read*",
         *(f"  (subpath {_quoted(home / folder)})" for folder in CREDENTIAL_FOLDERS),
+        *(f"  (subpath {_quoted(folder.resolve())})" for folder in private),
         *(f"  (literal {_quoted(home / file)})" for file in CREDENTIAL_FILES),
         ")",
     ]

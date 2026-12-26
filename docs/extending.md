@@ -122,6 +122,27 @@ can change things (and so ask), and says why one didn't start and where its log 
 servers come only from your own config, never from a project's files, since starting one
 runs its command.
 
+**Signing in.** Some servers with a `url` need you to sign in first. `zwans mcp` and new
+sessions say which; `zwans mcp login docs` opens your browser to do it, and the web UI has a
+*Sign in* button under *Activity*. Zwans never opens a browser otherwise, and refreshes the
+sign-in as it runs out. `zwans mcp logout docs` forgets it. A chat already open in the
+terminal uses a server that hadn't started only once it's reopened (`zwans --resume`). The
+browser has to be on the computer Zwans runs on.
+
+Zwans registers itself with the sign-in service where that's allowed. It publishes no client
+ID metadata document, so where only that, or neither, is accepted, register a client there
+yourself:
+
+```toml
+[mcp_servers.docs.oauth]
+client_id = "..."
+client_secret = "${DOCS_SECRET}"     # only if it came with one
+issuer = "https://auth.example.com"  # who it's registered with; it's sent nowhere else
+callback_port = 8976                 # only if you had to register http://127.0.0.1:8976/callback
+```
+
+A server given an `Authorization` header in the config is sent that, and is never signed in to.
+
 [Zands](https://github.com/SailmanSeeulater/Zands), a local news index, is one such server:
 news search, today's digest, and live data (weather, currencies, holidays, papers) from free
 public APIs. Its `call_api` fetches any public URL, so it asks each time; an `allow` rule for

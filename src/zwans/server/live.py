@@ -56,6 +56,8 @@ from zwans.loop import gate
 from zwans.looping import parse_loop, run_loop
 from zwans.mcp.apps import app_result
 from zwans.mcp.client import McpError
+from zwans.mcp.tokens import TokenStore
+from zwans.mcp.tools import login as mcp_login
 from zwans.mcp.tools import result_text
 from zwans.messages import ContentBlock, ImageBlock, TextBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest
@@ -89,6 +91,9 @@ MAX_ASIDES = 3  # side questions (/btw) answered at once in a session
 
 class Busy(Exception):
     """The session is already running a turn."""
+
+
+SKIPPED = "MCP server skipped: "
 
 
 class NeedsTrust(Exception):
@@ -134,6 +139,7 @@ class LiveSession:
         self._closing = False  # set by close(), so a steer left unread starts nothing
         # Subagents that commands started (command_runs.py), with each one's command.
         self.background: dict[asyncio.Task[None], str] = {}
+        self._logins: dict[str, asyncio.Task[None]] = {}  # sign-ins to MCP servers, by server
         # Side questions (/btw) being answered, by the id the client gave each.
         self._asides: dict[str, asyncio.Task[None]] = {}
         self._wakes = 0  # turns started by background jobs since the last message
@@ -424,9 +430,65 @@ class LiveSession:
                 if server == name and "model" in tool.visibility
             )
             servers.append(
-                {"name": name, "started": problem is None, "tools": tools, "problem": problem}
+                {
+                    "name": name,
+                    "started": problem is None,
+                    "tools": tools,
+                    "problem": problem,
+                    "sign_in": mcp.sign_in_state(name),  # "signed_in", "needed" or None
+                }
             )
         return servers
+
+    async def mcp_login(self, name: str) -> str | None:
+        """Start signing in to one of the session's MCP servers, because the person pressed the
+        button. Returns the page to open, or None when it's signed in to already, as from the
+        terminal, and only had to be started. Raises McpError."""
+        mcp, home = self.opened.mcp, self.opened.config.home
+        if mcp is None or name not in mcp.servers:
+            raise McpError(f"This session has no MCP server named {name}.")
+        ready = mcp.sign_in_state(name) == "signed_in" and name in mcp.problems
+        if ready and await self._start_mcp(name) is None:
+            return None
+        if (before := self._logins.pop(name, None)) is not None:
+            before.cancel()
+        signing_in = mcp_login(name, mcp.servers[name], mcp.env, TokenStore(home))
+        try:
+            page = await signing_in.begin()
+        except BaseException:
+            await signing_in.close()
+            raise
+
+        async def finish() -> None:
+            try:
+                await signing_in.finish()
+            finally:
+                await signing_in.close()
+            if name in mcp.problems and (problem := await self._start_mcp(name)) is not None:
+                raise McpError(problem)
+
+        task = asyncio.create_task(finish())
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        self._logins[name] = task
+        return page
+
+    async def mcp_login_done(self, name: str) -> None:
+        """Wait for a sign-in to end. Raises McpError when it didn't work."""
+        task = self._logins.get(name)
+        if task is None:
+            raise McpError(f"Nobody is signing in to {name}.")
+        await asyncio.wait([task])
+        if task.cancelled():
+            raise McpError("The sign-in was started again, or the session closed.")
+        await task
+
+    async def _start_mcp(self, name: str) -> str | None:
+        problem = await self.opened.start_mcp(name)
+        if problem is None:
+            about = tuple(f"{SKIPPED}{name}{end}" for end in (" ", ":"))
+            self.warnings = [w for w in self.warnings if not w.startswith(about)]
+            self._broadcast(self.status())
+        return problem
 
     def set_model(self, name: str) -> None:
         """Switch the model for the next turns. Raises Busy, or ConfigError when the model
@@ -648,9 +710,10 @@ class LiveSession:
         self.interrupt()
         if self.turn is not None:
             await asyncio.gather(self.turn, return_exceptions=True)
-        for work in [*self.background, *self._asides.values()]:
+        beside = [*self.background, *self._asides.values(), *self._logins.values()]
+        for work in beside:
             work.cancel()
-        await asyncio.gather(*self.background, *self._asides.values(), return_exceptions=True)
+        await asyncio.gather(*beside, return_exceptions=True)
         await asyncio.gather(*self._stopping, return_exceptions=True)
         if self.terminals is not None and not keep_terminal:
             await self.terminals.close(self.id)
@@ -1234,7 +1297,14 @@ class SessionHub:
         except BaseException:
             await opened.close()
             raise
-        warnings = [f"MCP server skipped: {problem}" for problem in problems]
+        warnings = [f"{SKIPPED}{problem}" for problem in problems]
+        if opened.mcp is not None:
+            states = [opened.mcp.sign_in_state(name) for name in opened.mcp.problems]
+            hint = ", or use Sign in under Activity."
+            warnings = [
+                warning + hint if state == "needed" else warning
+                for warning, state in zip(warnings, states, strict=True)
+            ]
         if opened.policy.untrusted is not None:
             warnings.append(
                 f"{opened.policy.untrusted} would loosen the policy or run hooks, but it isn't "

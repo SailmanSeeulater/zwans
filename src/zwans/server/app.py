@@ -46,6 +46,9 @@ the socket leaves the shell running until the session closes.
 An MCP app's view (mcp/apps.py) calls its server through POST /api/sessions/{id}/apps/call
 and /apps/read, which answer with the server's result.
 
+POST /api/sessions/{id}/mcp/login starts signing in to an MCP server (mcp/oauth.py) and
+answers with the page to open; /mcp/login/done answers once that's over.
+
 A request the session can't take gets {"type": "server_error", "message": "..."} back, to
 that client only.
 """
@@ -226,6 +229,10 @@ class AppCall(BaseModel):
 class AppRead(BaseModel):
     server: str
     uri: str
+
+
+class McpLogin(BaseModel):
+    server: str
 
 
 class OpenSession(BaseModel):
@@ -494,6 +501,24 @@ def create_app(settings: ServerSettings) -> FastAPI:
             return await _live(hub, session_id).app_read(body.server, body.uri)
         except McpError as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+    @api.post("/sessions/{session_id}/mcp/login")
+    async def mcp_login(session_id: str, body: McpLogin) -> dict[str, Any]:
+        """Start signing in to an MCP server: the page to open, or null when it's done
+        already."""
+        try:
+            return {"url": await _live(hub, session_id).mcp_login(body.server)}
+        except McpError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+    @api.post("/sessions/{session_id}/mcp/login/done")
+    async def mcp_login_done(session_id: str, body: McpLogin) -> dict[str, Any]:
+        """Answers once the person has signed in, or says why they couldn't."""
+        try:
+            await _live(hub, session_id).mcp_login_done(body.server)
+        except McpError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        return {"ok": True}
 
     @api.post("/sessions/{session_id}/model")
     async def set_model(session_id: str, body: ChooseModel) -> Message:

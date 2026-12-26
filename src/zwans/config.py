@@ -45,6 +45,20 @@ class ConfigError(Exception):
     pass
 
 
+class McpOAuthConfig(BaseModel):
+    """A client you registered yourself with the service an MCP server signs people in
+    through, for one that doesn't let Zwans register itself; see mcp/oauth.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str = Field(min_length=1)
+    client_secret: str = ""  # as "${NAME}", if it came with one
+    # Who the client is registered with. It's sent nowhere else, whatever the server says.
+    issuer: str | None = None
+    # For a service that takes only the exact address registered: http://127.0.0.1:<port>/callback
+    callback_port: int = Field(default=0, ge=0, le=65535)  # 0 is any free one
+
+
 class McpServerConfig(BaseModel):
     """One MCP server; see mcp/tools.py."""
 
@@ -55,12 +69,15 @@ class McpServerConfig(BaseModel):
     env: dict[str, str] = {}
     url: str | None = None  # or a server to reach over streamable HTTP
     headers: dict[str, str] = {}
+    oauth: McpOAuthConfig | None = None  # for a url whose sign-in needs a client of your own
     timeout: float = Field(default=120, gt=0)  # seconds a tool call may take
 
     @model_validator(mode="after")
     def _one_transport(self) -> Self:
         if (self.command is None) == (self.url is None):
             raise ValueError("set either command (for stdio) or url (for HTTP), not both")
+        if self.oauth is not None and self.url is None:
+            raise ValueError("oauth is for a server with a url")
         return self
 
 

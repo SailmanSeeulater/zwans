@@ -32,10 +32,12 @@ from zwans.followthrough import follow_through_for
 from zwans.goal import Goal
 from zwans.isolation import Isolation
 from zwans.lsp.servers import LanguageServers, server_specs
+from zwans.mcp.tokens import FOLDER as SIGN_INS
+from zwans.mcp.tokens import TokenStore, private_rules
 from zwans.mcp.tools import McpServers, McpTool
 from zwans.messages import Message
 from zwans.policy.engine import Approver, Permissions
-from zwans.policy.rules import LoadedPolicy, Mode, load_policy
+from zwans.policy.rules import Decision, LoadedPolicy, Mode, load_policy
 from zwans.pricing import CostMeter
 from zwans.prompt import MCP_MARK, chat_prompt, mcp_instructions, system_prompt
 from zwans.providers.base import Provider
@@ -179,6 +181,17 @@ class OpenedSession:
         if extra and MCP_MARK not in self.session.system:
             self.session.system += extra
         return tools, problems
+
+    async def start_mcp(self, name: str) -> str | None:
+        """Start one MCP server that hadn't started, now that it's signed in to, and offer its
+        tools from the next turn on. Returns why it still didn't start, if so."""
+        assert self.mcp is not None
+        tools, problem = await self.mcp.restart(name)
+        new = {tool.name for tool in tools}
+        # A new list: a turn that's running keeps the tools it began with.
+        kept = [tool for tool in self.session.tools if tool.name not in new]
+        self.session.tools = [*kept, *tools]
+        return problem
 
     async def close(self) -> None:
         if self.jobs is not None:
@@ -360,6 +373,7 @@ def open_session(
         root.mkdir(parents=True, exist_ok=True)
     loaded = policy_loader(root, config.home, mode)
     policy = loaded.policy
+    policy.rules[Decision.DENY] += private_rules(config.home, root)  # the MCP servers' tokens
     transcript = TranscriptWriter(config.home / "transcripts" / f"{info.id}.jsonl")
     if resume is not None and rewind is not None:
         # The transcript only grows, so it says where the conversation now ends; the web UI
@@ -374,7 +388,9 @@ def open_session(
     elif config.executor == "jail":
         executor = JailExecutor(root, spill_dir=spill_dir)
     elif config.executor == "seatbelt":
-        executor = SeatbeltExecutor(root, shell=config.shell, spill_dir=spill_dir)
+        executor = SeatbeltExecutor(
+            root, shell=config.shell, spill_dir=spill_dir, private=[config.home / SIGN_INS]
+        )
     else:
         executor = LocalExecutor(root, shell=config.shell, spill_dir=spill_dir)
     jobs = BackgroundJobs(executor)
@@ -482,7 +498,9 @@ def open_session(
     if chat:
         # A chat can run Python only where there's a sandbox to hold it: on a Mac.
         with contextlib.suppress(SeatbeltError):
-            tools.append(PythonTool(sandbox=SeatbeltExecutor(root, spill_dir=spill_dir)))
+            private = [config.home / SIGN_INS]
+            sandbox = SeatbeltExecutor(root, spill_dir=spill_dir, private=private)
+            tools.append(PythonTool(sandbox=sandbox))
     tools = [tool for tool in tools if tool.name not in config.disabled_tools]
     if config.tools_on_demand and not chat:  # a chat has only a few
         tools = with_search(tools, config.always_tools)
@@ -543,7 +561,8 @@ def open_session(
 
     mcp = None
     if config.mcp_servers and not chat:
-        mcp = McpServers(config.mcp_servers, root, env, config.home / "mcp-logs")
+        sign_ins = TokenStore(config.home)
+        mcp = McpServers(config.mcp_servers, root, env, config.home / "mcp-logs", sign_ins)
     return OpenedSession(
         config=config,
         info=info,

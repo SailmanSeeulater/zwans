@@ -337,7 +337,14 @@ export interface SessionEnvironment {
   model: string;
   local: boolean;
   mode: string;
-  mcp: { name: string; started: boolean; tools: string[]; problem: string | null }[];
+  mcp: {
+    name: string;
+    started: boolean;
+    tools: string[];
+    problem: string | null;
+    /** "needed": the person has to sign in to it. Null when it never asked. */
+    sign_in: "signed_in" | "needed" | null;
+  }[];
   tools: { name: string; deferred: boolean }[];
   terminal: boolean;
 }
