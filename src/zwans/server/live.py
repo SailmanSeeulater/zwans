@@ -520,7 +520,9 @@ class LiveSession:
         url = following.shipped_by(self.opened.config.home, self.id)
         if not url:
             return None
-        return {"url": url, "consent": following.consent(branch, following.checks(self.opened))}
+        allowed = following.consent(branch, following.checks(self.opened))
+        limits = f"{following.DEFAULT_ROUNDS} rounds and ${following.DEFAULT_BUDGET:g} at most."
+        return {"url": url, "consent": f"{allowed} {limits}"}
 
     async def ship(
         self, branch: str, title: str, body: str, push: bool, pull_request: bool

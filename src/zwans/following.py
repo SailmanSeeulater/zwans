@@ -57,6 +57,7 @@ from zwans.pulls import (
     listed,
     named,
     quoted,
+    shortened,
     visible,
 )
 from zwans.runtime import OpenedSession
@@ -367,7 +368,7 @@ class Follower:
             try:
                 view = await self.pull.view()
                 if view.state != "OPEN":
-                    raise Halt(view.state.lower(), f"#{view.number} was {view.state.lower()}.")
+                    raise Halt(view.state.lower(), f"It was {view.state.lower()}.")
                 pending = view.named("pending")
                 # They're read when something was written, and before calling it done.
                 if view.updated != read or not pending:
@@ -444,7 +445,7 @@ class Follower:
         if view.conflicts:
             left.append(f"it conflicts with {view.base}")
         if left:
-            raise Halt("needs you", f"#{view.number} needs you: {', and '.join(left)}.")
+            raise Halt("needs you", f"It needs you: {', and '.join(left)}.")
         green = "is green" if view.checks else "has no checks"
         if self.on_base:
             names = listed(self.on_base)
@@ -453,7 +454,7 @@ class Follower:
             "CHANGES_REQUESTED": " A reviewer asked for changes and hasn't looked again yet.",
             "REVIEW_REQUIRED": " It still needs a review.",
         }.get(view.decision, "")
-        raise Halt("green", f"#{view.number} {green}, with nothing left to answer.{review}")
+        raise Halt("green", f"It {green}, with nothing left to answer.{review}")
 
     def _waiting_for(self, view: View, asks: list[Comment], finished: bool) -> str:
         if pending := view.named("pending"):
@@ -551,9 +552,7 @@ class Follower:
         self._say("working", round_.why)
         self._taint()
         material = _material(failures, more, asks)
-        head = f'{TAG}name="pull request {self.pull.number}, round {round_.number}.txt" '
-        head += f'kind="text" size="{len(material.encode())}" path="{self.pull.url}">'
-        attached = TextBlock(text=f"{head}\n{material}\n</attachment>")
+        attached = _attached(f"pull request {self.pull.number}, round {round_.number}", material)
         await self._turn(self.session.send(self._prompt(round_, len(names)), attached=[attached]))
         await self._deliver()
 
@@ -692,7 +691,9 @@ class Follower:
                     raise Halt("check", "The project's checks still fail after its fix.")
                 fixes += 1
                 self._say("working", round_.why)
-                await self._turn(self.session.send(problem))
+                message, output = problem
+                attached = _attached("the check's output", output)
+                await self._turn(self.session.send(message, attached=[attached]))
                 continue
             if await branch.at() == branch.head and await branch.catch_up():
                 continue  # others' commits came in, so check the two together
@@ -705,6 +706,7 @@ class Follower:
                 await branch.commit(left, self._message(round_))
             commit = self.record.pushed = await branch.push()
             self.progress.pushed.append(Pushed(commit=commit[:7], files=paths, why=round_.why))
+            self._say("watching", "waiting for CI to start")
             break
         self.record.handled += [answer.id for answer in round_.answers]
         self.progress.answers += round_.answers
@@ -732,8 +734,9 @@ class Follower:
             raise Halt("look", f"{named(key)} now holds what looks like a key: look at it first.")
         return paths
 
-    async def _checked(self, paths: list[str]) -> str:
-        """Run the project's checks. Returns what to tell the model, or "" when they pass."""
+    async def _checked(self, paths: list[str]) -> tuple[str, str] | None:
+        """Run the project's checks. Returns what to tell the model, and what they printed,
+        or None when they pass."""
         assert self.branch is not None
         for path in paths:
             try:
@@ -741,7 +744,7 @@ class Follower:
             except (OSError, UnicodeDecodeError):
                 continue  # deleted, or not text
             if found := await syntax.problem(path, text):
-                return f"{named(path, 200)} doesn't parse, so nothing was pushed:\n{quoted(found)}"
+                return f"{named(path, 200)} doesn't parse, so nothing was pushed.", quoted(found)
         ran = 0
         for command in self.checks:
             result = await self.opened.executor.run_shell(command, CHECK_TIMEOUT)
@@ -753,14 +756,12 @@ class Follower:
             none = not self.spec.check and "pytest" in command and result.exit_code == NO_TESTS
             if result.timed_out or (result.exit_code != 0 and not none):
                 how = "timed out" if result.timed_out else f"exit code {result.exit_code}"
-                output = quoted(result.output.strip()[-OUTPUT_CHARS:])
-                return (
-                    f"I ran `{command}` before pushing, and it fails ({how}), so nothing was "
-                    f"pushed. Fix that too. Its output:\n{output}"
-                )
+                message = f"I ran `{command}` before pushing, and it fails ({how}), so nothing was "
+                message += "pushed. Fix that too. The end of its output is attached."
+                return message, quoted(result.output.strip()[-OUTPUT_CHARS:])
         if self.checks and not ran:
             raise Halt("check", "None of the project's tests can run here. Name a check to run.")
-        return ""
+        return None
 
     # -- words
 
@@ -829,7 +830,7 @@ class Follower:
             parts.append("\n".join(["Replies you could post", *lines]))
         if self.others:
             lines = [
-                f"- {named(c.author)}: {named(visible(c.body), 100)}\n  {c.url}"
+                f"- {named(c.author)}: {shortened(visible(c.body), 100)}\n  {c.url}"
                 for c in self.others[:MOST_LISTED]
             ]
             if len(self.others) > MOST_LISTED:
@@ -855,9 +856,17 @@ def consent(branch: str, commands: list[str]) -> str:
     runs = " and ".join(f"`{command}`" for command in commands)
     first = f"once {runs} passes" if commands else "once the files parse, as it found no tests"
     return (
-        f"Zwans fixes what CI and reviewers find, and commits and pushes those fixes to {branch}, "
-        f"{first}. It never merges or replies, and your permission mode still applies."
+        "Zwans fixes what CI and reviewers find, and commits and pushes those fixes to the "
+        f"branch {branch}, {first}. It never merges or replies, and your permission mode still "
+        "applies."
     )
+
+
+def _attached(name: str, text: str) -> TextBlock:
+    """Text that goes with a prompt as a file does, so the page shows its name and not all of
+    it."""
+    head = f'{TAG}name="{name}.txt" kind="text" size="{len(text.encode())}" path="{name}">'
+    return TextBlock(text=f"{head}\n{text}\n</attachment>")
 
 
 def _material(failures: list[Failure], more: list[str], asks: list[Comment]) -> str:

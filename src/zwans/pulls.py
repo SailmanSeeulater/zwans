@@ -389,7 +389,12 @@ def plain(text: str) -> str:
 
 def named(text: str, most: int = 60) -> str:
     """A stranger's name for something (a check, a title) on one short line."""
-    line = " ".join(FRAMING.sub("&lt;", plain(text)).replace("`", "'").split())
+    return shortened(FRAMING.sub("&lt;", plain(text)).replace("`", "'"), most)
+
+
+def shortened(text: str, most: int) -> str:
+    """Strangers' text on one short line, for the person."""
+    line = " ".join(plain(text).split())
     return line if len(line) <= most else line[: most - 1] + "…"
 
 

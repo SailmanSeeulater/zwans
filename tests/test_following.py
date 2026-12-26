@@ -737,7 +737,7 @@ def test_the_command_says_what_it_may_do_and_carries_on_in_the_same_session(cli:
     done = invoke(cli, write("app.txt", "fixed\n"), say("Fixed."), options=("--mode", "auto"))
     assert done.exit_code == 0, done.output
     said = " ".join(done.output.split())
-    assert "commits and pushes those fixes to fix, once `grep -q fixed app.txt` passes" in said
+    assert "pushes those fixes to the branch fix, once `grep -q fixed app.txt` passes" in said
     assert "It never merges or replies, and your permission mode still applies." in said
     assert "[PR #7: fix test]" in said and "is green, with nothing left to answer" in said
     record = following.load(cli.home, "o-r-7")
@@ -826,7 +826,8 @@ def test_shipping_offers_to_follow_and_the_same_session_does(world: World) -> No
         shipped = page.post("ship", branch="fix", title="Add b")
         assert shipped.json()["url"] == URL, shipped.text
         offer = page.client.get(f"/api/sessions/{page.id}/git").json()["pr"]
-        assert offer["url"] == URL and "commits and pushes those fixes to fix" in offer["consent"]
+        assert offer["url"] == URL and "fixes to the branch fix" in offer["consent"]
+        assert "5 rounds and $2 at most." in offer["consent"]
 
         assert page.post("follow", number=7, check=PASSES).status_code == 200
         assert page.post("follow", number=7).status_code == 409
