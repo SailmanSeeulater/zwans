@@ -101,6 +101,24 @@ describe("buildTurns", () => {
     expect(waitingCalls(turns).map((c) => c.id)).toEqual(["c2"]);
   });
 
+  it("shows what the reviewer let through, and leaves a question to say its own", () => {
+    const call = (id: string, decision: string): RawEvent[] => [
+      { type: "tool_call_requested", call_id: id, name: "Bash", args: { command: "npm install" } },
+      { type: "permission_reviewed", call_id: id, decision, reason: "Installs the project's packages" },
+    ];
+    const [turn] = buildTurns([
+      { type: "turn_started", prompt: "Run the tests" },
+      ...call("c1", "allow"),
+      { type: "usage_updated", input_tokens: 900, output_tokens: 20, purpose: "review" },
+      ...call("c2", "ask"),
+      { type: "permission_requested", call_id: "c2", reason: "It publishes", rules: [] },
+    ]);
+    const permissions = turn!.items.map((item) => (item.kind === "tool" ? item.call.permission : undefined));
+    expect(permissions[0]).toMatchObject({ state: "reviewed", reason: "Installs the project's packages" });
+    expect(permissions[1]).toMatchObject({ state: "asking", reason: "It publishes" });
+    expect(turn!.modelCalls).toBe(0);
+  });
+
   it("stops waiting on a permission question once its turn has ended", () => {
     const asking: RawEvent[] = [
       { type: "turn_started", prompt: "Push it." },
@@ -226,7 +244,7 @@ describe("nextSteps", () => {
   const ended = { type: "turn_ended", stop_reason: "end_turn" };
   it("offers what the last turn suggested, until another turn starts", () => {
     const suggested = { type: "suggested", prompts: ["Run the tests", "Commit this"] };
-    const usage = { type: "usage_updated", input_tokens: 1, output_tokens: 1, purpose: "title" };
+    const usage = { type: "usage_updated", input_tokens: 1, output_tokens: 1, purpose: "review" };
     const aside = { ...usage, purpose: "aside" };
     expect(buildTurns([{ type: "turn_started", prompt: "x" }, aside])[0]!.modelCalls).toBe(0);
     expect(nextSteps([{ type: "turn_started", prompt: "Fix it" }, ended, suggested, usage])).toEqual([

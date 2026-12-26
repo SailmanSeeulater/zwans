@@ -66,6 +66,8 @@ LATER_COLUMNS = {
     # The call a run with nobody there stopped at (waiting.py), the same way.
     "waiting": "TEXT NOT NULL DEFAULT ''",
     "tainted": "INTEGER NOT NULL DEFAULT 0",  # whether it has read untrusted content
+    # What the person typed (Session.said), as JSON; '' for nothing, or from before it was.
+    "said": "TEXT NOT NULL DEFAULT ''",
 }
 TITLE_CHARS = 80
 
@@ -131,6 +133,7 @@ class SessionInfo:
     study: dict[str, Any] | None = None  # and its study, as Study.as_dict() did
     waiting: dict[str, Any] | None = None  # what it waits for, as Waiting.as_dict() did
     tainted: bool = False  # it has read untrusted content, so commands are held to more
+    said: list[tuple[int, str]] = field(default_factory=list)  # typed by the person, by turn
 
     @property
     def label(self) -> str:
@@ -284,6 +287,12 @@ class SessionStore:
         with self._db:
             self._db.execute("UPDATE sessions SET tainted = 1 WHERE id = ?", (session_id,))
 
+    def set_said(self, session_id: str, said: Sequence[tuple[int, str]]) -> None:
+        """Save what the person has typed, which auto mode's reviewer goes by."""
+        text = json.dumps(list(said)) if said else ""
+        with self._db:
+            self._db.execute("UPDATE sessions SET said = ? WHERE id = ?", (text, session_id))
+
     def set_model(self, session_id: str, model: str) -> None:
         """Record a /model switch, so resuming the session uses the new model."""
         with self._db:
@@ -415,6 +424,7 @@ class SessionRecorder:
         self._saved = saved  # how many of session.messages are already in the database
         permissions = session.permissions
         self._tainted = permissions is not None and permissions.tainted  # as it's saved
+        self._said = list(session.said)
 
     def on_event(self, event: Event) -> None:
         if isinstance(event, TurnStarted):
@@ -438,6 +448,9 @@ class SessionRecorder:
         if permissions is not None and permissions.tainted and not self._tainted:
             self.store.set_tainted(self.session_id)
             self._tainted = True
+        if self.session.said != self._said:
+            self._said = list(self.session.said)
+            self.store.set_said(self.session_id, self._said)
         # Saved as the turn starts and after each model call, not only as it ends, so a turn
         # that Zwans was killed in the middle of still counts, and so does what it cost.
         if isinstance(event, TurnStarted | UsageUpdated | TurnEnded):
@@ -511,4 +524,5 @@ def _info(row: sqlite3.Row) -> SessionInfo:
         study=json.loads(row["study"]) if row["study"] else None,
         waiting=json.loads(row["waiting"]) if row["waiting"] else None,
         tainted=bool(row["tainted"]),
+        said=[(int(turn), str(text)) for turn, text in json.loads(row["said"] or "[]")],
     )

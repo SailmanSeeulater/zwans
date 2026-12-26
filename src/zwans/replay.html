@@ -255,11 +255,17 @@ footer a { color: inherit; }
         c._chip = el("span", "chip asking", "asking"); c.querySelector("summary").appendChild(c._chip);
         break;
       }
+      case "permission_reviewed": {
+        var seen = cards[f.call_id]; if (!seen || f.decision !== "allow") break;
+        seen._chip = el("span", "chip allowed", "reviewed"); seen._chip.title = f.reason || "";
+        seen.querySelector("summary").appendChild(seen._chip);
+        break;
+      }
       case "permission_resolved":
       case "permission_denied": {
         var card = cards[f.call_id]; if (!card) break;
         var yes = f.type === "permission_resolved" && f.allowed !== false;
-        var label = f.type === "permission_denied" ? "denied by policy" : yes ? "allowed" : "declined";
+        var label = f.type === "permission_denied" ? (/^The reviewer: /.test(f.reason) ? "refused by the reviewer" : "denied by policy") : yes ? "allowed" : "declined";
         if (!card._chip) { card._chip = el("span", "chip"); card.querySelector("summary").appendChild(card._chip); }
         card._chip.className = "chip " + (yes ? "allowed" : "no");
         card._chip.textContent = label;

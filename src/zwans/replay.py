@@ -26,6 +26,7 @@ SHOWN = {
     "permission_requested",
     "permission_resolved",
     "permission_denied",
+    "permission_reviewed",
     "steered",
     "loop_checked",
     "loop_ended",

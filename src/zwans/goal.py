@@ -230,6 +230,7 @@ async def run_goal(session: "Session") -> str:
     if goal.status != "active":
         return goal.status
     first = goal.rounds_used
+    session.hear(f"/goal {goal.objective}")
     try:
         while goal.rounds_used < first + goal.max_rounds:
             goal.rounds_used += 1
