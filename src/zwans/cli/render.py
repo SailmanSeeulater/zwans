@@ -18,6 +18,7 @@ from zwans.events import (
     ContextCompacted,
     Error,
     Event,
+    FollowChanged,
     GoalChanged,
     HookReported,
     JobFinished,
@@ -164,6 +165,11 @@ class Renderer:
                 self._line(f"[loop: {detail}]", fg="green" if reason == "passed" else "yellow")
             case GoalChanged(detail=detail) if detail:
                 self._line(f"[goal: {_first_line(detail)}]", dim=True)
+            case FollowChanged(number=number, state=state, line=line, reason=reason):
+                good = reason in ("green", "merged")
+                style = {"asking": "yellow", "ended": "green" if good else "yellow"}
+                fg = style.get(state)
+                self._line(f"[PR #{number}: {_first_line(line)}]", fg=fg, dim=fg is None)
             case StudyChanged(step=step, study=study):
                 self._line(f"[study: {study_line(step, study)}]", dim=True)
             case ContextCompacted(tokens_before=before, tokens_after=after):

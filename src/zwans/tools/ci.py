@@ -42,6 +42,10 @@ LIST_FIELDS = "databaseId,status,conclusion,workflowName,displayTitle,headSha,ev
 VIEW_FIELDS = "jobs,conclusion,status,url,workflowName,displayTitle,headSha,headBranch,event"
 
 
+class SignedOut(ToolError):
+    """gh has no login for GitHub, so asking again won't help."""
+
+
 def available() -> bool:
     return shutil.which("gh") is not None
 
@@ -172,7 +176,7 @@ def _gh_problem(message: str) -> ToolError:
             "look at. Pass run as a run's URL instead."
         )
     if "gh auth login" in lower or "not logged in" in lower or "authentication" in lower:
-        return ToolError(f"gh isn't logged in to GitHub: {message}")
+        return SignedOut(f"gh isn't logged in to GitHub: {message}")
     if (
         "no git remote" in lower
         or "none of the git remotes" in lower
@@ -324,6 +328,41 @@ def _step_text(lines: list[str]) -> list[str]:
     return out
 
 
+def failed_steps(job: dict[str, Any], own: list[StepLog]) -> list[tuple[str, list[str]]]:
+    """Each failed step of a job: its heading, and its part of the job's own logs. When no
+    step failed but the job did, every step there's a log for."""
+    steps = [s for s in job.get("steps") or [] if s.get("conclusion") in FAILED]
+    if not steps:
+        return [(f'Step "{log.step}":', log.lines) for log in own]
+    step_names = {str(s.get("name")) for s in steps}
+    found = []
+    for step in steps:
+        matched = [log for log in own if log.step == step.get("name")]
+        joined = [line for log in matched for line in log.lines]
+        if not matched and len(steps) == 1:
+            # gh can't always tell the steps apart ("UNKNOWN STEP") and gives the whole
+            # job's log: the failed step's part of it is cut out.
+            whole = [line for log in own if log.step not in step_names for line in log.lines]
+            joined = failed_section(whole, str(step.get("name")))
+        found.append((f'Failed step {step.get("number", "?")}: "{step.get("name")}"', joined))
+    return found
+
+
+def job_lines(job: dict[str, Any], own: list[StepLog], log_problem: str = "") -> list[str]:
+    """A failed job for a reader: its failed steps, each with the end of its log. `own` are
+    the job's logs."""
+    lines = [f'Job "{job.get("name", "")}": {job.get("conclusion") or job.get("status")}']
+    if not any(s.get("conclusion") in FAILED for s in job.get("steps") or []):
+        lines.append("  No step failed; the job itself did.")
+    for heading, log in failed_steps(job, own):
+        lines.append(f"  {heading}")
+        if log:
+            lines += _step_text(log)
+        elif not log_problem:
+            lines.append("    (no log for this step)")
+    return lines
+
+
 def _report(
     run_id: str,
     view: dict[str, Any],
@@ -368,29 +407,7 @@ def _report(
 
     for job in failed:
         name = str(job.get("name", ""))
-        lines += ["", f'Job "{name}": {job.get("conclusion") or job.get("status")}']
-        steps = [s for s in job.get("steps") or [] if s.get("conclusion") in FAILED]
-        if not steps:
-            lines.append("  No step failed; the job itself did.")
-        own = [log for log in logs if log.job == name]
-        step_names = {str(s.get("name")) for s in steps}
-        for step in steps:
-            lines.append(f'  Failed step {step.get("number", "?")}: "{step.get("name")}"')
-            matched = [log for log in own if log.step == step.get("name")]
-            joined = [line for log in matched for line in log.lines]
-            if not matched and len(steps) == 1:
-                # gh can't always tell the steps apart ("UNKNOWN STEP") and gives the whole
-                # job's log: the failed step's part of it is cut out.
-                whole = [line for log in own if log.step not in step_names for line in log.lines]
-                joined = failed_section(whole, str(step.get("name")))
-            if joined:
-                lines += _step_text(joined)
-            elif not log_problem:
-                lines.append("    (no log for this step)")
-        if not steps:
-            for log in own:
-                lines.append(f'  Step "{log.step}":')
-                lines += _step_text(log.lines)
+        lines += ["", *job_lines(job, [log for log in logs if log.job == name], log_problem)]
 
     text = "\n".join(lines)
     if len(text) > MAX_OUTPUT:

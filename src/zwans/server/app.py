@@ -17,6 +17,7 @@ running or waits for an answer. A client may send:
     {"type": "goal", "argument": "..."}   (/goal: an objective, pause, resume, clear, rounds <n>)
     {"type": "study", "argument": "..."}  (/study: a topic to learn properly)
     {"type": "study_keep"}                (keep what it learned as a guide for later sessions)
+    {"type": "follow_stop"}               (stop following its pull request, or put the end away)
     {"type": "budget", "dollars": "2"}    (the spending cap; "off" clears it)
     {"type": "plan", "on": true, "task": "..."}   (plan mode; the task is optional)
     {"type": "go"}                        (approve the plan: plan mode off, carry it out)
@@ -106,12 +107,19 @@ from zwans.executor.background import JobError
 from zwans.executor.docker import DockerError
 from zwans.executor.local import OutsideWorkspaceError
 from zwans.ext.agents import agent_folders, find_agents
+from zwans.following import (
+    DEFAULT_BUDGET,
+    DEFAULT_EVERY,
+    DEFAULT_ROUNDS,
+    FollowSpec,
+)
 from zwans.goal import GoalError
 from zwans.images import ImageError, image_block, media_type
 from zwans.mcp.client import McpError
 from zwans.messages import ContentBlock, ImageBlock, ToolResultBlock
 from zwans.policy.rules import Mode, PolicyError
 from zwans.providers.catalog import canonical, list_all, pick_local, register_prices, resolve
+from zwans.pull_branch import FollowError
 from zwans.races import RaceError
 from zwans.redo import RedoError
 from zwans.room import AgentSpec, RoomError
@@ -189,6 +197,14 @@ class Ship(BaseModel):
     body: str = ""
     push: bool = True
     pull_request: bool = True
+
+
+class Follow(BaseModel):
+    number: int | None = None  # the current branch's pull request when left out
+    rounds: int = DEFAULT_ROUNDS
+    budget: float = DEFAULT_BUDGET
+    every: float = DEFAULT_EVERY
+    check: str = ""
 
 
 class KeepResult(BaseModel):
@@ -600,6 +616,19 @@ def create_app(settings: ServerSettings) -> FastAPI:
         except shipping.ShipError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         return shipped.as_json()
+
+    @api.post("/sessions/{session_id}/follow")
+    async def session_follow(session_id: str, body: Follow) -> Message:
+        """Follow a pull request: fix what CI and reviewers find, and push it."""
+        live = _live(hub, session_id)
+        spec = FollowSpec(body.rounds, body.budget, body.every, body.check)
+        try:
+            await live.follow(body.number, spec)
+        except Busy as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except FollowError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return live.status()
 
     @api.get("/sessions/{session_id}/changes")
     async def session_changes(session_id: str) -> dict[str, Any]:
@@ -1152,6 +1181,8 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
             return "No question is waiting for an answer."
     elif kind == "interrupt":
         live.interrupt()
+    elif kind == "follow_stop":
+        live.stop_following()
     elif kind == "aside":
         try:
             live.aside(str(message.get("id", "")), str(message.get("text", "")))
