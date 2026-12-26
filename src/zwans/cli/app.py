@@ -28,6 +28,7 @@ from zwans.cli.copies import session_app
 from zwans.cli.evals import eval_app
 from zwans.cli.input import MENTIONED, Command, Composer, echoing, expand_mentions
 from zwans.cli.mcp_check import check_servers
+from zwans.cli.pr import pr_app
 from zwans.cli.race import race
 from zwans.cli.render import Renderer
 from zwans.cli.room import room
@@ -57,6 +58,7 @@ app = typer.Typer(add_completion=False)
 app.add_typer(eval_app, name="eval")
 app.add_typer(session_app, name="session")
 app.add_typer(schedule_app, name="schedule")
+app.add_typer(pr_app, name="pr")
 app.command()(serve)
 app.command()(room)
 app.command()(race)

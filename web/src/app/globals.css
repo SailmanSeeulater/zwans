@@ -5702,6 +5702,31 @@ td.wf-time {
   }
 }
 
+.ship-follow {
+  margin: 10px 0 12px;
+}
+.ship-follow p {
+  margin: 6px 0 0;
+}
+
+/* -- following a pull request: a plan-bar, whose summary folds out under it */
+.follow-summary {
+  flex: 1 1 100%;
+  font-size: 12.5px;
+}
+.follow-summary summary {
+  cursor: pointer;
+  color: var(--ink-2);
+}
+.follow-summary pre {
+  margin: 6px 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
 /* -- plan mode */
 .plan-bar {
   display: flex;

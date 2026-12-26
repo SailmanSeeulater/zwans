@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ExternalLink, GitBranch, GitPullRequest, Loader2, X } from "lucide-react";
+import { Check, ExternalLink, Eye, GitBranch, GitPullRequest, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, type GitInfo, type Shipped } from "@/lib/api";
 import { CommandLine } from "./CommandLine";
@@ -67,6 +67,45 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
     }
   };
 
+  const opened = done?.url;
+  useEffect(() => {
+    // Now that there's a pull request, what following it would do.
+    if (!opened) return;
+    let current = true;
+    api<GitInfo>(`/api/sessions/${encodeURIComponent(sessionId)}/git`)
+      .then((found) => current && setInfo(found))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [opened, sessionId]);
+
+  const follow = async () => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const number = Number(info?.pr?.url.split("/").pop());
+      await api(`/api/sessions/${encodeURIComponent(sessionId)}/follow`, {
+        method: "POST",
+        body: JSON.stringify({ number }),
+      });
+      onClose();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const followIt = info?.pr && (
+    <div className="ship-follow">
+      <button className="button" onClick={() => void follow()} disabled={busy} type="button">
+        <Eye size={13} aria-hidden="true" /> Follow {done ? "it" : `#${info.pr.url.split("/").pop()}`}
+      </button>
+      <p className="muted small">{info.pr.consent}</p>
+    </div>
+  );
+
   const state = info?.state;
   const files = info?.files ?? [];
   const canPr = Boolean(state?.remote && state.github && state.gh);
@@ -94,6 +133,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
         </p>
       )}
       {state && !state.repo && <p className="muted small">{state.problem}</p>}
+      {!done && followIt}
       {done ? (
         <div className="ship-done" role="status">
           <ul className="ship-steps">
@@ -109,6 +149,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
               <ExternalLink size={13} aria-hidden="true" /> Open the pull request
             </a>
           )}
+          {followIt}
         </div>
       ) : (
         state?.repo && (

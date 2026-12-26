@@ -196,6 +196,23 @@ export interface GitInfo {
   };
   draft?: { branch: string; title: string; body: string };
   files?: FileChange[];
+  /** The pull request this session opened, and what following it allows Zwans to do. */
+  pr?: { url: string; consent: string } | null;
+}
+
+/** Where following a pull request stands (src/zwans/following.py). */
+export interface FollowInfo {
+  url: string;
+  number: number;
+  state: "watching" | "working" | "asking" | "ended";
+  line: string;
+  round: number;
+  rounds: number;
+  dollars: number;
+  /** Why it ended: "green", "merged", "stuck", ...; "" while it follows. */
+  reason: string;
+  /** What was done and what's left, once it ended. */
+  summary: string;
 }
 
 export interface Shipped {
@@ -277,6 +294,8 @@ export interface SessionStatus {
   goal?: GoalInfo | null;
   /** What it's learning, or has (/study); null for nothing. */
   study?: StudyInfo | null;
+  /** The pull request it's following, or how that ended; null for none. */
+  follow?: FollowInfo | null;
   /** The agent type the session works as (/agent), and the ones it could. */
   agent?: string | null;
   agents?: { name: string; description: string }[];

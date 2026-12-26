@@ -62,6 +62,7 @@ import { TodoList } from "./TodoList";
 import { ChangesPanel } from "./ChangesPanel";
 import { PlanBar } from "./PlanBar";
 import { hasPlan } from "@/lib/planning";
+import { FollowBar } from "./FollowBar";
 import { GoalBar } from "./GoalBar";
 import { describeGoal } from "@/lib/goal";
 import { followAfterScroll } from "@/lib/scrolling";
@@ -1152,6 +1153,9 @@ export function SessionView() {
               onKeep={() => send({ type: "study_keep" })}
               onDismiss={() => setShelved(status.study?.topic ?? null)}
             />
+          )}
+          {status?.follow && (
+            <FollowBar follow={status.follow} ready={connection === "open"} onStop={() => send({ type: "follow_stop" })} />
           )}
           {(status?.background?.length ?? 0) > 0 && (
             <div className="loop-chip" role="status">

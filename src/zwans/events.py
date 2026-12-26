@@ -261,6 +261,21 @@ class GoalChanged(_Event):
     detail: str = ""
 
 
+class FollowChanged(_Event):
+    """Where following a pull request (following.py) stands now. `line` is for people."""
+
+    type: Literal["follow_changed"] = "follow_changed"
+    url: str
+    number: int
+    state: str  # "watching", "working", "asking" (for the person's OK) or "ended"
+    line: str
+    round: int = 0
+    rounds: int = 0
+    dollars: float = 0.0  # spent on it so far
+    reason: str = ""  # why it ended: "green", "merged", "closed", "stuck", ...
+    summary: str = ""  # what was done and what's left, once it ended
+
+
 class AgentChanged(_Event):
     """The session's agent changed (primary.py): `name` is the agent type now on, or None
     for none."""
@@ -299,6 +314,7 @@ type Event = (
     | PlanModeChanged
     | GoalChanged
     | StudyChanged
+    | FollowChanged
     | AgentChanged
     | Error
 )
