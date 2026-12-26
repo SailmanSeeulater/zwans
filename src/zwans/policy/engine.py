@@ -8,6 +8,7 @@ planted for the model. A refusal goes back to the model as a tool error that say
 import asyncio
 import glob
 import itertools
+import posixpath
 import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -142,6 +143,38 @@ class _Reader:
 
 
 _READER = _Reader()
+
+
+def names_private_place(word: str, root: Path | None) -> bool:
+    """Whether a word of a call names your home folder, anything hidden in it (~/.ssh, ~/.aws,
+    ~/.zwans) or your keychains, or a folder or pattern that takes them in. Told from the
+    spelling alone, so it says yes to some harmless ones: that costs a question."""
+    word = re.sub(r"^(~\w*|\$HOME)(?=/|$)", lambda _: Path.home().as_posix(), word)
+    project = _parts(root.as_posix()) if root is not None else ()
+    if not Path(word).is_absolute():
+        if root is None:
+            return False
+        word = f"{root.as_posix()}/{word}"
+    named = _parts(word)
+    for home in {_parts(Path.home().as_posix()), _parts(Path.home().resolve().as_posix())}:
+        if project and named[: len(project)] == project and home[: len(project)] != project:
+            continue  # in the project, which doesn't hold your home, even if it's hidden there
+        if not _meet(home, named):
+            continue
+        rest = named[len(home) :]
+        if not rest or rest[0][0] in ".*?[" or _meet(("library", "keychains"), rest):
+            return True
+    return False
+
+
+def _meet(place: tuple[str, ...], named: tuple[str, ...]) -> bool:
+    """Whether what's named, a pattern perhaps, is the place, something in it or around it."""
+    return all(fnmatchcase(at, spelled) for at, spelled in zip(place, named, strict=False))
+
+
+def _parts(path: str) -> tuple[str, ...]:
+    """A path's folders, without `.` and `..`, in one case: on a Mac /users is /Users."""
+    return tuple(part for part in posixpath.normpath(path).casefold().split("/") if part)
 
 
 @dataclass
@@ -421,7 +454,8 @@ class Permissions:
 
     def _names_a_covered_file(self, value: Any) -> bool:
         """Whether any text in a call names a file that a deny or ask rule covers, or a link
-        out of the workspace, whatever the call does with it. `curl -o .git/config` is judged
+        out of the workspace, or a private place of yours (`names_private_place`), whatever
+        the call does with it. `curl -o .git/config` is judged
         by its network use, as nothing says curl writes there: the person can see that it
         does, and the reviewer isn't to be the one to decide."""
         if isinstance(value, dict):
@@ -430,11 +464,11 @@ class Permissions:
             return any(self._names_a_covered_file(part) for part in value)
         if not isinstance(value, str):
             return False
-        for word in set(NOT_IN_PATHS.split(value)):
+        for word in set(NOT_IN_PATHS.split(value.replace("${HOME}", "$HOME"))):
             if not word:
                 continue
             word = re.sub("^/+", "/", word)  # a URL's //host/path, or a path spelled so
-            if self._leaves_by_link(word):
+            if self._leaves_by_link(word) or names_private_place(word, self.root):
                 return True
             path = self._rule_path(word)
             # The whole project holds .git/, so naming it says nothing about writing there.

@@ -144,7 +144,8 @@ file's text) isn't counted as yours either.
 
 **Some questions are never its to answer.** What an `ask` rule covers, a change to `.git/` or
 `.zwans/`, and a link leading out of the workspace always come to you, and so does a call that
-names a file one of your rules covers, whatever it does with it. So to be asked about something
+names a file one of your rules covers, or your home folder or anything hidden in it (`~/.ssh`,
+`~/.aws`, `~/.zwans`), whatever it does with it. So to be asked about something
 every time, write a rule:
 
 ```toml
