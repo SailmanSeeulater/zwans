@@ -780,7 +780,7 @@ def test_the_web_ui_signs_in_and_the_session_gets_the_tools(
         session = server.new_session(FakeProvider([]))
         status = client.get(f"/api/sessions/{session}", headers=AUTH).json()
         [warning] = status["warnings"]
-        assert warning.endswith("zwans mcp login docs, or use Sign in under Activity.")
+        assert warning.endswith("docs needs you to sign in. Sign in under Activity.")
         assert environment(server, session)["mcp"][0]["sign_in"] == "needed"
         assert fake.asked == []  # opening the session opened no browser
         bare = client.post(f"/api/sessions/{session}/mcp/login", json={"server": "docs"})

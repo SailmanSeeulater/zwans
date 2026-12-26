@@ -1434,12 +1434,11 @@ class SessionHub:
             raise
         warnings = [f"{SKIPPED}{problem}" for problem in problems]
         if opened.mcp is not None:
-            states = [opened.mcp.sign_in_state(name) for name in opened.mcp.problems]
-            hint = ", or use Sign in under Activity."
-            warnings = [
-                warning + hint if state == "needed" else warning
-                for warning, state in zip(warnings, states, strict=True)
-            ]
+            for name, problem in opened.mcp.problems.items():
+                if opened.mcp.sign_in_state(name) == "needed" and problem in problems:
+                    # The page has a button for it, so the command to run is left out.
+                    hint = f"{SKIPPED}{name} needs you to sign in. Sign in under Activity."
+                    warnings[problems.index(problem)] = hint
         if opened.policy.untrusted is not None:
             warnings.append(
                 f"{opened.policy.untrusted} would loosen the policy or run hooks, but it isn't "
