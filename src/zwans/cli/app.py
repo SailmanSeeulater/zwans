@@ -18,6 +18,7 @@ from zwans import __version__, machine, races, replay, transcript
 from zwans.cli.approval import (
     ask_waiting,
     can_prompt,
+    load_unasked,
     load_with_trust,
     terminal_approver,
     terminal_question,
@@ -27,7 +28,9 @@ from zwans.cli.commands import COMMANDS, Commands, Quit, Reopen, Send, is_comman
 from zwans.cli.copies import session_app
 from zwans.cli.evals import eval_app
 from zwans.cli.input import MENTIONED, Command, Composer, echoing, expand_mentions
-from zwans.cli.mcp_check import check_servers
+from zwans.cli.mcp_check import mcp_app
+from zwans.cli.output import JsonRun, Output, run_as_json
+from zwans.cli.pr import pr_app
 from zwans.cli.race import race
 from zwans.cli.render import Renderer
 from zwans.cli.room import room
@@ -57,6 +60,8 @@ app = typer.Typer(add_completion=False)
 app.add_typer(eval_app, name="eval")
 app.add_typer(session_app, name="session")
 app.add_typer(schedule_app, name="schedule")
+app.add_typer(mcp_app, name="mcp")
+app.add_typer(pr_app, name="pr")
 app.command()(serve)
 app.command()(room)
 app.command()(race)
@@ -197,11 +202,33 @@ def run(
     agent: AgentName = None,
     fake_script: FakeScript = None,
     schedule: ScheduleName = "",
+    output: Annotated[
+        Output,
+        typer.Option(
+            "--output",
+            "-o",
+            help="text, json (one result object at the end), or events (each event as a line "
+            "of JSON, then the result). With the last two, nobody is asked anything.",
+        ),
+    ] = Output.TEXT,
 ) -> None:
     """Do one task, then exit. The exit code is 0 when the model finished normally."""
-    raise typer.Exit(
-        _start(task, workspace, model, resume, rewind, mode, fake_script, agent, schedule)
-    )
+
+    def start(report: JsonRun | None = None) -> int:
+        return _start(
+            task,
+            workspace,
+            model,
+            resume,
+            rewind,
+            mode,
+            fake_script,
+            agent,
+            schedule,
+            report=report,
+        )
+
+    raise typer.Exit(start() if output is Output.TEXT else run_as_json(output, start))
 
 
 @app.command("carry-on", hidden=True)
@@ -453,17 +480,6 @@ def _short_path(path: str, width: int) -> str:
     return path if len(path) <= width else "…" + path[-(width - 1) :]
 
 
-@app.command("mcp")
-def mcp_command(workspace: Workspace = Path(".")) -> None:
-    """Start each MCP server in the config and list its tools, to check they work."""
-    try:
-        config, env = load_settings()
-    except ConfigError as exc:
-        typer.secho(str(exc), fg="red", err=True)
-        raise typer.Exit(2) from exc
-    raise typer.Exit(check_servers(config, env, workspace))
-
-
 @app.command()
 def attach(
     session: Annotated[
@@ -518,20 +534,28 @@ def _start(
     answer: tuple[str, Approval] | None = None,
     full: bool = False,
     demo: bool = False,
+    report: JsonRun | None = None,
 ) -> int:
     """`schedule` is set for a schedule's run, with nobody there. `answer` is one to the call
-    a session waits on, which is all this then does: finish that turn. `full` asks for the
-    full-screen interface, as the config can."""
+    a session waits on, which is all this then does: finish that turn. `report` writes the run
+    as JSON (output.py), and then nobody is asked anything, even at a terminal. `full`
+    asks for the full-screen interface, as the config can."""
+
+    def fail(message: str) -> int:
+        typer.secho(message, fg="red", err=True)
+        if report is not None:
+            report.error = message
+        return 2
+
     _tolerate_unprintable_text()
     if rewind is not None and resume is None:
-        typer.secho("--rewind only works together with --resume.", fg="red", err=True)
-        return 2
+        return fail("--rewind only works together with --resume.")
     try:
         config, env = load_settings()
     except ConfigError as exc:
-        typer.secho(str(exc), fg="red", err=True)
-        return 2
-    if task is None and answer is None and (full or config.interface == "full"):
+        return fail(str(exc))
+    alone = task is None and answer is None and report is None
+    if alone and (full or config.interface == "full"):
         # Imported only here: it's a good part of prompt_toolkit, and no other command needs it.
         from zwans.cli.tui import terminal
         from zwans.cli.tui.app import Options
@@ -552,6 +576,7 @@ def _start(
                     demo,
                 ),
             )
+    ask = can_prompt() and not schedule and report is None
     # /clear, /resume and /undo close the session and open another, so this can go round again.
     switch: Reopen | None = None  # how the last session ended, when it was switched away from
     left: str | None = None  # that session's id
@@ -569,28 +594,29 @@ def _start(
                 rewind=rewind,
                 model=model,
                 mode=mode.value if mode else None,
-                approver=(asking := EchoingApprover() if can_prompt() and not schedule else None),
+                approver=(asking := EchoingApprover() if ask else None),
                 asker=asking.ask if asking is not None else None,
-                listeners=[Renderer(spinner=True).on_event],
-                policy_loader=load_with_trust,
+                listeners=[report.on_event if report else Renderer(spinner=True).on_event],
+                policy_loader=load_with_trust if report is None else load_unasked,
                 fake_script=fake_script,
                 suggest=task is None and can_prompt(),  # a chat, with someone to type
                 schedule=schedule,
             )
         except (ConfigError, SessionError, PolicyError) as exc:
-            typer.secho(str(exc), fg="red", err=True)
             if left is None:
-                return 2
+                return fail(str(exc))
+            typer.secho(str(exc), fg="red", err=True)
             # Go back to the session that was open rather than quit in the middle of a chat.
             resume, rewind, switch, left = left, None, None, None
             continue
+        if report is not None:
+            report.begin(opened)
         if agent:
             try:
                 choose_agent(opened, agent)
             except ConfigError as exc:
-                typer.secho(str(exc), fg="red", err=True)
                 asyncio.run(opened.close())
-                return 2
+                return fail(str(exc))
         if ignored is not None and ignored != Path(opened.info.workspace):
             typer.secho(
                 printable(
@@ -601,7 +627,7 @@ def _start(
                 err=True,
             )
         scripted = fake_script is not None
-        outcome = _run_session(opened, task, scripted, switch, files_kept, answer)
+        outcome = _run_session(opened, task, scripted, switch, files_kept, answer, report)
         if not isinstance(outcome, Reopen):
             return outcome
         workspace = Path(opened.info.workspace)
@@ -646,6 +672,7 @@ def _run_session(
     switch: Reopen | None = None,
     files_kept: bool = False,
     answer: tuple[str, Approval] | None = None,
+    report: JsonRun | None = None,
 ) -> int | Reopen:
     rewind = switch.rewind if switch is not None else None
     # The same session as before, so the banner would only repeat.
@@ -668,6 +695,8 @@ def _run_session(
                 tools, problems = runner.run(opened.start())
             except DockerError as exc:
                 typer.secho(str(exc), fg="red", err=True)
+                if report is not None:
+                    report.error = str(exc)
                 outcome = 2
                 return outcome
             started = True
@@ -686,6 +715,8 @@ def _run_session(
                 outcome = _chat(opened, runner, switch.draft if switch else "", hint=not rewound)
             else:
                 outcome = _run_once(opened, runner, task)
+                if report is not None:
+                    runner.run(report.collect(opened))
             return outcome
         finally:
             runner.run_cleanup(opened.close())
@@ -794,6 +825,7 @@ def _chat(
             )
     while True:
         command: CustomCommand | None = None  # the command of your own being sent, if any
+        # What was typed, before a command's text or an @file's contents take its place.
         try:
             if composer is not None:
                 typer.echo()
@@ -807,6 +839,7 @@ def _chat(
             return 0
         if not line:
             continue
+        typed = line
         if is_command(line):
             try:
                 with _typing_ahead(composer, runner):  # /compact and /loop can take a while
@@ -834,7 +867,8 @@ def _chat(
         turns = opened.session.turn
         try:
             with _typing_ahead(composer, runner), _command_turn(opened, command):
-                runner.run(opened.session.send(mentions.text, mentions.images, mentions.attached))
+                sent = (mentions.text, mentions.images, mentions.attached, typed)
+                runner.run(opened.session.send(*sent))
         except KeyboardInterrupt:
             typer.secho("Interrupted. The conversation is kept, so carry on.", fg="yellow")
         except ConfigError as exc:  # the command's agent or model can't be used
@@ -883,7 +917,7 @@ def _status(opened: OpenedSession) -> str:
 
 def _run_once(opened: OpenedSession, runner: asyncio.Runner, task: str) -> int:
     try:
-        stop_reason = runner.run(opened.session.send(task))
+        stop_reason = runner.run(opened.session.send(task, said=task))
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     _print_turn(opened)

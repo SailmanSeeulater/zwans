@@ -126,6 +126,21 @@ def test_credential_folders_cannot_be_read_but_the_rest_can(sandbox: SeatbeltExe
 
 
 @on_a_mac
+def test_sign_ins_to_mcp_servers_cannot_be_read(sandbox: SeatbeltExecutor) -> None:
+    home = sandbox.root.parent / "home"
+    usual, moved = home / ".zwans" / "mcp-auth", home / "elsewhere" / "mcp-auth"
+    for folder in (usual, moved):  # moved: Zwans's home set to another folder
+        folder.mkdir(parents=True)
+        (folder / "a.json").write_text("TOKEN", encoding="utf-8")
+    sandbox = SeatbeltExecutor(sandbox.root, home=home, private=[moved])
+
+    for executor in (sandbox, sandbox.at(sandbox.root)):
+        for folder in (usual, moved):
+            found = run(executor, f"cat '{folder}/a.json'")
+            assert found.exit_code != 0 and "TOKEN" not in found.output
+
+
+@on_a_mac
 def test_a_session_with_the_seatbelt_executor_runs_its_commands_in_it(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     workspace.mkdir()

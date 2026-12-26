@@ -68,6 +68,16 @@ class PermissionDenied(_Event):
     reason: str
 
 
+class PermissionReviewed(_Event):
+    """Auto mode's reviewer (reviewer.py) looked at a call the person would have been asked
+    about. "ask" is followed by permission_requested, and "refuse" by permission_denied."""
+
+    type: Literal["permission_reviewed"] = "permission_reviewed"
+    call_id: str
+    decision: Literal["allow", "ask", "refuse"]
+    reason: str
+
+
 class PermissionResolved(_Event):
     type: Literal["permission_resolved"] = "permission_resolved"
     call_id: str
@@ -163,8 +173,9 @@ class UsageUpdated(_Event):
     model: str = ""
     web_searches: int = 0  # charged per search, apart from tokens
     # "title" for the small call that names a session (titles.py), and "aside" for a side
-    # question (/btw, aside.py): counted in what it cost, but not one of a turn's model calls.
-    purpose: Literal["turn", "title", "aside"] = "turn"
+    # question (/btw, aside.py), and "review" for auto mode's reviewer (reviewer.py): counted
+    # in what it cost, but not one of a turn's model calls.
+    purpose: Literal["turn", "title", "aside", "review"] = "turn"
 
 
 class TurnEnded(_Event):
@@ -261,6 +272,21 @@ class GoalChanged(_Event):
     detail: str = ""
 
 
+class FollowChanged(_Event):
+    """Where following a pull request (following.py) stands now. `line` is for people."""
+
+    type: Literal["follow_changed"] = "follow_changed"
+    url: str
+    number: int
+    state: str  # "watching", "working", "asking" (for the person's OK) or "ended"
+    line: str
+    round: int = 0
+    rounds: int = 0
+    dollars: float = 0.0  # spent on it so far
+    reason: str = ""  # why it ended: "green", "merged", "closed", "stuck", ...
+    summary: str = ""  # what was done and what's left, once it ended
+
+
 class AgentChanged(_Event):
     """The session's agent changed (primary.py): `name` is the agent type now on, or None
     for none."""
@@ -280,6 +306,7 @@ type Event = (
     | ThinkingDelta
     | ToolCallRequested
     | PermissionRequested
+    | PermissionReviewed
     | PermissionResolved
     | PermissionDenied
     | ToolResult
@@ -299,6 +326,7 @@ type Event = (
     | PlanModeChanged
     | GoalChanged
     | StudyChanged
+    | FollowChanged
     | AgentChanged
     | Error
 )

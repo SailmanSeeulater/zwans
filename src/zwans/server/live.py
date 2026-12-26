@@ -23,6 +23,7 @@ from zwans import (
     command_runs,
     copies,
     custom_commands,
+    following,
     goal,
     planning,
     pricing,
@@ -42,6 +43,7 @@ from zwans.events import (
     ContextCompacted,
     Error,
     Event,
+    FollowChanged,
     GoalChanged,
     StudyChanged,
     ToolCallRequested,
@@ -56,6 +58,8 @@ from zwans.loop import gate
 from zwans.looping import parse_loop, run_loop
 from zwans.mcp.apps import app_result
 from zwans.mcp.client import McpError
+from zwans.mcp.tokens import TokenStore
+from zwans.mcp.tools import login as mcp_login
 from zwans.mcp.tools import result_text
 from zwans.messages import ContentBlock, ImageBlock, TextBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest
@@ -63,6 +67,8 @@ from zwans.policy.rules import MODES
 from zwans.providers.base import ProviderError
 from zwans.providers.catalog import canonical
 from zwans.providers.router import ModelRouter, helper
+from zwans.pull_branch import FollowError
+from zwans.pulls import Pull, PullError
 from zwans.runtime import OpenedSession, ProviderFactory, choose_agent, is_chat, open_session
 from zwans.server.activity import Activity
 from zwans.server.terminal import Terminals
@@ -89,6 +95,9 @@ MAX_ASIDES = 3  # side questions (/btw) answered at once in a session
 
 class Busy(Exception):
     """The session is already running a turn."""
+
+
+SKIPPED = "MCP server skipped: "
 
 
 class NeedsTrust(Exception):
@@ -134,6 +143,7 @@ class LiveSession:
         self._closing = False  # set by close(), so a steer left unread starts nothing
         # Subagents that commands started (command_runs.py), with each one's command.
         self.background: dict[asyncio.Task[None], str] = {}
+        self._logins: dict[str, asyncio.Task[None]] = {}  # sign-ins to MCP servers, by server
         # Side questions (/btw) being answered, by the id the client gave each.
         self._asides: dict[str, asyncio.Task[None]] = {}
         self._wakes = 0  # turns started by background jobs since the last message
@@ -141,6 +151,8 @@ class LiveSession:
         self.activity = Activity(self._broadcast)
         self._stopping: set[asyncio.Task[None]] = set()  # jobs the person is stopping
         self.compacting = False  # the older messages are being summarized
+        self.follower: following.Follower | None = None  # the pull request it follows, or did
+        self._following: asyncio.Task[None] | None = None
         opened.session.listeners.append(self._on_event)
         if opened.session.compactor is not None:
             opened.session.compactor.on_work = self._compaction
@@ -178,6 +190,8 @@ class LiveSession:
             "goal": opened.session.goal.as_dict() if opened.session.goal else None,
             # What it's learning, or has learned (study.py), and how far along it is.
             "study": opened.session.study.progress() if opened.session.study else None,
+            # The pull request it's following, or how that ended (following.py).
+            "follow": self.follower.status() if self.follower else None,
             # The session's own agent (primary.py), and the agent types it could be.
             "agent": opened.session.agent.name if opened.session.agent else None,
             "agents": [
@@ -200,7 +214,11 @@ class LiveSession:
             "waiting_for": [
                 *sorted(self.pending),
                 *(["question"] if self.question else []),
-                *([waiting.call_id] if (waiting := opened.session.waiting) else []),
+                *(
+                    [waiting.call_id]
+                    if (waiting := opened.session.waiting) and waiting.call_id not in self.pending
+                    else []
+                ),
             ],
             "warnings": self.warnings,
             "demo": self.demo,
@@ -292,18 +310,21 @@ class LiveSession:
         text: str,
         images: list[ImageBlock] | None = None,
         attached: list[ContentBlock] | None = None,
+        said: str = "",
     ) -> None:
         """Start a turn, or, while one runs, steer it: the text goes to the model at its next
         step. Anything still unread when the turn ends starts the next one. `attached` are
-        the blocks for files uploaded with it (attachments.py)."""
+        the blocks for files uploaded with it (attachments.py). `said` is what the person
+        typed for it, if they did (Session.said)."""
         self._wakes = 0
         if self.running:
             if images or attached:
                 raise Busy("Files can't be added to a running turn. Wait for it to finish.")
             self.opened.session.steering.append(text)
+            self.opened.session.hear(said)
             self._broadcast(self.status())
             return
-        self.turn = asyncio.create_task(self._run(text, images or [], attached or []))
+        self.turn = asyncio.create_task(self._run(text, images or [], attached or [], said))
         self._broadcast(self.status())
 
     def _wake(self) -> None:
@@ -424,9 +445,65 @@ class LiveSession:
                 if server == name and "model" in tool.visibility
             )
             servers.append(
-                {"name": name, "started": problem is None, "tools": tools, "problem": problem}
+                {
+                    "name": name,
+                    "started": problem is None,
+                    "tools": tools,
+                    "problem": problem,
+                    "sign_in": mcp.sign_in_state(name),  # "signed_in", "needed" or None
+                }
             )
         return servers
+
+    async def mcp_login(self, name: str) -> str | None:
+        """Start signing in to one of the session's MCP servers, because the person pressed the
+        button. Returns the page to open, or None when it's signed in to already, as from the
+        terminal, and only had to be started. Raises McpError."""
+        mcp, home = self.opened.mcp, self.opened.config.home
+        if mcp is None or name not in mcp.servers:
+            raise McpError(f"This session has no MCP server named {name}.")
+        ready = mcp.sign_in_state(name) == "signed_in" and name in mcp.problems
+        if ready and await self._start_mcp(name) is None:
+            return None
+        if (before := self._logins.pop(name, None)) is not None:
+            before.cancel()
+        signing_in = mcp_login(name, mcp.servers[name], mcp.env, TokenStore(home))
+        try:
+            page = await signing_in.begin()
+        except BaseException:
+            await signing_in.close()
+            raise
+
+        async def finish() -> None:
+            try:
+                await signing_in.finish()
+            finally:
+                await signing_in.close()
+            if name in mcp.problems and (problem := await self._start_mcp(name)) is not None:
+                raise McpError(problem)
+
+        task = asyncio.create_task(finish())
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        self._logins[name] = task
+        return page
+
+    async def mcp_login_done(self, name: str) -> None:
+        """Wait for a sign-in to end. Raises McpError when it didn't work."""
+        task = self._logins.get(name)
+        if task is None:
+            raise McpError(f"Nobody is signing in to {name}.")
+        await asyncio.wait([task])
+        if task.cancelled():
+            raise McpError("The sign-in was started again, or the session closed.")
+        await task
+
+    async def _start_mcp(self, name: str) -> str | None:
+        problem = await self.opened.start_mcp(name)
+        if problem is None:
+            about = tuple(f"{SKIPPED}{name}{end}" for end in (" ", ":"))
+            self.warnings = [w for w in self.warnings if not w.startswith(about)]
+            self._broadcast(self.status())
+        return problem
 
     def set_model(self, name: str) -> None:
         """Switch the model for the next turns. Raises Busy, or ConfigError when the model
@@ -497,7 +574,17 @@ class LiveSession:
             "state": state.as_json(),
             "draft": draft,
             "files": [{"status": c.status, "path": c.path} for c in changes],
+            "pr": self._followable(state.branch),
         }
+
+    def _followable(self, branch: str) -> dict[str, str] | None:
+        """The pull request this session shipped, and what following it would allow."""
+        url = following.shipped_by(self.opened.config.home, self.id)
+        if not url:
+            return None
+        allowed = following.consent(branch, following.checks(self.opened))
+        limits = f"{following.DEFAULT_ROUNDS} rounds and ${following.DEFAULT_BUDGET:g} at most."
+        return {"url": url, "consent": f"{allowed} {limits}"}
 
     async def ship(
         self, branch: str, title: str, body: str, push: bool, pull_request: bool
@@ -509,7 +596,7 @@ class LiveSession:
         if self.demo or self.opened.chat:
             raise shipping.ShipError("Nothing here to ship.")
         changes = await self._session_changes()
-        return await shipping.ship(
+        shipped = await shipping.ship(
             Path(self.opened.info.workspace),
             changes,
             branch=branch,
@@ -518,6 +605,100 @@ class LiveSession:
             push=push,
             pull_request=pull_request,
         )
+        if shipped.url:
+            following.remember(self.opened.config.home, shipped.url, self.id)
+        return shipped
+
+    @property
+    def is_following(self) -> bool:
+        return self._following is not None and not self._following.done()
+
+    async def follow(self, number: int | None, spec: following.FollowSpec) -> None:
+        """Follow the pull request `number`, or its branch's, fixing what comes up in turns
+        of this session. The person can use the session between them. Raises Busy, or
+        FollowError."""
+        if self.is_following:
+            raise Busy("This session is already following a pull request.")
+        if self.demo or self.opened.chat:
+            raise FollowError("Nothing here to follow.")
+        try:
+            pull, view = await Pull.find(Path(self.opened.info.workspace), number)
+        except PullError as exc:
+            raise FollowError(str(exc)) from exc
+        follower = following.Follower(
+            self.opened,
+            pull,
+            view,
+            spec,
+            as_turn=self._as_turn,
+            unattended=True,  # so a question outlives the page, and the server
+            answer=lambda waiting: self.approve(waiting.request()),
+        )
+        await follower.begin()
+        self.follower = follower
+        self._following = asyncio.create_task(self._follow(follower))
+        self._broadcast(self.status())
+
+    def stop_following(self) -> None:
+        """Stop following, in the middle of a round too; or, once it's over, put its summary
+        away."""
+        if self._following is not None and self.is_following:
+            self._following.cancel()
+        else:
+            self.follower = None
+            self._broadcast(self.status())
+
+    async def _follow(self, follower: following.Follower) -> None:
+        try:
+            await follower.run()
+        except asyncio.CancelledError:
+            pass  # stopped; it has said so
+        except Exception as exc:  # a bug: say so rather than lose it
+            log.exception("following a pull request failed in session %s", self.id)
+            self._on_event(Error(message=f"Zwans failed: {exc}"))
+            self.follower = None
+        if not self._closing:
+            self._broadcast(self.status())
+
+    async def _as_turn(self, work: Coroutine[Any, Any, None]) -> None:
+        """Run a follow's round as the session's turn, once the person's own is over and what
+        it waits for is answered. Stopping the turn stops the follow."""
+        failed: list[BaseException] = []
+        done = False
+
+        async def round_() -> None:
+            nonlocal done
+            try:
+                await work
+                done = True
+            except BaseException as exc:
+                failed.append(exc)
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+
+        session = self.opened.session
+        try:
+            while self.running or (
+                session.waiting is not None and not (self.follower and self.follower.holding)
+            ):
+                await asyncio.sleep(0.2)
+        except asyncio.CancelledError:
+            work.close()
+            raise
+        self._wakes = 0
+        turn = self.turn = asyncio.create_task(self._run_work(round_()))
+        self._broadcast(self.status())
+        try:
+            await asyncio.wait([turn])
+        except asyncio.CancelledError:
+            turn.cancel()
+            await asyncio.wait([turn])
+            raise
+        if failed:
+            raise failed[0]
+        if not done:  # stopped before it began
+            work.close()
+            raise asyncio.CancelledError
 
     async def _session_changes(self) -> list[Change]:
         checkpoints = self.opened.checkpoints
@@ -601,7 +782,8 @@ class LiveSession:
             if blocked is not None:
                 refusal = f"A pre_tool hook blocked this call: {blocked.message}"
         if refusal is None and session.permissions is not None:
-            async for step in gate(session.permissions, tool, call, session.ctx):
+            steps = gate(session.permissions, tool, call, session.ctx, reviewed=False)
+            async for step in steps:
                 if isinstance(step, str):
                     refusal = step
                 elif not isinstance(step, PermissionRequest):  # never: there's someone to ask
@@ -645,12 +827,16 @@ class LiveSession:
         if self._titling is not None:
             self._titling.cancel()
             await asyncio.gather(self._titling, return_exceptions=True)
+        if self._following is not None:
+            self._following.cancel()
+            await asyncio.gather(self._following, return_exceptions=True)
         self.interrupt()
         if self.turn is not None:
             await asyncio.gather(self.turn, return_exceptions=True)
-        for work in [*self.background, *self._asides.values()]:
+        beside = [*self.background, *self._asides.values(), *self._logins.values()]
+        for work in beside:
             work.cancel()
-        await asyncio.gather(*self.background, *self._asides.values(), return_exceptions=True)
+        await asyncio.gather(*beside, return_exceptions=True)
         await asyncio.gather(*self._stopping, return_exceptions=True)
         if self.terminals is not None and not keep_terminal:
             await self.terminals.close(self.id)
@@ -701,6 +887,7 @@ class LiveSession:
         if self.opened.chat or self.demo:
             raise Busy("A loop needs a project to run its check in.")
         spec = parse_loop(argument)
+        self.opened.session.hear(f"/loop {argument}")
         work = run_loop(self.opened.session, self.opened.executor, spec)
         self.turn = asyncio.create_task(self._run_work(work))
         self._broadcast(self.status())
@@ -711,7 +898,7 @@ class LiveSession:
             raise ValueError("Say what to study: /study how CRDTs merge text")
         if not any(tool.name == "Study" for tool in self.opened.session.tools):
             raise ValueError("This session can't study: that needs the web tools, and a folder.")
-        self.prompt(study.prompt(topic.strip()))
+        self.prompt(study.prompt(topic.strip()), said=f"/study {topic.strip()}")
 
     def keep_study(self) -> None:
         """Keep the finished study as a guide for later sessions: the person's own click, so
@@ -774,7 +961,8 @@ class LiveSession:
             return
         plain = not (command.check or command.shell or command.agent or command.model)
         if plain:
-            self.prompt(custom_commands.expand(command, argument))
+            typed = f"/{name} {argument}".strip()
+            self.prompt(custom_commands.expand(command, argument), said=typed)
             return
         if self.running:
             raise Busy("Wait for the turn to end, or stop it, before running that command.")
@@ -789,6 +977,7 @@ class LiveSession:
     async def _run_command(self, command: custom_commands.CustomCommand, argument: str) -> None:
         """Run a command's own commands, then send its text or loop on its check, as its
         agent and on its model when it names them."""
+        self.opened.session.hear(f"/{command.name} {argument}".strip())
         task = await self._expand(command, argument)
         session = self.opened.session
         try:
@@ -802,6 +991,7 @@ class LiveSession:
             session.emit(Error(message=str(exc)))
 
     async def _run_subagent(self, command: custom_commands.CustomCommand, argument: str) -> None:
+        self.opened.session.hear(f"/{command.name} {argument}".strip())
         try:
             task = await self._expand(command, argument)
             await command_runs.run_as_subagent(self.opened, command, task)
@@ -827,7 +1017,7 @@ class LiveSession:
             raise Busy("Plan mode needs a project whose tool calls are checked.")
         self.opened.session.set_planning(on)
         if on and task:
-            self.prompt(task)
+            self.prompt(task, said=task)
         else:
             self._broadcast(self.status())
 
@@ -886,7 +1076,7 @@ class LiveSession:
             raise Busy("Wait for the plan to finish before approving it.")
         if not self.opened.session.set_planning(False, approved=True):
             raise Busy("There's no plan to carry out: plan mode isn't on.")
-        self.prompt(planning.GO)
+        self.prompt(planning.GO, said="/go: carry out the plan")
 
     def set_budget(self, text: str) -> None:
         """Set the spending cap: "2", "$0.50", or "off". Raises ValueError."""
@@ -895,8 +1085,14 @@ class LiveSession:
         self.opened.budget.dollars = parse_dollars(text)
         self._broadcast(self.status())
 
-    async def _run(self, text: str, images: list[ImageBlock], attached: list[ContentBlock]) -> None:
-        await self._run_work(self.opened.session.send(text, images, attached))
+    async def _run(
+        self,
+        text: str,
+        images: list[ImageBlock],
+        attached: list[ContentBlock],
+        said: str = "",
+    ) -> None:
+        await self._run_work(self.opened.session.send(text, images, attached, said))
 
     async def _run_work(self, work: Coroutine[Any, Any, object]) -> None:
         ended = False  # rather than being stopped or failing
@@ -929,7 +1125,9 @@ class LiveSession:
         message = {"time": time, **event.model_dump(mode="json")}
         self.events.append(message)
         self._broadcast(message)
-        if isinstance(event, GoalChanged | StudyChanged):  # their bars show the status's
+        if isinstance(
+            event, GoalChanged | StudyChanged | FollowChanged
+        ):  # their bars show the status's
             self._broadcast(self.status())
         if isinstance(event, TurnEnded) and self._wants_title(event):
             self._titling = asyncio.get_running_loop().create_task(self._write_title())
@@ -1082,7 +1280,7 @@ class SessionHub:
         if budget is not None:
             races.share_budget(budget, [live.opened for live in opened])
         for live in opened:
-            live.prompt(race.prompt)
+            live.prompt(race.prompt, said=race.prompt)
             if race.check:
                 checking = asyncio.create_task(self._check_when_done(race.id, live))
                 self._checking.add(checking)
@@ -1234,7 +1432,13 @@ class SessionHub:
         except BaseException:
             await opened.close()
             raise
-        warnings = [f"MCP server skipped: {problem}" for problem in problems]
+        warnings = [f"{SKIPPED}{problem}" for problem in problems]
+        if opened.mcp is not None:
+            for name, problem in opened.mcp.problems.items():
+                if opened.mcp.sign_in_state(name) == "needed" and problem in problems:
+                    # The page has a button for it, so the command to run is left out.
+                    hint = f"{SKIPPED}{name} needs you to sign in. Sign in under Activity."
+                    warnings[problems.index(problem)] = hint
         if opened.policy.untrusted is not None:
             warnings.append(
                 f"{opened.policy.untrusted} would loosen the policy or run hooks, but it isn't "
@@ -1252,7 +1456,7 @@ class SessionHub:
         Raises KeyError when the session isn't open, Busy, or RewindError."""
         async with self._opening:
             live = self.live[session_id]
-            if live.running or live.background:
+            if live.running or live.background or live.is_following:
                 raise Busy("Stop the running turn, and wait for subagents, before going back.")
             problem = live.undo_problem()
             if problem:
@@ -1283,7 +1487,7 @@ class SessionHub:
         them. Raises KeyError when the session isn't open, Busy, or RedoError."""
         async with self._opening:
             live = self.live[session_id]
-            if live.running or live.background:
+            if live.running or live.background or live.is_following:
                 raise Busy("Stop the running turn, and wait for subagents, before redoing.")
             opened = live.opened
             redone = await redo.bring_back(

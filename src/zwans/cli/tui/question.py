@@ -60,6 +60,10 @@ class Question:
         for text in self.body:
             for line in clean(text, exact=True).split("\n"):
                 out += [Line(row) for row in wrap([("class:quiet", line)], room)]
+        for choice in self.choices:
+            if choice.also and not self._said_beside(room):
+                said = f"{choice.label} allows {clean(choice.also, exact=True)}"
+                out += [Line(row) for row in wrap([("class:quiet", said)], room)]
         command = self.args.get("command")
         if self.tool in FILE_TOOLS and self.preview is not None:
             if self.tool == "Write":
@@ -146,6 +150,12 @@ class Question:
     def scroll(self, by: int) -> None:
         self.top = max(0, self.top + by)
 
+    def _said_beside(self, room: int) -> bool:
+        """Whether what an answer covers fits beside it. If not it's said above, in full: it
+        must never be cut short where it can be agreed to."""
+        words = (f" {c.key} {c.label} {clean(c.also, exact=True)}   " for c in self.choices)
+        return sum(width(said) for said in words) <= room
+
     def _chips(self, room: int, ready: bool, pick: Callable[[Any], None] | None) -> list[Line]:
         """The answers side by side, on as many rows as they need."""
         rows: list[Line] = []
@@ -173,11 +183,8 @@ class Question:
             if pick is not None:
                 value = choice.value
                 hits.append(Hit(start, start + size, partial(pick, value)))
-            if choice.also:
-                left = room - length(spans) - 1
-                spare = left - (16 if index + 1 < len(self.choices) else 0)
-                if spare > 8:
-                    spans.append(("class:quiet", " " + clip(clean(choice.also, exact=True), spare)))
+            if choice.also and self._said_beside(room):
+                spans.append(("class:quiet", f" {clean(choice.also, exact=True)}"))
         end_row()
         return rows
 

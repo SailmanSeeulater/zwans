@@ -23,6 +23,7 @@ from zwans.events import (
     ContextCompacted,
     Error,
     Event,
+    FollowChanged,
     GoalChanged,
     HookReported,
     JobFinished,
@@ -32,6 +33,7 @@ from zwans.events import (
     PermissionDenied,
     PermissionRequested,
     PermissionResolved,
+    PermissionReviewed,
     PlanModeChanged,
     Rewound,
     Steered,
@@ -173,7 +175,7 @@ class Call(Block):
     diff: str = ""
     preview: str = ""  # the change its question showed
     allowed: bool = False  # the person said yes to it
-    reviewed: str = ""  # a safety reviewer's verdict on it, and why
+    reviewed: str = ""  # why auto mode's reviewer let it run without asking
     reason: str = ""
     notes: list[str] = field(default_factory=list)  # what hooks said of it
     inside: list[Block] = field(default_factory=list)  # what its subagent did
@@ -387,6 +389,10 @@ class Conversation:
                     state = "running" if allowed else "denied"
                     self._set(call, state=state, allowed=allowed, started=at)
                     self._now(at)
+            case PermissionReviewed(call_id=call_id, decision=decision, reason=reason):
+                # What it asks or refuses comes next, as an event that says why itself.
+                if decision == "allow" and (call := self.calls.get(call_id)):
+                    self._set(call, reviewed=" ".join(reason.split()) or "allowed")
             case PermissionDenied(call_id=call_id, reason=reason):
                 if call := self.calls.get(call_id):
                     self._set(call, state="denied", reason=reason)
@@ -428,6 +434,10 @@ class Conversation:
             case GoalChanged(detail=detail):
                 if detail:
                     self.note(f"Goal: {_first(detail)}", mark="◎")
+            case FollowChanged(number=number, state=state, line=line, reason=reason):
+                good = state == "ended" and reason in ("green", "merged")
+                kind = "ok" if good else "warn" if state in ("asking", "ended") else "quiet"
+                self.note(f"PR #{number}: {_first(line)}", kind, mark="◎")
             case StudyChanged(step=step, study=study):
                 self.note(f"Study: {study_line(step, study)}", mark="◎")
             case Error(message=message):
@@ -443,13 +453,6 @@ class Conversation:
     def _other(self, event: Any) -> None:
         """An event this version doesn't know by its class: from a newer Zwans, or one added
         since this was written."""
-        if getattr(event, "type", "") == "permission_reviewed":
-            call = self.calls.get(str(getattr(event, "call_id", "")))
-            if call is not None:
-                said = str(getattr(event, "decision", ""))
-                reason = " ".join(str(getattr(event, "reason", "")).split())
-                self._set(call, reviewed=f"{said}: {reason}" if reason else said)
-            return
         for name in ("detail", "message"):
             words = getattr(event, name, None)
             if isinstance(words, str) and words.strip():

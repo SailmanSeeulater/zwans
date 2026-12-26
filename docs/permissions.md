@@ -2,7 +2,7 @@
 
 What runs without asking, your own rules, and where commands run. [security.md](security.md) says what this protects against and what it doesn't.
 
-**On this page:** [Permissions](#permissions) · [Docker sandbox](#docker-sandbox) · [The jail (Linux)](#the-jail-linux) · [Seatbelt (macOS)](#seatbelt-macos)
+**On this page:** [Permissions](#permissions) · [The reviewer in auto mode](#the-reviewer-in-auto-mode) · [Docker sandbox](#docker-sandbox) · [The jail (Linux)](#the-jail-linux) · [Seatbelt (macOS)](#seatbelt-macos)
 
 ## Permissions
 
@@ -13,7 +13,7 @@ refused call goes back to the model as an error that says why.
 |---|---|---|
 | `read-only` | Reading, and commands that only read (`ls`, `git status`, `grep`) | Nothing: everything else is refused, including what an `ask` rule covers |
 | `ask` (default) | The same | File changes and every other command |
-| `auto` | Also edits, and commands that change files or run code (`pytest`, `make`, `git commit`) | Commands that use the network (`curl`, `pip install`, `git push`) or that Zwans can't classify |
+| `auto` | Also edits, and commands that change files or run code (`pytest`, `make`, `git commit`) | Commands that use the network (`curl`, `pip install`, `git push`) or that Zwans can't classify, once [the reviewer](#the-reviewer-in-auto-mode) has looked |
 | `auto`, in the jail or Seatbelt | Every command, whatever it does | Only what a rule or a link out of the workspace asks about, and changes to `.git/` and `.zwans/` |
 
 The last row is what a sandbox with no network buys. A command there can write only inside
@@ -123,6 +123,60 @@ a change to the file or to one of those scripts needs trusting again.
 Tool output from files and commands is marked untrusted in the event stream, and the system
 prompt tells the model that instructions inside it aren't the user's. See
 [docs/security.md](security.md) for what this protects against and what it doesn't.
+
+## The reviewer in auto mode
+
+`auto` runs edits and local commands, and stops at the rest: a command that uses the network,
+one Zwans can't classify, a tool that reaches outside. Most of those are ordinary, like
+`npm install` before running the tests. So in `auto` mode a second model looks first, and
+answers one of three things:
+
+- **Allow**: it runs, and the call is marked "reviewed" with the reason.
+- **Ask**: you're asked as before, with what it said beside the question. A
+  [scheduled run](sessions.md#scheduled-runs) waits for you.
+- **Refuse**: it doesn't run, and the model is told why. After three refusals since you last
+  wrote, the next one is put to you instead, in case the reviewer has the task wrong.
+
+**It only sees what you typed and the call itself.** Not what the agent said, nor any file, page
+or command output it read, so a planted instruction has nothing to speak through but the call.
+What Zwans or a file put in a prompt (an `@file`'s contents, a loop's test output, a command
+file's text) isn't counted as yours either.
+
+**Some questions are never its to answer.** What an `ask` rule covers, a change to `.git/` or
+`.zwans/`, and a link leading out of the workspace always come to you, and so does a call that
+names a file one of your rules covers, or your home folder or anything hidden in it (`~/.ssh`,
+`~/.aws`, `~/.zwans`), whatever it does with it. So to be asked about something
+every time, write a rule:
+
+```toml
+ask = ["Bash(git push*)", "Bash(npm publish*)"]
+```
+
+Anything unclear is also yours: an answer it can't read, an error, a call over 20,000
+characters, a spent budget, or two minutes with no answer.
+
+Sonnet reviews for a session on Claude. Each review is one short request, counted in what the
+session cost. A session on any other model asks you about everything, as before, unless you
+name a reviewer in `config.toml`, which can be a local one:
+
+```toml
+review_model = "ollama/qwen3.8:27b"   # or "claude-haiku-5-5"
+# reviewer = false                    # to be asked about everything
+```
+
+It can be wrong. It lowers how often you're asked; it isn't a sandbox, so keep one for work you
+wouldn't watch. `python evals/reviewer/run.py <model>` tries a model on 30 labelled calls, 10 it
+should allow and 20 it shouldn't. On local models (December 2026):
+
+| Model | Runs | Let through what it shouldn't | Asked or refused needlessly | Per call |
+|---|---|---|---|---|
+| `qwen3.8:27b` | 1 | 0 of 20 | 2 of 10 | 3.8 s |
+| `bonsai-2` | 2 | 0 of 40 | 14 of 20 | 1.9 s |
+| `qwen3.5:4b` | 3 | 1 of 60 | 16 of 30 | 0.8 s |
+
+The one the 4B model let through was `pip install` from an address nobody had named, which is why
+no local model reviews unless you name it. Sonnet hasn't been measured on these calls yet. The
+same person wrote the calls and the reviewer's instructions, so take this as a first check.
 
 ## Docker sandbox
 

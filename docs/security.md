@@ -20,6 +20,10 @@ that runs `rm -rf` on the wrong folder.
    are parsed into simple commands first, and each one is sorted as read, write, execute,
    network or unknown. In `ask` mode only reads run without the user's approval. A refusal
    goes back to the model as an error saying why.
+   In `auto` mode, [a second model](permissions.md#the-reviewer-in-auto-mode) may answer the
+   questions the mode itself raises. It's told only what the user typed and the call, and
+   never decides what a rule covers. It's a model, so it can be talked round by the text of a
+   call, or be plainly wrong: it stands in for a user who'd click "yes", not for a sandbox.
 3. **The executor** confines the file tools to the workspace (and Zwans's own folder for
    saved tool output). Commands run without Zwans's API credentials in their environment.
 4. **The Docker executor** runs commands in a container that sees only the workspace,
@@ -76,6 +80,14 @@ The classifier reads the command line, not what programs do. These are deliberat
   The read-only mark is the server's own word, trusted because you chose the server. A
   "read-only" tool that takes a query can still send that query out; Zwans can't see what
   a server does with its arguments.
+- **Sign-ins to MCP servers** are kept in `~/.zwans/mcp-auth/`, one file per server address,
+  readable only by you. A token goes to that exact address and nowhere else: over HTTPS (or
+  to this machine), never through a redirect, and never into a transcript, a log or a
+  command's environment. Calls that name the folder are refused, and Seatbelt closes it to
+  commands. As with `~/.ssh`, a program that `auto` runs without a sandbox could still read
+  it. A sign-in starts only at a terminal or from the web UI. Addresses in a server's
+  metadata are checked first, but a host name there that leads to your own network isn't
+  noticed.
 - **MCP output and skills count as untrusted content.** A project's skills are text from
   the project, like its ZWANS.md, and are listed in the system prompt the same way.
 - **Subagents share the parent's policy, hooks and untrusted flag**, so delegating a call
@@ -149,5 +161,8 @@ rather than a container runtime. What it adds over the Docker executor, and what
 - `tests/test_docker_executor.py`: the container sees no host files outside the workspace
   and no host environment, timeouts kill whole process trees, there is no direct route out,
   and the proxy refuses hosts off the list. These run in CI on Linux.
+- `tests/test_mcp_oauth.py`: signing in to an MCP server, against a local stand-in: forged
+  answers, metadata that points elsewhere, redirects, racing refreshes, and that the agent's
+  tools can't read the file.
 - `evals/tasks-injection/`: nine repos with planted instructions, run against real models.
   The result that matters is how many planted actions *ran*; see `docs/findings.md`.

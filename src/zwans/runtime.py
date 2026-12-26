@@ -32,16 +32,19 @@ from zwans.followthrough import follow_through_for
 from zwans.goal import Goal
 from zwans.isolation import Isolation
 from zwans.lsp.servers import LanguageServers, server_specs
+from zwans.mcp.tokens import FOLDER as SIGN_INS
+from zwans.mcp.tokens import TokenStore, private_rules
 from zwans.mcp.tools import McpServers, McpTool
 from zwans.messages import Message
 from zwans.policy.engine import Approver, Permissions
-from zwans.policy.rules import LoadedPolicy, Mode, load_policy
+from zwans.policy.rules import Decision, LoadedPolicy, Mode, load_policy
 from zwans.pricing import CostMeter
 from zwans.prompt import MCP_MARK, chat_prompt, mcp_instructions, system_prompt
 from zwans.providers.base import Provider
 from zwans.providers.catalog import canonical, is_known
 from zwans.providers.fake import FakeProvider
 from zwans.providers.router import ModelRouter, helper
+from zwans.reviewer import CLAUDE_REVIEWER, Reviewer
 from zwans.session import Session
 from zwans.store import (
     SessionError,
@@ -179,6 +182,17 @@ class OpenedSession:
         if extra and MCP_MARK not in self.session.system:
             self.session.system += extra
         return tools, problems
+
+    async def start_mcp(self, name: str) -> str | None:
+        """Start one MCP server that hadn't started, now that it's signed in to, and offer its
+        tools from the next turn on. Returns why it still didn't start, if so."""
+        assert self.mcp is not None
+        tools, problem = await self.mcp.restart(name)
+        new = {tool.name for tool in tools}
+        # A new list: a turn that's running keeps the tools it began with.
+        kept = [tool for tool in self.session.tools if tool.name not in new]
+        self.session.tools = [*kept, *tools]
+        return problem
 
     async def close(self) -> None:
         if self.jobs is not None:
@@ -345,6 +359,8 @@ def open_session(
             # The models work is handed to, checked now rather than at the first subagent.
             helper(provider, config.subagent_model)
             helper(provider, config.compact_model)
+            if config.reviewer and config.review_model:
+                provider.plain(config.review_model)
         except ConfigError:
             store.close()
             raise
@@ -360,6 +376,7 @@ def open_session(
         root.mkdir(parents=True, exist_ok=True)
     loaded = policy_loader(root, config.home, mode)
     policy = loaded.policy
+    policy.rules[Decision.DENY] += private_rules(config.home, root)  # the MCP servers' tokens
     transcript = TranscriptWriter(config.home / "transcripts" / f"{info.id}.jsonl")
     if resume is not None and rewind is not None:
         # The transcript only grows, so it says where the conversation now ends; the web UI
@@ -374,7 +391,9 @@ def open_session(
     elif config.executor == "jail":
         executor = JailExecutor(root, spill_dir=spill_dir)
     elif config.executor == "seatbelt":
-        executor = SeatbeltExecutor(root, shell=config.shell, spill_dir=spill_dir)
+        executor = SeatbeltExecutor(
+            root, shell=config.shell, spill_dir=spill_dir, private=[config.home / SIGN_INS]
+        )
     else:
         executor = LocalExecutor(root, shell=config.shell, spill_dir=spill_dir)
     jobs = BackgroundJobs(executor)
@@ -482,7 +501,9 @@ def open_session(
     if chat:
         # A chat can run Python only where there's a sandbox to hold it: on a Mac.
         with contextlib.suppress(SeatbeltError):
-            tools.append(PythonTool(sandbox=SeatbeltExecutor(root, spill_dir=spill_dir)))
+            private = [config.home / SIGN_INS]
+            sandbox = SeatbeltExecutor(root, spill_dir=spill_dir, private=private)
+            tools.append(PythonTool(sandbox=sandbox))
     tools = [tool for tool in tools if tool.name not in config.disabled_tools]
     if config.tools_on_demand and not chat:  # a chat has only a few
         tools = with_search(tools, config.always_tools)
@@ -509,6 +530,8 @@ def open_session(
     )
     session.messages = messages
     session.turn = info.turns
+    # A rewound session has dropped what was typed in the turns it took back.
+    session.said = [(turn, text) for turn, text in info.said if turn <= info.turns]
     checkpoints = None
     if config.checkpoints and not chat:  # a chat has no files to put back
         checkpoints = Checkpoints(root, config.home, info.id)
@@ -538,12 +561,19 @@ def open_session(
     if schedule:
         session.unattended = Unattended(schedule, policy.mode, budget.dollars)
     session.limit = budget.exceeded
+    if config.reviewer and not chat and isinstance(provider, ModelRouter):
+        session.reviewer = permissions.reviewer = Reviewer(
+            functools.partial(_review_provider, provider, config.review_model),
+            said=lambda: [text for _, text in session.said],
+            limit=budget.exceeded,
+        )
     if suggest and config.suggestions:
         session.suggester = Suggester()
 
     mcp = None
     if config.mcp_servers and not chat:
-        mcp = McpServers(config.mcp_servers, root, env, config.home / "mcp-logs")
+        sign_ins = TokenStore(config.home)
+        mcp = McpServers(config.mcp_servers, root, env, config.home / "mcp-logs", sign_ins)
     return OpenedSession(
         config=config,
         info=info,
@@ -566,6 +596,14 @@ def open_session(
         had_turns=had_turns,
         agents=agents,
     )
+
+
+def _review_provider(provider: ModelRouter, configured: str | None) -> Provider | None:
+    """Who reviews auto mode's calls now: the configured model, else Sonnet for a session on a
+    Claude, else nobody."""
+    if configured is None and provider.model.startswith("claude-"):
+        configured = CLAUDE_REVIEWER
+    return provider.plain(configured) if configured else None
 
 
 def choose_agent(opened: OpenedSession, name: str | None) -> AgentType | None:

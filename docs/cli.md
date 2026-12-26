@@ -2,7 +2,7 @@
 
 The commands, the chat, and the ways to steer a task.
 
-**On this page:** [Full screen](#full-screen) · [Commands](#commands) · [The chat](#the-chat) · [Goals](#goals) · [Plan mode](#plan-mode) · [Side questions](#side-questions) · [Questions for you](#questions-for-you) · [To-do list](#to-do-list) · [What to do next](#what-to-do-next)
+**On this page:** [Full screen](#full-screen) · [Commands](#commands) · [JSON output](#json-output) · [The chat](#the-chat) · [Goals](#goals) · [Plan mode](#plan-mode) · [Side questions](#side-questions) · [Questions for you](#questions-for-you) · [To-do list](#to-do-list) · [What to do next](#what-to-do-next)
 
 ## Full screen
 
@@ -41,6 +41,7 @@ Ctrl+K.
 zwans                                        # chat in the current folder
 zwans tui                                    # the same, full screen
 zwans run "make the tests pass" -w path/to/project
+zwans run "make the tests pass" --output json # one JSON object at the end, for scripts
 zwans sessions                               # list saved sessions
 zwans agents                                 # the agent types, for subagents and /agent
 zwans --resume 20261008-1412                 # continue one (the start of its id is enough)
@@ -49,11 +50,45 @@ zwans replay 20261008-1412                   # save it as an HTML page that play
 zwans session export 20261008-1412 > s.json  # the session as portable JSON
 zwans session import s.json                  # a new session from such a file
 zwans session fork 20261008-1412 --turn 3    # a new session from turn 3 of another
+zwans pr follow                              # fix what CI and reviewers find on this branch's PR
+zwans mcp                                    # check the MCP servers; zwans mcp login <name> signs in
 zwans room "Monorepo or not?" -a ada=claude-haiku-5-5 -a bo=ollama/qwen3:8b  # agents talk
 zwans race "fix the bug" -m claude-opus-5-6 -m claude-sonnet-5-6 --check "pytest -q"  # race
 python examples/run_demo.py --scripted       # demo with a scripted model: free, offline
 python examples/run_demo.py                  # the same demo with the real model
 ```
+
+## JSON output
+
+`zwans run --output json` writes one JSON object to standard output when the run ends.
+`--output events` writes every event as a line of JSON while it runs, as in the saved
+transcript, and the same object as its last line. Nothing else goes to standard output: what
+Zwans would print goes to standard error.
+
+```bash
+zwans run "fix the failing test" --mode auto --output json | jq -r .text
+```
+
+| Field | What it holds |
+|---|---|
+| `status` | `done`, `waiting`, `interrupted` or `failed` |
+| `stop_reason`, `error` | Why the turn ended, as in the transcript, and what went wrong, or null |
+| `text` | The model's last message |
+| `files` | What the run changed: `path`, and `added`, `changed` or `deleted`. Null without checkpoints |
+| `refused` | The calls that didn't run for want of permission: `tool`, `arguments`, `reason` |
+| `waiting` | The call a [scheduled run](sessions.md#scheduled-runs) stopped at, or null |
+| `cost_usd`, `session_cost_usd` | This run's cost, and the whole session's. Null for a model with no known price |
+| `usage`, `seconds` | Model calls, tokens, and how long it took |
+| `session`, `workspace`, `model` | `zwans --resume <session>` carries it on |
+| `exit_code`, `version` | The exit code, and the version of this shape: 1 |
+
+The object comes however the run ends: on an error, on Ctrl+C or SIGTERM, and when it couldn't
+start, with `session` null. The exit code is 0 for `done`, 3 for `waiting`, 130 after Ctrl+C,
+2 when it couldn't start and 1 for any other failure. `done` means the turn ended normally, not
+that the task worked, so check `refused`, and the result itself.
+
+Nobody is asked anything, even at a terminal, so a call that needs your approval is refused:
+give the run the `--mode` or the rules it needs.
 
 ## The chat
 

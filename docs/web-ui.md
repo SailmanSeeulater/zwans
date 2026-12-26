@@ -169,7 +169,7 @@ one says so. A session that was open when the server stopped is resumed when you
   clicked it).
 - **Activity:** where the session runs: the folder and its git branch, what commands run on
   (this Mac, or a sandbox, and whether it has the network), the model, the mode, the MCP
-  servers (and why one didn't start) and the tools. Under it, the output of the agent's
+  servers (and why one didn't start, with *Sign in* for one that needs it) and the tools. Under it, the output of the agent's
   commands as they print, and of its background jobs, with a *Stop* button for each job
   still running; the tab's badge counts them. Stopping a job doesn't start a turn: the model
   is told at its next one that you stopped it.

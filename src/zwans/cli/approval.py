@@ -128,6 +128,16 @@ def load_with_trust(workspace: Path, home: Path, mode: PolicyMode | None) -> Loa
     return loaded
 
 
+def load_unasked(workspace: Path, home: Path, mode: PolicyMode | None) -> LoadedPolicy:
+    """Load the policy for a run that asks nothing: what a workspace's file would loosen is
+    left out unless it's trusted already."""
+    loaded = load_policy(workspace, home, mode)
+    if loaded.untrusted is not None:
+        note = f"Ignoring what {loaded.untrusted} would allow: nobody has trusted it."
+        typer.secho(printable(note), fg="yellow", err=True)
+    return loaded
+
+
 def _prompt(text: str) -> str:
     """Read a line. Ctrl+C or end of input counts as no.
 

@@ -2,7 +2,7 @@
 
 Undoing, forking, sharing and shipping a session, and running one on a schedule.
 
-**On this page:** [Checkpoints](#checkpoints) · [Undo and redo](#undo-and-redo) · [Forks](#forks) · [Exporting and importing sessions](#exporting-and-importing-sessions) · [Replays](#replays) · [Long sessions](#long-sessions) · [Notes between sessions](#notes-between-sessions) · [Shipping a session's work](#shipping-a-sessions-work) · [Scheduled runs](#scheduled-runs) · [Background commands](#background-commands)
+**On this page:** [Checkpoints](#checkpoints) · [Undo and redo](#undo-and-redo) · [Forks](#forks) · [Exporting and importing sessions](#exporting-and-importing-sessions) · [Replays](#replays) · [Long sessions](#long-sessions) · [Notes between sessions](#notes-between-sessions) · [Shipping a session's work](#shipping-a-sessions-work) · [Following a pull request](#following-a-pull-request) · [Scheduled runs](#scheduled-runs) · [Background commands](#background-commands)
 
 ## Checkpoints
 
@@ -133,6 +133,47 @@ request needs it on GitHub with GitHub's `gh` command installed and signed in (`
 login`). Each step reports what it did, so a refused push leaves the commit in place and
 says why. Git and gh run in the project's folder with your own setup, so commit signing,
 hooks and credentials work as they do in your terminal.
+
+## Following a pull request
+
+Once the pull request is open, Zwans can stay with it: when CI fails it fixes the cause, and
+when someone who can write to the repository asks for a change, it makes it. Press **Follow
+it** after shipping, or run it in the branch's folder:
+
+```bash
+zwans pr follow                     # the current branch's pull request
+zwans pr follow 12 --rounds 3 --budget 1 --every 120 --check "make test"
+```
+
+**Starting it is your consent to commit and push fixes to that branch.** It never merges,
+approves, closes, replies, resolves threads or force-pushes, and the permission mode and
+rules still decide what the model may do. It works in the session that shipped the pull
+request when there is one.
+
+It looks at GitHub through `gh` every minute, less often while nothing changes, and looking
+costs nothing. Everything that's wrong once CI has finished goes in one round: a turn with
+the failing jobs' log lines and the comments, then your project's tests (or `--check`), then
+a commit of the files the round changed. By default it stops after 5 rounds or $2.
+
+It ends when the pull request is green with nothing left to answer, merged or closed. It also
+stops, and says why, when:
+
+- a failure is still there after two tries, or a round changes nothing
+- the tests here keep failing, so nothing is pushed
+- someone else's push can't be brought in by fast-forward, or the branch was rewritten
+- the fix is in a file that also has your uncommitted changes
+- the fix changes `.github/`, or adds what looks like a key: look at those yourself
+
+A check that fails the same way on the base branch is left alone and named at the end.
+Comments from bots and people without write access are only listed for you. Logs and comments
+are quoted to the model as untrusted content, which tightens the rules for the session as a
+web page would. Comments made before your last commit count as answered, except open threads
+on the diff.
+
+At the end you get a summary with a suggested reply to each comment. When a call needs your
+OK and nobody is there, the command exits with code 3 and keeps its place: run it again to
+answer. While a round runs, leave the folder alone: whatever changes in it then counts as
+the round's work.
 
 ## Scheduled runs
 

@@ -270,8 +270,8 @@ def _meta(call: Call, now: float) -> list[list[Span]]:
     if call.by == "zwans":
         parts.append((3, [("class:quiet", "by Zwans")]))
     if call.reviewed:
-        verdict = clean(call.reviewed.partition(":")[0])
-        parts.append((2, [("class:quiet", f"reviewer: {verdict}")]))
+        parts.append((3, [("class:quiet", "reviewed")]))
+        parts.append((4, [("class:faint", clip(clean(call.reviewed), 40))]))
     if call.allowed:
         parts.append((3, [("class:quiet", "you allowed")]))
     if came := outcome(call):
@@ -285,7 +285,7 @@ def _meta(call: Call, now: float) -> list[list[Span]]:
     if took is not None and (took >= 0.05 or call.state == "running"):
         parts.append((1, [("class:quiet", seconds(took))]))
     out = []
-    for least in (4, 3, 2, 1, 0):
+    for least in (5, 4, 3, 2, 1, 0):
         chosen = [spans for drop, spans in parts if drop < least]
         joined: list[Span] = []
         for spans in chosen:
@@ -349,7 +349,7 @@ def _inside(call: Call, room: int, cut_short: bool) -> list[Line]:
     """What a call shows once it's open."""
     out: list[Line] = []
     if call.reviewed:
-        out += _quiet(f"Reviewer: {call.reviewed}", room)
+        out += _quiet(f"Reviewed: {call.reviewed}", room)
     for note in call.notes:
         out += _quiet(note, room)
     if call.state == "denied" and call.reason:

@@ -249,6 +249,15 @@ def test_the_config_chooses_it_and_no_terminal_means_the_line_chat(shell: Shell)
     assert "1049" not in shell.terminal.modes and "▔▔" not in shell.text
 
 
+def test_a_run_that_writes_json_never_opens_it(shell: Shell) -> None:
+    config = shell.folder / "zwans.toml"
+    config.write_text(config.read_text() + 'interface = "full"\n')
+    shell.zwans("run hi --output json --fake-script script.json")
+    shell.until("ended 0")
+    assert '"status": "done"' in shell.text and "1049" not in shell.terminal.modes
+    assert "▔▔" not in shell.text
+
+
 def test_no_colour_when_asked_for_none(shell: Shell) -> None:
     shell.type("export NO_COLOR=1; clear\r")
     shell.read()

@@ -196,6 +196,23 @@ export interface GitInfo {
   };
   draft?: { branch: string; title: string; body: string };
   files?: FileChange[];
+  /** The pull request this session opened, and what following it allows Zwans to do. */
+  pr?: { url: string; consent: string } | null;
+}
+
+/** Where following a pull request stands (src/zwans/following.py). */
+export interface FollowInfo {
+  url: string;
+  number: number;
+  state: "watching" | "working" | "asking" | "ended";
+  line: string;
+  round: number;
+  rounds: number;
+  dollars: number;
+  /** Why it ended: "green", "merged", "stuck", ...; "" while it follows. */
+  reason: string;
+  /** What was done and what's left, once it ended. */
+  summary: string;
 }
 
 export interface Shipped {
@@ -277,6 +294,8 @@ export interface SessionStatus {
   goal?: GoalInfo | null;
   /** What it's learning, or has (/study); null for nothing. */
   study?: StudyInfo | null;
+  /** The pull request it's following, or how that ended; null for none. */
+  follow?: FollowInfo | null;
   /** The agent type the session works as (/agent), and the ones it could. */
   agent?: string | null;
   agents?: { name: string; description: string }[];
@@ -337,7 +356,14 @@ export interface SessionEnvironment {
   model: string;
   local: boolean;
   mode: string;
-  mcp: { name: string; started: boolean; tools: string[]; problem: string | null }[];
+  mcp: {
+    name: string;
+    started: boolean;
+    tools: string[];
+    problem: string | null;
+    /** "needed": the person has to sign in to it. Null when it never asked. */
+    sign_in: "signed_in" | "needed" | null;
+  }[];
   tools: { name: string; deferred: boolean }[];
   terminal: boolean;
 }

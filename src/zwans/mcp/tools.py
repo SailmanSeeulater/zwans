@@ -9,6 +9,8 @@
     url = "https://example.com/mcp"
     headers = { Authorization = "Bearer ${DOCS_TOKEN}" }
 
+A server that needs you to sign in says so, and `zwans mcp login <name>` does it (oauth.py).
+
 ${NAME} in env and headers is filled in from the environment (or the .env file), so tokens
 stay out of the config. Each tool is named mcp__<server>__<tool> and goes through the same
 policy as every other tool. Servers come only from the user's config, never from a
@@ -31,6 +33,8 @@ from zwans.config import McpServerConfig
 from zwans.executor.local import command_env
 from zwans.mcp import apps
 from zwans.mcp.client import Connection, HttpConnection, McpError, StdioConnection
+from zwans.mcp.oauth import Authorizer, Login, may_hold_token
+from zwans.mcp.tokens import TokenStore
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 
 PREFIX = "mcp__"
@@ -129,6 +133,37 @@ def expand(value: str, env: Mapping[str, str]) -> str:
     return VARIABLE.sub(lambda match: env.get(match.group(1), ""), value)
 
 
+def address(config: McpServerConfig, env: Mapping[str, str]) -> tuple[str, dict[str, str]]:
+    """An HTTP server's address and headers, filled in from the environment."""
+    headers = {key: expand(value, env) for key, value in config.headers.items()}
+    return expand(config.url or "", env), headers
+
+
+def has_token(headers: Mapping[str, str]) -> bool:
+    return any(key.lower() == "authorization" for key in headers)
+
+
+def login(name: str, config: McpServerConfig, env: Mapping[str, str], store: TokenStore) -> Login:
+    """A sign-in to a server in the config, ready to begin. Raises McpError when it isn't one
+    that can be signed in to."""
+    if config.url is None:
+        raise McpError(f"{name} is a program Zwans runs, so there's nothing to sign in to.")
+    url, headers = address(config, env)
+    if has_token(headers):
+        raise McpError(
+            f"{name} has an Authorization header in the config, which is what it's sent. Take "
+            "that out to sign in instead."
+        )
+    client = config.oauth
+    if client is not None:
+        filled = {
+            "client_id": expand(client.client_id, env),
+            "client_secret": expand(client.client_secret, env),
+        }
+        client = client.model_copy(update=filled)
+    return Login(name, url, store, headers=headers, client=client)
+
+
 class McpServers:
     """The configured servers: started together, closed together."""
 
@@ -138,11 +173,13 @@ class McpServers:
         workspace: Path,
         env: Mapping[str, str],
         log_dir: Path,
+        sign_ins: TokenStore | None = None,
     ) -> None:
         self.servers = dict(servers)
         self.workspace = workspace
         self.env = env
         self.log_dir = log_dir
+        self.sign_ins = sign_ins  # None: no server is signed in to
         self.connections: list[Connection] = []
         # Every tool, by server and its own name, the ones only views may call included.
         self.tools: dict[tuple[str, str], McpTool] = {}
@@ -201,8 +238,12 @@ class McpServers:
 
     def _connection(self, name: str, config: McpServerConfig) -> Connection:
         if config.url is not None:
-            headers = {key: expand(value, self.env) for key, value in config.headers.items()}
-            return HttpConnection(name, expand(config.url, self.env), headers)
+            url, headers = address(config, self.env)
+            auth = None
+            # One given its own token in the config is sent that and nothing else.
+            if self.sign_ins is not None and may_hold_token(url) and not has_token(headers):
+                auth = Authorizer(name, url, self.sign_ins)
+            return HttpConnection(name, url, headers, auth=auth)
         assert config.command is not None
         env = {**command_env(), **{k: expand(v, self.env) for k, v in config.env.items()}}
         return StdioConnection(
@@ -213,6 +254,27 @@ class McpServers:
             cwd=self.workspace,
             log=self.log_dir / f"{name}.log",
         )
+
+    async def restart(self, name: str) -> tuple[list[McpTool], str | None]:
+        """Start a server again that didn't start, as once it's signed in to. Returns the
+        tools the model may call, and why it still didn't start, if so."""
+        for old in [c for c in self.connections if c.name == name]:
+            self.connections.remove(old)
+            await old.close()
+        outcome = await self._start(name)
+        if isinstance(outcome, str):
+            self.problems[name] = outcome
+            return [], outcome
+        self.problems.pop(name, None)
+        for tool in outcome:
+            self.tools[name, tool.remote_name] = tool
+        return [tool for tool in outcome if "model" in tool.visibility], None
+
+    def sign_in_state(self, name: str) -> str | None:
+        """Whether the person is signed in to a server or has to be; see Authorizer.state."""
+        connection = next((c for c in self.connections if c.name == name), None)
+        auth = connection.auth if isinstance(connection, HttpConnection) else None
+        return auth.state() if auth is not None else None
 
     async def close(self) -> None:
         await asyncio.gather(*(c.close() for c in self.connections), return_exceptions=True)

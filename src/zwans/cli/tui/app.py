@@ -100,6 +100,19 @@ def run(config: Config, env: Mapping[str, str], options: Options) -> int:
                 zwans.report()
 
 
+@dataclass
+class Queued:
+    """Something sent while a turn ran, as it was typed: the session has it with the text of
+    the files it names, which aren't the person's words."""
+
+    typed: str
+    heard: tuple[int, str] | None  # what the session noted of it (Session.hear)
+
+
+def _typed(queued: Sequence[Queued]) -> str:
+    return "\n\n".join(one.typed for one in queued)
+
+
 class App:
     def __init__(
         self,
@@ -132,6 +145,7 @@ class App:
         self._beside: set[asyncio.Task[Any]] = set()  # commands and lists on their own
         self._starting: asyncio.Task[None] | None = None
         self._looking: asyncio.Task[None] | None = None  # at what the session changed
+        self._queued: list[Queued] = []  # sent to the running turn
         self._saying: Said | None = None  # where what's printed now goes
         self._failed: BaseException | None = None
         self._left: list[str] = []  # said once the terminal is back
@@ -291,8 +305,8 @@ class App:
         if before is not None:
             await self._close_session(before)
             self._list_home()
-        if then:
-            self.send(then)
+        if then and self.opened is not None:
+            self._run(self._send(self.opened, then))
 
     async def _close_session(self, opened: OpenedSession) -> None:
         for task in (self._starting, self._looking):
@@ -407,15 +421,15 @@ class App:
         elif self.busy:
             self._steer(opened, text)
         else:
-            self._run(self._send(opened, text))
+            self._run(self._send(opened, text, said=text))
 
     def _run(self, work: Any) -> None:
-        self.turn = asyncio.create_task(self._watched(work))
+        self.turn = asyncio.create_task(self._watched(work, turn=True))
         self.ui.refresh()
 
-    async def _watched(self, work: Any) -> None:
+    async def _watched(self, work: Any, turn: bool = False) -> None:
         """A turn, or a command like one. Stopping it isn't an error, and an error in it
-        doesn't end the interface."""
+        doesn't end the interface. `turn` is off for what only runs beside one."""
         try:
             await work
         except asyncio.CancelledError:
@@ -427,14 +441,22 @@ class App:
         except Exception as exc:
             self.ui.conversation.note(f"That didn't work: {exc!r}", "bad", mark="!")
         finally:
+            if turn and self.opened is not None:  # as /loop can end with some of it unread
+                self._take_back(self.opened)
             self._refresh_facts()
             self._look_at_changes()
             self.ui.refresh()
 
     async def _send(
-        self, opened: OpenedSession, line: str, command: CustomCommand | None = None
+        self,
+        opened: OpenedSession,
+        line: str,
+        command: CustomCommand | None = None,
+        said: str = "",
     ) -> None:
-        """One turn, and then those started by what was sent too late for it to read."""
+        """One turn, and then those started by what was sent too late for it to read. `said` is
+        what the person typed for it, which auto mode's reviewer goes by: never a file's words
+        or a command's (Session.hear)."""
         while line:
             await self._settled()
             mentions = expand_mentions(line, Path(opened.info.workspace), opened.chat)
@@ -450,7 +472,8 @@ class App:
                     self.ui.questions.drop(item)
             try:
                 with command_turn(opened, command) if command else nullcontext():
-                    await opened.session.send(mentions.text, mentions.images, mentions.attached)
+                    sent = (mentions.text, mentions.images, mentions.attached, said)
+                    await opened.session.send(*sent)
             except asyncio.CancelledError:
                 self._take_back(opened)
                 raise
@@ -458,10 +481,10 @@ class App:
                 self.ui.conversation.note(str(opened.checkpoints.problem), "warn", mark="!")
             if opened.session.turn == turns:  # it failed before the model answered
                 self._take_back(opened)
-                self._put_back(line)
+                self._put_back(said or line)
                 return
-            command = None
-            line = self._unread(opened)
+            command, said = None, ""  # it was heard as it was sent
+            line = _typed(self._unread(opened))
         if self.demo and opened.session.turn == 1:
             self.ui.conversation.suggestions = [demos.PROMPTS[1]]
 
@@ -471,15 +494,22 @@ class App:
         if waiting:
             await asyncio.wait(waiting)
 
-    def _unread(self, opened: OpenedSession) -> str:
-        unread, opened.session.steering = opened.session.steering, []
+    def _unread(self, opened: OpenedSession) -> list[Queued]:
+        """What was sent to the turn and not read by it, taken off its hands. The model takes
+        all there is at once, so what's left is the last of what was sent."""
+        left = len(opened.session.steering)
+        unread = self._queued[len(self._queued) - left :]
+        opened.session.steering, self._queued = [], []
         self.ui.conversation.unqueue()
-        return "\n\n".join(unread)
+        return unread
 
     def _take_back(self, opened: OpenedSession) -> None:
         """What was sent to a turn that was stopped goes back to the input line."""
         if unread := self._unread(opened):
-            self._put_back(unread)
+            for queued in unread:  # it may never be sent, or not in these words
+                if queued.heard in opened.session.said:
+                    opened.session.said.remove(queued.heard)
+            self._put_back(_typed(unread))
 
     def _put_back(self, text: str) -> None:
         composer = self.ui.composer
@@ -498,6 +528,7 @@ class App:
         if mentions.files and opened.session.permissions is not None:
             opened.session.permissions.observe("Read", is_error=False)
         opened.session.steering.append(mentions.text)
+        self._queued.append(Queued(text, opened.session.hear(text)))
         self.ui.conversation.queue(text)
         self.ui.refresh()
 
@@ -533,7 +564,7 @@ class App:
             if shown.printed.strip() and outcome.resume is not None:
                 self.ui.conversation.add(shown)
         elif isinstance(outcome, Send):
-            await self._send(self.opened, outcome.text, outcome.command)
+            await self._send(self.opened, outcome.text, outcome.command, said=line)
 
     def _printed(self, text: str) -> None:
         """Something was printed: by a command, or by Zwans itself."""
@@ -613,7 +644,7 @@ class App:
         if opened.session.waiting is not waiting:
             raise AnsweredElsewhere
         await opened.session.carry_on(opened.session.take_waiting(), approval)
-        if line := self._unread(opened):
+        if line := _typed(self._unread(opened)):
             await self._send(opened, line)
 
     # -- what the interface asks for

@@ -3,7 +3,8 @@
 MCP is JSON-RPC 2.0. The client opens with `initialize`, says `notifications/initialized`,
 then lists the server's tools and calls them. Over stdio the server is a child process and
 each message is one line of JSON on its stdin or stdout. Over HTTP every message is a POST;
-the answer comes back as JSON or as a stream of server-sent events.
+the answer comes back as JSON or as a stream of server-sent events. A server that needs a
+sign-in gets its token from an Authorizer (oauth.py).
 """
 
 import asyncio
@@ -13,12 +14,15 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, TYPE_CHECKING, Any
 
 import httpx
 
 from zwans import __version__
 from zwans.executor.local import kill_tree, own_process_group
+
+if TYPE_CHECKING:
+    from zwans.mcp.oauth import Authorizer
 
 PROTOCOL_VERSION = "2025-06-18"
 START_TIMEOUT = 30.0  # seconds for a server to start and answer `initialize`
@@ -240,8 +244,10 @@ class HttpConnection(Connection):
         url: str,
         headers: Mapping[str, str],
         transport: httpx.AsyncBaseTransport | None = None,
+        auth: "Authorizer | None" = None,
     ) -> None:
         super().__init__(name)
+        self.auth = auth  # None: the headers above are all it's sent
         self.url = url
         self.headers = dict(headers)
         self.session_id: str | None = None
@@ -250,7 +256,7 @@ class HttpConnection(Connection):
     async def _open(self) -> None:
         pass  # nothing to open: each message is its own request
 
-    def _request_headers(self) -> dict[str, str]:
+    def _request_headers(self, token: str | None) -> dict[str, str]:
         headers = {
             **self.headers,
             "Accept": "application/json, text/event-stream",
@@ -258,22 +264,39 @@ class HttpConnection(Connection):
         }
         if self.session_id is not None:
             headers["Mcp-Session-Id"] = self.session_id
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
         return headers
+
+    @contextlib.asynccontextmanager
+    async def _sent(self, message: JsonObject) -> AsyncIterator[tuple[httpx.Response, str | None]]:
+        """The server's answer to a message, and the token it was sent with. One refused
+        because the token has run out is sent once more with a new one; the server did
+        nothing with it the first time."""
+        token = await self.auth.token() if self.auth is not None else None
+        for again in (True, False):
+            async with self._client.stream(
+                "POST", self.url, json=message, headers=self._request_headers(token)
+            ) as response:
+                expired = response.status_code == 401 and token is not None and again
+                if not expired:
+                    await self._check(response, token)
+                    yield response, token
+                    return
+            assert self.auth is not None and token is not None
+            token = await self.auth.renew(token)
 
     async def _exchange(self, message: JsonObject) -> JsonObject:
         try:
-            async with self._client.stream(
-                "POST", self.url, json=message, headers=self._request_headers()
-            ) as response:
-                self._check(response)
+            async with self._sent(message) as (response, token):
                 content_type = response.headers.get("content-type", "")
                 if content_type.startswith("text/event-stream"):
-                    async for event in _server_sent_events(response.aiter_lines()):
+                    async for event in _server_sent_events(_without(token, response)):
                         reply = await self._handle(event, message["id"])
                         if reply is not None:
                             return reply
                 else:
-                    body = json.loads(await response.aread())
+                    body = json.loads(_hide(token, (await response.aread()).decode("utf-8-sig")))
                     for item in body if isinstance(body, list) else [body]:
                         reply = await self._handle(item, message["id"])
                         if reply is not None:
@@ -298,14 +321,18 @@ class HttpConnection(Connection):
 
     async def _post(self, message: JsonObject) -> None:
         try:
-            response = await self._client.post(
-                self.url, json=message, headers=self._request_headers()
-            )
+            async with self._sent(message) as (response, _):
+                await response.aread()
         except httpx.HTTPError as exc:
             raise McpError(f"{self.name}: {exc}") from exc
-        self._check(response)
 
-    def _check(self, response: httpx.Response) -> None:
+    async def _check(self, response: httpx.Response, token: str | None) -> None:
+        if self.auth is not None and (refusal := await self.auth.refusal(response, token)):
+            raise refusal
+        if response.has_redirect_location:
+            # Not followed: it could take the message, and a token, to another server.
+            where = response.headers["location"][:200]
+            raise McpError(f"{self.name}: {self.url} redirects to {where}; use that address")
         if response.status_code >= 400:
             raise McpError(f"{self.name}: HTTP {response.status_code} from {self.url}")
         session_id = response.headers.get("mcp-session-id")
@@ -314,8 +341,12 @@ class HttpConnection(Connection):
 
     async def close(self) -> None:
         if self.session_id is not None:  # tell the server it can forget this session
+            token = self.auth.current() if self.auth is not None else None
             with contextlib.suppress(httpx.HTTPError):
-                await self._client.delete(self.url, headers=self._request_headers(), timeout=5)
+                headers = self._request_headers(token)
+                await self._client.delete(self.url, headers=headers, timeout=5)
+        if self.auth is not None:
+            await self.auth.close()
         await self._client.aclose()
 
 
@@ -330,3 +361,14 @@ async def _server_sent_events(lines: AsyncIterator[str]) -> AsyncIterator[Any]:
             data = []
     if data:
         yield json.loads("\n".join(data))
+
+
+def _hide(token: str | None, text: str) -> str:
+    """A server's answer without the token it was sent, in case it repeats it, as an error or a
+    debugging tool may. What it says goes in the conversation and the transcript."""
+    return text.replace(token, "[token]") if token is not None and len(token) >= 16 else text
+
+
+async def _without(token: str | None, response: httpx.Response) -> AsyncIterator[str]:
+    async for line in response.aiter_lines():
+        yield _hide(token, line)

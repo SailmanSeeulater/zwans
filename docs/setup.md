@@ -87,6 +87,8 @@ environment variables:
 | `follow_through` | `2` local, `0` other | Times a turn sends the model back when its final reply only announced the next step, showed code without writing it, gave up on a call that never ran, was empty, or left a file it wrote not parsing |
 | `titles` | `true` | After a session's first turn, ask a model for a few words to title it |
 | `title_model` | Haiku for Claude, else the session's | The model that writes titles |
+| `reviewer` | `true` | In `auto` mode, a model looks at each call the mode would ask about, and you're asked only about what it can't settle ([more](permissions.md#the-reviewer-in-auto-mode)) |
+| `review_model` | Sonnet for Claude, else none | The model that reviews. A session on another model asks you about everything unless you name one |
 | `handoff_model` | `claude-sonnet-5-6` | The model the web UI offers a stuck local session to hand its task to; unset never offers |
 | `budget` | none | The most a session may cost, in dollars; `/budget` changes it for a session |
 | `study` | `true` | Offer `Study` and `GitHub`, for learning a topic first; only with `web` |

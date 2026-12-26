@@ -45,6 +45,20 @@ class ConfigError(Exception):
     pass
 
 
+class McpOAuthConfig(BaseModel):
+    """A client you registered yourself with the service an MCP server signs people in
+    through, for one that doesn't let Zwans register itself; see mcp/oauth.py."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    client_id: str = Field(min_length=1)
+    client_secret: str = ""  # as "${NAME}", if it came with one
+    # Who the client is registered with. It's sent nowhere else, whatever the server says.
+    issuer: str | None = None
+    # For a service that takes only the exact address registered: http://127.0.0.1:<port>/callback
+    callback_port: int = Field(default=0, ge=0, le=65535)  # 0 is any free one
+
+
 class McpServerConfig(BaseModel):
     """One MCP server; see mcp/tools.py."""
 
@@ -55,12 +69,15 @@ class McpServerConfig(BaseModel):
     env: dict[str, str] = {}
     url: str | None = None  # or a server to reach over streamable HTTP
     headers: dict[str, str] = {}
+    oauth: McpOAuthConfig | None = None  # for a url whose sign-in needs a client of your own
     timeout: float = Field(default=120, gt=0)  # seconds a tool call may take
 
     @model_validator(mode="after")
     def _one_transport(self) -> Self:
         if (self.command is None) == (self.url is None):
             raise ValueError("set either command (for stdio) or url (for HTTP), not both")
+        if self.oauth is not None and self.url is None:
+            raise ValueError("oauth is for a server with a url")
         return self
 
 
@@ -158,6 +175,12 @@ class Config(BaseModel):
     titles: bool = True
     # The model that writes titles. Unset: Haiku for a Claude session, else the session's own.
     title_model: str | None = None
+    # In auto mode, have a model look at each call the mode would ask about, and ask only about
+    # those it can't settle (reviewer.py). What a rule asks about is always asked.
+    reviewer: bool = True
+    # The model that reviews. Unset: Sonnet for a Claude session, and none for any other, which
+    # asks about everything: a small model let through what it shouldn't (evals/reviewer).
+    review_model: str | None = None
     # The model a session on a local model can hand its task to when it gets stuck: the web
     # UI offers it, and nothing is sent until the person says so. None never offers.
     handoff_model: str | None = "claude-sonnet-5-6"

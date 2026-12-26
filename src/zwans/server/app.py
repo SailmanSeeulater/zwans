@@ -17,6 +17,7 @@ running or waits for an answer. A client may send:
     {"type": "goal", "argument": "..."}   (/goal: an objective, pause, resume, clear, rounds <n>)
     {"type": "study", "argument": "..."}  (/study: a topic to learn properly)
     {"type": "study_keep"}                (keep what it learned as a guide for later sessions)
+    {"type": "follow_stop"}               (stop following its pull request, or put the end away)
     {"type": "budget", "dollars": "2"}    (the spending cap; "off" clears it)
     {"type": "plan", "on": true, "task": "..."}   (plan mode; the task is optional)
     {"type": "go"}                        (approve the plan: plan mode off, carry it out)
@@ -45,6 +46,9 @@ the socket leaves the shell running until the session closes.
 
 An MCP app's view (mcp/apps.py) calls its server through POST /api/sessions/{id}/apps/call
 and /apps/read, which answer with the server's result.
+
+POST /api/sessions/{id}/mcp/login starts signing in to an MCP server (mcp/oauth.py) and
+answers with the page to open; /mcp/login/done answers once that's over.
 
 A request the session can't take gets {"type": "server_error", "message": "..."} back, to
 that client only.
@@ -103,12 +107,19 @@ from zwans.executor.background import JobError
 from zwans.executor.docker import DockerError
 from zwans.executor.local import OutsideWorkspaceError
 from zwans.ext.agents import agent_folders, find_agents
+from zwans.following import (
+    DEFAULT_BUDGET,
+    DEFAULT_EVERY,
+    DEFAULT_ROUNDS,
+    FollowSpec,
+)
 from zwans.goal import GoalError
 from zwans.images import ImageError, image_block, media_type
 from zwans.mcp.client import McpError
 from zwans.messages import ContentBlock, ImageBlock, ToolResultBlock
 from zwans.policy.rules import Mode, PolicyError
 from zwans.providers.catalog import canonical, list_all, pick_local, register_prices, resolve
+from zwans.pull_branch import FollowError
 from zwans.races import RaceError
 from zwans.redo import RedoError
 from zwans.room import AgentSpec, RoomError
@@ -188,6 +199,14 @@ class Ship(BaseModel):
     pull_request: bool = True
 
 
+class Follow(BaseModel):
+    number: int | None = None  # the current branch's pull request when left out
+    rounds: int = DEFAULT_ROUNDS
+    budget: float = DEFAULT_BUDGET
+    every: float = DEFAULT_EVERY
+    check: str = ""
+
+
 class KeepResult(BaseModel):
     session_id: str
 
@@ -226,6 +245,10 @@ class AppCall(BaseModel):
 class AppRead(BaseModel):
     server: str
     uri: str
+
+
+class McpLogin(BaseModel):
+    server: str
 
 
 class OpenSession(BaseModel):
@@ -495,6 +518,24 @@ def create_app(settings: ServerSettings) -> FastAPI:
         except McpError as exc:
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
 
+    @api.post("/sessions/{session_id}/mcp/login")
+    async def mcp_login(session_id: str, body: McpLogin) -> dict[str, Any]:
+        """Start signing in to an MCP server: the page to open, or null when it's done
+        already."""
+        try:
+            return {"url": await _live(hub, session_id).mcp_login(body.server)}
+        except McpError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+
+    @api.post("/sessions/{session_id}/mcp/login/done")
+    async def mcp_login_done(session_id: str, body: McpLogin) -> dict[str, Any]:
+        """Answers once the person has signed in, or says why they couldn't."""
+        try:
+            await _live(hub, session_id).mcp_login_done(body.server)
+        except McpError as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        return {"ok": True}
+
     @api.post("/sessions/{session_id}/model")
     async def set_model(session_id: str, body: ChooseModel) -> Message:
         """Switch the session's model, for its next turns. Async so it runs on the event
@@ -575,6 +616,19 @@ def create_app(settings: ServerSettings) -> FastAPI:
         except shipping.ShipError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
         return shipped.as_json()
+
+    @api.post("/sessions/{session_id}/follow")
+    async def session_follow(session_id: str, body: Follow) -> Message:
+        """Follow a pull request: fix what CI and reviewers find, and push it."""
+        live = _live(hub, session_id)
+        spec = FollowSpec(body.rounds, body.budget, body.every, body.check)
+        try:
+            await live.follow(body.number, spec)
+        except Busy as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+        except FollowError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        return live.status()
 
     @api.get("/sessions/{session_id}/changes")
     async def session_changes(session_id: str) -> dict[str, Any]:
@@ -1042,7 +1096,7 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         if not text:
             text = "What do you see in this image?" if not attached else "Have a look at these."
         try:
-            live.prompt(text, images, attached)
+            live.prompt(text, images, attached, said=text)
         except Busy as exc:
             return str(exc)
     elif kind == "typing":
@@ -1127,6 +1181,8 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
             return "No question is waiting for an answer."
     elif kind == "interrupt":
         live.interrupt()
+    elif kind == "follow_stop":
+        live.stop_following()
     elif kind == "aside":
         try:
             live.aside(str(message.get("id", "")), str(message.get("text", "")))

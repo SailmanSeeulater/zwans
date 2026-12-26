@@ -118,6 +118,7 @@ async def fork(
         _keep_goal(store, fork_id, source.goal)
         if source.tainted:
             store.set_tainted(fork_id)
+        store.set_said(fork_id, [(t, text) for t, text in source.said if t <= turn])
         writer = TranscriptWriter(path)
         try:
             if chat:

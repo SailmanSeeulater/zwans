@@ -18,6 +18,8 @@ interface Props {
   entries: Entry[];
   /** Stops a background job. Unset while the session isn't connected. */
   onStop?: (job: string) => void;
+  /** Signs in to an MCP server, in a new tab. Rejects with why it couldn't. */
+  onSignIn?: (server: string) => Promise<void>;
 }
 
 const MODES: Record<string, string> = { ask: "Ask before changes", auto: "Auto", "read-only": "Read-only" };
@@ -26,10 +28,10 @@ const MODES: Record<string, string> = { ask: "Ask before changes", auto: "Auto",
  * The side pane's Activity tab: where the session runs and what it can use, then what its
  * commands and background jobs print, live.
  */
-export function ActivityPanel({ status, environment, environmentProblem, entries, onStop }: Props) {
+export function ActivityPanel({ status, environment, environmentProblem, entries, onStop, onSignIn }: Props) {
   return (
     <div className="inspector act-panel">
-      <EnvironmentSection status={status} environment={environment} problem={environmentProblem ?? null} />
+      <EnvironmentSection status={status} environment={environment} problem={environmentProblem ?? null} onSignIn={onSignIn} />
       <OutputSection entries={entries} onStop={onStop} />
     </div>
   );
@@ -39,13 +41,19 @@ function EnvironmentSection({
   status,
   environment: env,
   problem,
+  onSignIn,
 }: {
   status: SessionStatus | null;
   environment: SessionEnvironment | null;
   problem: string | null;
+  onSignIn?: (server: string) => Promise<void>;
 }) {
   // Folded to what matters of it, so the output, which changes, has the room.
-  const [open, setOpen] = useState(false);
+  // A server waiting for a sign-in opens it, and it stays open once that's done.
+  const [touched, setOpen] = useState<boolean | null>(null);
+  const waiting = env?.mcp.some((s) => s.sign_in === "needed") ?? false;
+  if (waiting && touched === null) setOpen(true);
+  const open = touched ?? false;
   const folder = (env?.workspace ?? status?.workspace ?? "").split("/").filter(Boolean).at(-1) ?? "";
   const chat = env?.chat ?? status?.chat ?? false;
   const model = status?.model ?? env?.model ?? "";
@@ -79,15 +87,9 @@ function EnvironmentSection({
           </Row>
           {!chat && <Row label="Mode">{mode}</Row>}
           {env && env.mcp.length > 0 && (
-            <Fold label="MCP servers" summary={`${started} running${started < env.mcp.length ? ` of ${env.mcp.length}` : ""}`}>
+            <Fold label="MCP servers" unfolded={waiting} summary={`${started} running${started < env.mcp.length ? ` of ${env.mcp.length}` : ""}`}>
               {env.mcp.map((server) => (
-                <li key={server.name} className="env-sub">
-                  <span className="env-dot" data-state={server.problem ? "failed" : server.started ? "ok" : "idle"} />
-                  <span className="mono">{server.name}</span>
-                  <span className="env-sub-detail muted" title={server.problem ?? server.tools.join(", ")}>
-                    {server.problem ?? (server.tools.length ? server.tools.join(", ") : server.started ? "no tools" : "not started")}
-                  </span>
-                </li>
+                <ServerRow key={server.name} server={server} onSignIn={onSignIn} />
               ))}
             </Fold>
           )}
@@ -127,8 +129,59 @@ function Row({ label, title, children }: { label: string; title?: string; childr
   );
 }
 
-function Fold({ label, summary, children }: { label: string; summary: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function ServerRow({
+  server,
+  onSignIn,
+}: {
+  server: SessionEnvironment["mcp"][number];
+  onSignIn?: (server: string) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const needed = server.sign_in === "needed";
+  const tools = server.tools.length ? server.tools.join(", ") : server.started ? "no tools" : "not started";
+  const detail = needed ? (failed ?? (busy ? "Waiting for your browser…" : "Needs you to sign in")) : (server.problem ?? tools);
+  return (
+    <li className="env-sub">
+      <span className="env-dot" data-state={needed ? "idle" : server.problem ? "failed" : server.started ? "ok" : "idle"} />
+      <span className="mono">{server.name}</span>
+      <span className="env-sub-detail muted" title={detail} data-wraps={failed !== null || undefined} role={needed ? "status" : undefined}>
+        {server.sign_in === "signed_in" && !server.problem ? `Signed in · ${detail}` : detail}
+      </span>
+      {needed && onSignIn && (
+        <button
+          className="button button-small env-sign-in"
+          aria-label={`Sign in to ${server.name}`}
+          onClick={() => {
+            setBusy(true);
+            setFailed(null);
+            onSignIn(server.name)
+              .catch((error: unknown) => setFailed(error instanceof Error ? error.message : String(error)))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Sign in
+        </button>
+      )}
+    </li>
+  );
+}
+
+function Fold({
+  label,
+  summary,
+  unfolded = false,
+  children,
+}: {
+  label: string;
+  summary: string;
+  /** Opens it, unless it was opened or folded by hand. */
+  unfolded?: boolean;
+  children: ReactNode;
+}) {
+  const [touched, setOpen] = useState<boolean | null>(null);
+  if (unfolded && touched === null) setOpen(true);
+  const open = touched ?? false;
   return (
     <li className="env-fold" data-open={open || undefined}>
       <button className="env-row env-fold-row" aria-expanded={open} onClick={() => setOpen(!open)}>

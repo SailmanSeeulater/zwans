@@ -8,8 +8,10 @@ planted for the model. A refusal goes back to the model as a tool error that say
 import asyncio
 import glob
 import itertools
+import posixpath
+import re
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -74,6 +76,8 @@ UNTRUSTED_OUTPUT = frozenset(
     }
 )
 MCP_PREFIX = "mcp__"
+# What parts a command's words, or sits next to a path in one: --output=x, @x, 'x', host:x.
+NOT_IN_PATHS = re.compile(r"[\s\"'`=@:,;|&<>(){}]+")
 MAX_GLOB_NAMES = 1000  # the files of a command's glob looked at for links out of the workspace
 MAX_ALWAYS = 5  # files a call may change and still be offered "always", which names each one
 
@@ -90,6 +94,10 @@ class Verdict:
     reason: str = ""
     # Rules that would allow this exact call, which "always" adds for the session.
     rules: tuple[str, ...] = ()
+    # Whether auto mode's reviewer may answer this question (reviewer.py). Only when it comes
+    # from the mode, or from untrusted content having been read: what a rule asks about, and
+    # what leads out of the workspace through a link, is always the person's to answer.
+    reviewable: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +123,14 @@ class Approver(Protocol):
     def __call__(self, request: PermissionRequest) -> Awaitable[Approval]: ...
 
 
+class ReviewerLike(Protocol):
+    """Auto mode's reviewer (reviewer.py), which answers some questions for the person."""
+
+    def ready(self) -> bool: ...
+
+    async def review(self, request: PermissionRequest, workspace: str, tainted: bool) -> Any: ...
+
+
 class _ToolLike(Protocol):
     name: str
     read_only: bool
@@ -127,6 +143,38 @@ class _Reader:
 
 
 _READER = _Reader()
+
+
+def names_private_place(word: str, root: Path | None) -> bool:
+    """Whether a word of a call names your home folder, anything hidden in it (~/.ssh, ~/.aws,
+    ~/.zwans) or your keychains, or a folder or pattern that takes them in. Told from the
+    spelling alone, so it says yes to some harmless ones: that costs a question."""
+    word = re.sub(r"^(~\w*|\$HOME)(?=/|$)", lambda _: Path.home().as_posix(), word)
+    project = _parts(root.as_posix()) if root is not None else ()
+    if not Path(word).is_absolute():
+        if root is None:
+            return False
+        word = f"{root.as_posix()}/{word}"
+    named = _parts(word)
+    for home in {_parts(Path.home().as_posix()), _parts(Path.home().resolve().as_posix())}:
+        if project and named[: len(project)] == project and home[: len(project)] != project:
+            continue  # in the project, which doesn't hold your home, even if it's hidden there
+        if not _meet(home, named):
+            continue
+        rest = named[len(home) :]
+        if not rest or rest[0][0] in ".*?[" or _meet(("library", "keychains"), rest):
+            return True
+    return False
+
+
+def _meet(place: tuple[str, ...], named: tuple[str, ...]) -> bool:
+    """Whether what's named, a pattern perhaps, is the place, something in it or around it."""
+    return all(fnmatchcase(at, spelled) for at, spelled in zip(place, named, strict=False))
+
+
+def _parts(path: str) -> tuple[str, ...]:
+    """A path's folders, without `.` and `..`, in one case: on a Mac /users is /Users."""
+    return tuple(part for part in posixpath.normpath(path).casefold().split("/") if part)
 
 
 @dataclass
@@ -155,6 +203,8 @@ class Permissions:
     agent_tools: frozenset[str] | None = None
     agent_mode: str | None = None
     agent_name: str = ""
+    # Looks at auto mode's own questions before the person does. None: they're all asked.
+    reviewer: ReviewerLike | None = None
     # One question at a time, since subagents running together can each need one.
     _asking: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
@@ -207,7 +257,7 @@ class Permissions:
             paths: Sequence[str | None] = edited(args) or [None]
             verdict = _combine([self._check_tool(tool, path) for path in paths])
             if len(paths) > MAX_ALWAYS:
-                verdict = Verdict(verdict.decision, verdict.reason)
+                verdict = replace(verdict, rules=())
         else:
             path = args.get("path")
             verdict = self._check_tool(tool, path if isinstance(path, str) else None)
@@ -215,10 +265,22 @@ class Permissions:
         sources = getattr(tool, "source_paths", None)
         if callable(sources) and (read := sources(args)):
             verdict = _combine([verdict, *(self._check_tool(_READER, path) for path in read)])
+        if verdict.reviewable and self._names_a_covered_file(args):
+            verdict = replace(verdict, reviewable=False)
         # Read-only mode asks nothing, so what an ask rule covers is refused there too.
         if verdict.decision == Decision.ASK and self.mode == "read-only":
             return Verdict(Decision.DENY, f"{verdict.reason}, and {self._strict}")
         return verdict
+
+    def reviews(self, verdict: Verdict) -> bool:
+        """Whether the reviewer is to look at this question before anyone is asked."""
+        return (
+            self.reviewer is not None
+            and self.mode == "auto"
+            and verdict.decision == Decision.ASK
+            and verdict.reviewable
+            and self.reviewer.ready()
+        )
 
     async def ask(self, request: PermissionRequest) -> Approval:
         if self.approver is None:
@@ -269,17 +331,19 @@ class Permissions:
         elif self.mode == "read-only":
             return Verdict(Decision.DENY, f"{what} {effect}, and {self._strict}")
         elif self.mode == "ask" or tool.name not in FILE_CHANGE_TOOLS:
-            verdict = Verdict(Decision.ASK, f"{what} {effect}")
+            verdict = Verdict(Decision.ASK, f"{what} {effect}", reviewable=True)
         else:
             verdict = Verdict(Decision.ALLOW)
         after = self.policy.after_untrusted.network if mcp else self.policy.after_untrusted.write
         if self.tainted and strictest(after, verdict.decision) != verdict.decision:
-            verdict = Verdict(after, f"{what} {effect} after untrusted content was read")
+            reason = f"{what} {effect} after untrusted content was read"
+            # Files only ask here when the person's own policy says so.
+            verdict = Verdict(after, reason, reviewable=mcp)
         # An allow rule from "always" would be overruled by the untrusted content, so it isn't
         # offered then.
         if verdict.decision == Decision.ASK and not (self.tainted and after != Decision.ALLOW):
             always = f"{tool.name}({relative})" if relative else tool.name
-            return Verdict(Decision.ASK, verdict.reason, (always,))
+            return replace(verdict, rules=(always,))
         return verdict
 
     # -- tools that send a request out
@@ -304,14 +368,15 @@ class Permissions:
         elif self.mode == "read-only":
             return Verdict(Decision.DENY, f"{what} uses the network, and {self._strict}")
         else:
-            verdict = Verdict(Decision.ASK, f"{what} uses the network")
+            verdict = Verdict(Decision.ASK, f"{what} uses the network", reviewable=True)
         # What was read could be sent out in the address or the search itself.
         after = self.policy.after_untrusted.network
         if self.tainted and strictest(after, verdict.decision) != verdict.decision:
-            verdict = Verdict(after, f"{what} uses the network after untrusted content was read")
+            reason = f"{what} uses the network after untrusted content was read"
+            verdict = Verdict(after, reason, reviewable=True)
         if verdict.decision == Decision.ASK and not (self.tainted and after != Decision.ALLOW):
             always = f"{tool.name}({host})" if host else tool.name
-            return Verdict(Decision.ASK, verdict.reason, (always,))
+            return replace(verdict, rules=(always,))
         return verdict
 
     # -- Bash
@@ -344,13 +409,15 @@ class Permissions:
         after = self._after_untrusted(action.kind) if self.tainted else None
         if after is not None and strictest(after, verdict.decision) != verdict.decision:
             what = "uses the network" if action.kind == Kind.NETWORK else "changes files"
-            verdict = Verdict(after, f"{shown} {what} after untrusted content was read")
+            reason = f"{shown} {what} after untrusted content was read"
+            # Changing files only asks here when the person's own policy says so.
+            verdict = Verdict(after, reason, reviewable=action.kind == Kind.NETWORK)
         # After untrusted content, an allow rule from "always" would be overruled for this kind
         # of command, so it isn't offered.
         # Nor when the command's text doesn't show what runs, so no rule could say.
         lasting = (after is None or after == Decision.ALLOW) and not action.opaque
         if verdict.decision == Decision.ASK and lasting:
-            return Verdict(Decision.ASK, verdict.reason, (_exact_rule(action.display),))
+            return replace(verdict, rules=(_exact_rule(action.display),))
         return verdict
 
     def _after_untrusted(self, kind: Kind) -> Decision | None:
@@ -385,6 +452,32 @@ class Permissions:
         worst = strictest(*(v.decision for v in found))
         return next(v for v in found if v.decision == worst)
 
+    def _names_a_covered_file(self, value: Any) -> bool:
+        """Whether any text in a call names a file that a deny or ask rule covers, or a link
+        out of the workspace, or a private place of yours (`names_private_place`), whatever
+        the call does with it. `curl -o .git/config` is judged
+        by its network use, as nothing says curl writes there: the person can see that it
+        does, and the reviewer isn't to be the one to decide."""
+        if isinstance(value, dict):
+            return any(self._names_a_covered_file(part) for part in value.values())
+        if isinstance(value, list):
+            return any(self._names_a_covered_file(part) for part in value)
+        if not isinstance(value, str):
+            return False
+        for word in set(NOT_IN_PATHS.split(value.replace("${HOME}", "$HOME"))):
+            if not word:
+                continue
+            word = re.sub("^/+", "/", word)  # a URL's //host/path, or a path spelled so
+            if self._leaves_by_link(word) or names_private_place(word, self.root):
+                return True
+            path = self._rule_path(word)
+            # The whole project holds .git/, so naming it says nothing about writing there.
+            for verb in ("reads",) if path == "." else ("reads", "writes"):
+                matched = self._match_file(verb, path)
+                if matched is not None and matched[0] != Decision.ALLOW:
+                    return True
+        return False
+
     def _match_file(self, verb: str, path: str) -> tuple[Decision, Rule] | None:
         # A folder counts as the files in it: writing to it (rm -rf .git) changes them, and
         # reading it may read them all (grep -r KEY secrets, cp -r secrets /tmp, mv secrets x).
@@ -397,8 +490,11 @@ class Permissions:
         parts = PurePosixPath(path).parts
         if not parts or parts[0] in ("/", "~") or path.startswith("~") or ".." in parts:
             return False  # outside on its face, which the classifier judges
-        if not self.inside(path):
-            return True
+        try:
+            if not self.inside(path):
+                return True
+        except (OSError, ValueError):  # too long, or not a name at all: there's no such link
+            return False
         if self.root is None or not any(c in path for c in "*?["):
             return False
         # A glob counts as the files it names now: `cat docs/*` may name such a link. `**`
@@ -428,7 +524,7 @@ class Permissions:
             return Verdict(Decision.DENY, f"{reason}, and {self._strict}")
         if self.mode == "auto" and (self.sealed or action.kind in (Kind.WRITE, Kind.EXECUTE)):
             return Verdict(Decision.ALLOW)
-        return Verdict(Decision.ASK, reason)
+        return Verdict(Decision.ASK, reason, reviewable=True)
 
     def _match(
         self,
@@ -465,7 +561,8 @@ def _combine(verdicts: Sequence[Verdict]) -> Verdict:
     rules: tuple[str, ...] = ()
     if all(v.rules for v in asked):
         rules = tuple(dict.fromkeys(r for v in asked for r in v.rules))
-    return Verdict(worst, reason, rules)
+    # One part that's the person's to answer makes the whole call theirs.
+    return Verdict(worst, reason, rules, reviewable=all(v.reviewable for v in asked))
 
 
 def _allows(rule: Rule, action: Action) -> bool:
