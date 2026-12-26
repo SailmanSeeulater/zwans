@@ -10,6 +10,7 @@ import glob
 import itertools
 import posixpath
 import re
+import sys
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -78,6 +79,9 @@ UNTRUSTED_OUTPUT = frozenset(
 MCP_PREFIX = "mcp__"
 # What parts a command's words, or sits next to a path in one: --output=x, @x, 'x', host:x.
 NOT_IN_PATHS = re.compile(r"[\s\"'`=@:,;|&<>(){}]+")
+WINDOWS = sys.platform == "win32"
+# How a Windows path begins: C:/ or, in the shells that come from Unix, /c/ or /mnt/c/.
+DRIVE = re.compile(r"^(?:[a-z]:|(?:/mnt)?/[a-z](?=/|$))", re.IGNORECASE)
 MAX_GLOB_NAMES = 1000  # the files of a command's glob looked at for links out of the workspace
 MAX_ALWAYS = 5  # files a call may change and still be offered "always", which names each one
 
@@ -149,9 +153,18 @@ def names_private_place(word: str, root: Path | None) -> bool:
     """Whether a word of a call names your home folder, anything hidden in it (~/.ssh, ~/.aws,
     ~/.zwans) or your keychains, or a folder or pattern that takes them in. Told from the
     spelling alone, so it says yes to some harmless ones: that costs a question."""
-    word = re.sub(r"^(~\w*|\$HOME)(?=/|$)", lambda _: Path.home().as_posix(), word)
+    if WINDOWS:
+        word = word.replace("\\", "/")
+    word = re.sub(
+        r"^(~\w*|\$HOME|\$?USERPROFILE|%USERPROFILE%)(?=/|$)",
+        lambda _: Path.home().as_posix(),
+        word,
+        flags=re.IGNORECASE if WINDOWS else 0,
+    )
     project = _parts(root.as_posix()) if root is not None else ()
-    if not Path(word).is_absolute():
+    # A leading slash is enough on Windows too: C:/Users comes here as /Users, without the
+    # drive, which NOT_IN_PATHS parts from it.
+    if not (word.startswith("/") or Path(word).is_absolute()):
         if root is None:
             return False
         word = f"{root.as_posix()}/{word}"
@@ -173,7 +186,10 @@ def _meet(place: tuple[str, ...], named: tuple[str, ...]) -> bool:
 
 
 def _parts(path: str) -> tuple[str, ...]:
-    """A path's folders, without `.` and `..`, in one case: on a Mac /users is /Users."""
+    """A path's folders, without `.` and `..`, in one case: on a Mac /users is /Users. On
+    Windows it's without the drive as well, since a command's path may have lost it."""
+    if WINDOWS:
+        path = DRIVE.sub("", path.replace("\\", "/"))
     return tuple(part for part in posixpath.normpath(path).casefold().split("/") if part)
 
 
@@ -464,7 +480,7 @@ class Permissions:
             return any(self._names_a_covered_file(part) for part in value)
         if not isinstance(value, str):
             return False
-        for word in set(NOT_IN_PATHS.split(value.replace("${HOME}", "$HOME"))):
+        for word in set(NOT_IN_PATHS.split(re.sub(r"\$\{(HOME|USERPROFILE)\}", r"$\1", value))):
             if not word:
                 continue
             word = re.sub("^/+", "/", word)  # a URL's //host/path, or a path spelled so

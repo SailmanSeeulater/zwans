@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from helpers import needs_bash
 from typer.testing import CliRunner
 
-from zwans import following
+from zwans import following, shipping
 from zwans.cli import pr as pr_cli
 from zwans.cli.app import app
 from zwans.config import Config
@@ -223,6 +223,16 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     script = Path(__file__).with_name("fake_gh.py")
     if sys.platform == "win32":
         (bin_dir / "gh.cmd").write_text(f'@"{sys.executable}" -S "{script}" %*\n')
+        # Shipping starts only a gh.exe, never a batch file, which could take part of a pull
+        # request's title for a command. So here it's given the script itself.
+        run = shipping._run
+
+        async def run_gh(folder: Path, *args: str, stdin: str | None = None) -> Any:
+            if args[0] == "gh":
+                args = (sys.executable, "-S", str(script), *args[1:])
+            return await run(folder, *args, stdin=stdin)
+
+        monkeypatch.setattr(shipping, "_run", run_gh)
     else:
         (bin_dir / "gh").write_text(f'#!/bin/sh\nexec "{sys.executable}" -S "{script}" "$@"\n')
         (bin_dir / "gh").chmod(0o755)

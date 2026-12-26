@@ -1009,8 +1009,8 @@ async def test_a_waiting_question_can_be_left_for_later(tmp_path: Path, quick: N
     async with zwans(tmp_path, resume=session) as stage:
         await stage.until("Allow once")
         await stage.keys("\x1b")
-        await stage.until(lambda: stage.ui.questions.now is None)
-        assert "Left waiting" in stage.text
+        await stage.until("Left waiting")
+        assert stage.ui.questions.now is None
     store = SessionStore(tmp_path / "home/sessions.db")
     assert [info.id for info in store.waiting()] == [session]
     store.close()

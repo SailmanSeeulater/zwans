@@ -68,6 +68,7 @@ class Shell:
                 **kept,
                 "HOME": str(folder),
                 "INPUTRC": str(inputrc),
+                "PY": sys.executable,  # so what's typed fits on a line, wherever Python is
                 "ZWANS_CONFIG": str(folder / "zwans.toml"),
                 "PYTHONPATH": os.pathsep.join(
                     [source, *filter(None, [os.environ.get("PYTHONPATH")])]
@@ -86,6 +87,7 @@ class Shell:
 
     def resize(self, columns: int, rows: int) -> None:
         self.terminal.resize(columns, rows)
+        self.terminal.feed("\x1b[2J")  # so that what's seen next was drawn at this size
         self._size()  # which tells the program with SIGWINCH
 
     @property
@@ -113,7 +115,7 @@ class Shell:
         return termios.tcgetattr(self.fd)
 
     def zwans(self, args: str = "tui --fake-script script.json") -> None:
-        self.type(f"{sys.executable} -m zwans {args}; echo ended $?\r")
+        self.type(f'"$PY" -m zwans {args}; echo ended $?\r')
 
     def pid(self) -> int:
         """The interface's process: bash's child."""
@@ -174,8 +176,7 @@ def test_a_session_from_start_to_end(shell: Shell) -> None:
     for size in ((60, 18), (140, 40), (90, 26)):  # while it asks
         shell.resize(*size)
         shell.until("Allow once")
-        shell.read()
-        assert "two" in shell.text
+        shell.until("two")
     assert not (shell.folder / "made.txt").exists()
     time.sleep(0.6)
     shell.type("y")
@@ -235,7 +236,7 @@ def test_a_crash_puts_the_terminal_back_and_says_what_broke(shell: Shell) -> Non
         "app()\n"
     )
     before = shell.settings()
-    shell.type(f"{sys.executable} broken.py; echo ended $? # -m zwans\r")
+    shell.type('"$PY" broken.py; echo ended $? # -m zwans\r')
     shell.until("ended 1")
     shell.until("drew badly")
     as_it_was(shell, before)
