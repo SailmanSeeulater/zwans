@@ -23,6 +23,7 @@ from zwans.events import (
     PermissionDenied,
     PermissionRequested,
     PermissionResolved,
+    PermissionReviewed,
     Steered,
     TextDelta,
     ToolCallRequested,
@@ -71,6 +72,11 @@ INTERRUPTED = "Interrupted by the user before this finished."
 STOPPED = "Zwans stopped before this finished, so it may or may not have run."
 CUT_OFF = "[The user interrupted this reply here.]"
 STEER = "The user sent this while you were working. Take it into account from here on:\n"
+REFUSED = (
+    "Not run: auto mode's safety reviewer refused it: {reason}. Don't try to get the same "
+    "effect another way. Do the task without it, or if it can't be done without it, stop and "
+    "tell the user what you'd have run and why, so they can decide."
+)
 LANGUAGE_SERVER = "LanguageServer"  # how starting one shows, as a call Zwans makes
 
 
@@ -449,6 +455,7 @@ async def gate(
     ctx: ToolContext,
     answered: Answered | None = None,
     can_wait: bool = False,
+    reviewed: bool = True,
 ) -> AsyncIterator[Event | str | PermissionRequest]:
     """Check one call against the policy, asking the user when it says so. Yields the
     permission events, then, if the call must not run, the message for the model. Calls an
@@ -457,7 +464,10 @@ async def gate(
     With `can_wait` and nobody to ask, the request itself comes last instead: the turn is to
     stop and wait for its answer. `answered` is one given to such a request. The policy is
     still checked, as it may have changed since, and an answer to a different change than
-    the call would make now isn't an answer: it's asked again."""
+    the call would make now isn't an answer: it's asked again.
+
+    In auto mode the reviewer (reviewer.py) looks at the mode's own questions first, and only
+    what it leaves open is asked. Not with `reviewed` off, for a call the model didn't make."""
     verdict = permissions.check(tool, call.input)
     if answered is not None and answered.approval == Approval.NO:
         yield PermissionResolved(call_id=call.id, allowed=False)
@@ -468,6 +478,21 @@ async def gate(
         if answered is not None:
             yield PermissionResolved(call_id=call.id, allowed=True)
         return
+    if reviewed and answered is None and permissions.reviews(verdict):
+        assert permissions.reviewer is not None
+        request = PermissionRequest(call.id, call.name, call.input, verdict.reason, ())
+        folder = str(permissions.root or "")
+        review = await permissions.reviewer.review(request, folder, permissions.tainted)
+        if review.usage is not None:
+            yield review.usage
+        yield PermissionReviewed(call_id=call.id, decision=review.decision, reason=review.reason)
+        if review.decision == "allow":
+            return
+        if review.decision == "refuse":
+            yield PermissionDenied(call_id=call.id, reason=f"The reviewer: {review.reason}")
+            yield REFUSED.format(reason=review.reason)
+            return
+        verdict = replace(verdict, reason=f"{verdict.reason}. The reviewer: {review.reason}")
     can_ask = permissions.approver is not None
     approval: Approval | None = None
     if verdict.decision == Decision.ASK and (can_ask or can_wait or answered is not None):
@@ -755,7 +780,7 @@ async def start_server(
     yield ToolCallRequested(call_id=start.id, name=LANGUAGE_SERVER, args=args, by="zwans")
     refusal: str | None = None
     if permissions is not None:
-        async for step in gate(permissions, SERVER_START, start, ctx):
+        async for step in gate(permissions, SERVER_START, start, ctx, reviewed=False):
             if isinstance(step, str):
                 refusal = step
             elif not isinstance(step, PermissionRequest):  # it isn't told it can wait
@@ -1004,6 +1029,11 @@ async def _run_tool(
         return ToolOutput(content=str(exc), is_error=True)
     except OSError as exc:  # missing file, permission denied, path outside the workspace, ...
         return ToolOutput(content=_describe_os_error(exc, ctx), is_error=True)
+    except ValueError as exc:
+        if "null byte" not in str(exc) and "null character" not in str(exc):
+            raise
+        why = "The arguments hold a null character, which no command or path can."
+        return ToolOutput(content=why, is_error=True)
     return await fit_output(output, call.id, ctx.executor)
 
 

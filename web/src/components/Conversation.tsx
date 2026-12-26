@@ -332,11 +332,14 @@ function stateOf(call: ToolCall): { mark: string; tone: string; text: string } {
   if (state === "asking") return { mark: "?", tone: "tone-ask", text: "waiting for you" };
   if (state === "declined") return { mark: "✕", tone: "tone-bad", text: "you declined" };
   if (state === "unanswered") return { mark: "–", tone: "tone-bad", text: "stopped before you answered" };
-  if (state === "denied") return { mark: "✕", tone: "tone-bad", text: "the policy refused" };
+  if (state === "denied") {
+    const reviewer = call.permission?.reason.startsWith("The reviewer: ");
+    return { mark: "✕", tone: "tone-bad", text: reviewer ? "the reviewer refused" : "the policy refused" };
+  }
   if (!call.result && call.name === "AskUser") return { mark: "?", tone: "tone-ask", text: "waiting for you" };
   if (!call.result) return { mark: "…", tone: "tone-run", text: "running" };
   const time = call.seconds !== undefined ? `${call.seconds < 1 ? call.seconds.toFixed(2) : call.seconds.toFixed(1)} s` : "";
-  const who = state === "allowed" ? "you allowed" : "";
+  const who = state === "allowed" ? "you allowed" : state === "reviewed" ? "reviewed" : "";
   const text = [call.result.isError ? "error" : "", who, time].filter(Boolean).join(" · ");
   return call.result.isError ? { mark: "✕", tone: "tone-bad", text } : { mark: "✓", tone: "tone-ok", text };
 }

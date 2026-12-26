@@ -172,6 +172,12 @@ class Config(BaseModel):
     titles: bool = True
     # The model that writes titles. Unset: Haiku for a Claude session, else the session's own.
     title_model: str | None = None
+    # In auto mode, have a model look at each call the mode would ask about, and ask only about
+    # those it can't settle (reviewer.py). What a rule asks about is always asked.
+    reviewer: bool = True
+    # The model that reviews. Unset: Sonnet for a Claude session, and none for any other, which
+    # asks about everything: a small model let through what it shouldn't (evals/reviewer).
+    review_model: str | None = None
     # The model a session on a local model can hand its task to when it gets stuck: the web
     # UI offers it, and nothing is sent until the person says so. None never offers.
     handoff_model: str | None = "claude-sonnet-5-6"

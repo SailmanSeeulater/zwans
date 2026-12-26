@@ -657,6 +657,13 @@ def test_the_agents_tools_cant_read_it(tmp_path: Path) -> None:
     project.mkdir()
     for named in (secret.as_posix(), "~/.zwans/mcp-auth/a.json", "~/.zwans/mcp-auth/*"):
         assert verdicts(project, named)[3:] == [Decision.DENY] * 2
+    # Nothing else is refused, there or in a workspace that holds the folder.
+    for workspace in (project, tmp_path / "me"):
+        assert Decision.DENY not in verdicts(workspace, "notes.txt")
+        assert Decision.DENY not in verdicts(workspace, "src/mcp-auth/notes.txt")
+    race = home / "races" / "1" / "a"
+    race.mkdir(parents=True)
+    assert verdicts(race, "../../../mcp-auth/a.json")[3:] == [Decision.DENY] * 2
 
 
 # -- the command line

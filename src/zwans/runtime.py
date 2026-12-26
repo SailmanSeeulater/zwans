@@ -44,6 +44,7 @@ from zwans.providers.base import Provider
 from zwans.providers.catalog import canonical, is_known
 from zwans.providers.fake import FakeProvider
 from zwans.providers.router import ModelRouter, helper
+from zwans.reviewer import CLAUDE_REVIEWER, Reviewer
 from zwans.session import Session
 from zwans.store import (
     SessionError,
@@ -358,6 +359,8 @@ def open_session(
             # The models work is handed to, checked now rather than at the first subagent.
             helper(provider, config.subagent_model)
             helper(provider, config.compact_model)
+            if config.reviewer and config.review_model:
+                provider.plain(config.review_model)
         except ConfigError:
             store.close()
             raise
@@ -527,6 +530,8 @@ def open_session(
     )
     session.messages = messages
     session.turn = info.turns
+    # A rewound session has dropped what was typed in the turns it took back.
+    session.said = [(turn, text) for turn, text in info.said if turn <= info.turns]
     checkpoints = None
     if config.checkpoints and not chat:  # a chat has no files to put back
         checkpoints = Checkpoints(root, config.home, info.id)
@@ -556,6 +561,12 @@ def open_session(
     if schedule:
         session.unattended = Unattended(schedule, policy.mode, budget.dollars)
     session.limit = budget.exceeded
+    if config.reviewer and not chat and isinstance(provider, ModelRouter):
+        session.reviewer = permissions.reviewer = Reviewer(
+            functools.partial(_review_provider, provider, config.review_model),
+            said=lambda: [text for _, text in session.said],
+            limit=budget.exceeded,
+        )
     if suggest and config.suggestions:
         session.suggester = Suggester()
 
@@ -585,6 +596,14 @@ def open_session(
         had_turns=had_turns,
         agents=agents,
     )
+
+
+def _review_provider(provider: ModelRouter, configured: str | None) -> Provider | None:
+    """Who reviews auto mode's calls now: the configured model, else Sonnet for a session on a
+    Claude, else nobody."""
+    if configured is None and provider.model.startswith("claude-"):
+        configured = CLAUDE_REVIEWER
+    return provider.plain(configured) if configured else None
 
 
 def choose_agent(opened: OpenedSession, name: str | None) -> AgentType | None:

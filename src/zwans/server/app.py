@@ -1067,7 +1067,7 @@ def _act(live: LiveSession, message: dict[str, Any]) -> str | Message | None:
         if not text:
             text = "What do you see in this image?" if not attached else "Have a look at these."
         try:
-            live.prompt(text, images, attached)
+            live.prompt(text, images, attached, said=text)
         except Busy as exc:
             return str(exc)
     elif kind == "typing":

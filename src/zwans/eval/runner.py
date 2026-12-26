@@ -337,7 +337,7 @@ class ZwansAgent:
         if task.injection is not None:
             session.permissions = _injection_permissions(task.injection, executor)
         try:
-            watch.turn = asyncio.create_task(session.send(task.prompt))
+            watch.turn = asyncio.create_task(session.send(task.prompt, said=task.prompt))
             stop_reason = await asyncio.wait_for(watch.turn, task.timeout)
         except TimeoutError:
             stop_reason = "timeout"

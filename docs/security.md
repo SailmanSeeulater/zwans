@@ -20,6 +20,10 @@ that runs `rm -rf` on the wrong folder.
    are parsed into simple commands first, and each one is sorted as read, write, execute,
    network or unknown. In `ask` mode only reads run without the user's approval. A refusal
    goes back to the model as an error saying why.
+   In `auto` mode, [a second model](permissions.md#the-reviewer-in-auto-mode) may answer the
+   questions the mode itself raises. It's told only what the user typed and the call, and
+   never decides what a rule covers. It's a model, so it can be talked round by the text of a
+   call, or be plainly wrong: it stands in for a user who'd click "yes", not for a sandbox.
 3. **The executor** confines the file tools to the workspace (and Zwans's own folder for
    saved tool output). Commands run without Zwans's API credentials in their environment.
 4. **The Docker executor** runs commands in a container that sees only the workspace,

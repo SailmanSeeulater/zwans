@@ -298,18 +298,21 @@ class LiveSession:
         text: str,
         images: list[ImageBlock] | None = None,
         attached: list[ContentBlock] | None = None,
+        said: str = "",
     ) -> None:
         """Start a turn, or, while one runs, steer it: the text goes to the model at its next
         step. Anything still unread when the turn ends starts the next one. `attached` are
-        the blocks for files uploaded with it (attachments.py)."""
+        the blocks for files uploaded with it (attachments.py). `said` is what the person
+        typed for it, if they did (Session.said)."""
         self._wakes = 0
         if self.running:
             if images or attached:
                 raise Busy("Files can't be added to a running turn. Wait for it to finish.")
             self.opened.session.steering.append(text)
+            self.opened.session.hear(said)
             self._broadcast(self.status())
             return
-        self.turn = asyncio.create_task(self._run(text, images or [], attached or []))
+        self.turn = asyncio.create_task(self._run(text, images or [], attached or [], said))
         self._broadcast(self.status())
 
     def _wake(self) -> None:
@@ -663,7 +666,8 @@ class LiveSession:
             if blocked is not None:
                 refusal = f"A pre_tool hook blocked this call: {blocked.message}"
         if refusal is None and session.permissions is not None:
-            async for step in gate(session.permissions, tool, call, session.ctx):
+            steps = gate(session.permissions, tool, call, session.ctx, reviewed=False)
+            async for step in steps:
                 if isinstance(step, str):
                     refusal = step
                 elif not isinstance(step, PermissionRequest):  # never: there's someone to ask
@@ -764,6 +768,7 @@ class LiveSession:
         if self.opened.chat or self.demo:
             raise Busy("A loop needs a project to run its check in.")
         spec = parse_loop(argument)
+        self.opened.session.hear(f"/loop {argument}")
         work = run_loop(self.opened.session, self.opened.executor, spec)
         self.turn = asyncio.create_task(self._run_work(work))
         self._broadcast(self.status())
@@ -774,7 +779,7 @@ class LiveSession:
             raise ValueError("Say what to study: /study how CRDTs merge text")
         if not any(tool.name == "Study" for tool in self.opened.session.tools):
             raise ValueError("This session can't study: that needs the web tools, and a folder.")
-        self.prompt(study.prompt(topic.strip()))
+        self.prompt(study.prompt(topic.strip()), said=f"/study {topic.strip()}")
 
     def keep_study(self) -> None:
         """Keep the finished study as a guide for later sessions: the person's own click, so
@@ -837,7 +842,8 @@ class LiveSession:
             return
         plain = not (command.check or command.shell or command.agent or command.model)
         if plain:
-            self.prompt(custom_commands.expand(command, argument))
+            typed = f"/{name} {argument}".strip()
+            self.prompt(custom_commands.expand(command, argument), said=typed)
             return
         if self.running:
             raise Busy("Wait for the turn to end, or stop it, before running that command.")
@@ -852,6 +858,7 @@ class LiveSession:
     async def _run_command(self, command: custom_commands.CustomCommand, argument: str) -> None:
         """Run a command's own commands, then send its text or loop on its check, as its
         agent and on its model when it names them."""
+        self.opened.session.hear(f"/{command.name} {argument}".strip())
         task = await self._expand(command, argument)
         session = self.opened.session
         try:
@@ -865,6 +872,7 @@ class LiveSession:
             session.emit(Error(message=str(exc)))
 
     async def _run_subagent(self, command: custom_commands.CustomCommand, argument: str) -> None:
+        self.opened.session.hear(f"/{command.name} {argument}".strip())
         try:
             task = await self._expand(command, argument)
             await command_runs.run_as_subagent(self.opened, command, task)
@@ -890,7 +898,7 @@ class LiveSession:
             raise Busy("Plan mode needs a project whose tool calls are checked.")
         self.opened.session.set_planning(on)
         if on and task:
-            self.prompt(task)
+            self.prompt(task, said=task)
         else:
             self._broadcast(self.status())
 
@@ -949,7 +957,7 @@ class LiveSession:
             raise Busy("Wait for the plan to finish before approving it.")
         if not self.opened.session.set_planning(False, approved=True):
             raise Busy("There's no plan to carry out: plan mode isn't on.")
-        self.prompt(planning.GO)
+        self.prompt(planning.GO, said="/go: carry out the plan")
 
     def set_budget(self, text: str) -> None:
         """Set the spending cap: "2", "$0.50", or "off". Raises ValueError."""
@@ -958,8 +966,14 @@ class LiveSession:
         self.opened.budget.dollars = parse_dollars(text)
         self._broadcast(self.status())
 
-    async def _run(self, text: str, images: list[ImageBlock], attached: list[ContentBlock]) -> None:
-        await self._run_work(self.opened.session.send(text, images, attached))
+    async def _run(
+        self,
+        text: str,
+        images: list[ImageBlock],
+        attached: list[ContentBlock],
+        said: str = "",
+    ) -> None:
+        await self._run_work(self.opened.session.send(text, images, attached, said))
 
     async def _run_work(self, work: Coroutine[Any, Any, object]) -> None:
         ended = False  # rather than being stopped or failing
@@ -1145,7 +1159,7 @@ class SessionHub:
         if budget is not None:
             races.share_budget(budget, [live.opened for live in opened])
         for live in opened:
-            live.prompt(race.prompt)
+            live.prompt(race.prompt, said=race.prompt)
             if race.check:
                 checking = asyncio.create_task(self._check_when_done(race.id, live))
                 self._checking.add(checking)

@@ -122,13 +122,16 @@ def private_rules(home: Path, workspace: Path) -> list[Rule]:
     """Deny rules for the calls that name the sign-ins' folder, whether by the file tools (when
     the workspace holds Zwans's home) or in a command. One that gets there without naming it
     is outside the workspace, so it asks, or runs in a sandbox that keeps it out."""
-    patterns = [f"**/{home.name}/{FOLDER}/**"]
+    # By its name in a command. The second is from inside Zwans's home, where a race's copies of
+    # a project are.
+    rules = [f"Bash(*/{home.name}/{FOLDER}*)", f"Bash(*../{FOLDER}*)"]
     folder, workspace = (home / FOLDER).resolve(), workspace.resolve()
     if folder.is_relative_to(workspace):
+        # The exact folder: a pattern that starts with **/ would cover every folder there is,
+        # since any of them could hold it.
         inside = folder.relative_to(workspace).as_posix()
-        patterns.append("**" if inside == "." else f"{inside}/**")
-    rules = [f"{tool}({pattern})" for pattern in patterns for tool in ("Read", "Edit")]
-    rules.append(f"Bash(*/{home.name}/{FOLDER}*)")
+        pattern = "**" if inside == "." else f"{inside}/**"
+        rules += [f"Read({pattern})", f"Edit({pattern})"]
     return [Rule.parse(rule, "built in") for rule in rules]
 
 
