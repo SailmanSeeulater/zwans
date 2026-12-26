@@ -308,6 +308,14 @@ class Follower:
         self.record = record
         self.record.pid = os.getpid()
         self._save()
+        # Auto mode's reviewer takes this for the person's word, so it says what they agreed
+        # to by starting: nothing of the pull request's own, and no push by the model itself,
+        # which would go around the checks here. A round's prompt is never heard.
+        self.session.hear(
+            f"Follow pull request #{self.pull.number}: fix its failing checks and what its "
+            "reviewers ask for, in this project's code. Zwans commits and pushes the fixes "
+            "to its branch itself, so the agent doesn't."
+        )
 
     async def run(self) -> Ended:
         """Follow it to the end. `begin` comes first."""
