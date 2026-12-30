@@ -219,6 +219,10 @@ class Permissions:
     agent_tools: frozenset[str] | None = None
     agent_mode: str | None = None
     agent_name: str = ""
+    # For a subagent held to a stricter mode (held_to): the agent whose mode it is, and the
+    # session's own permissions, which it keeps in step with.
+    mode_from: str = ""
+    above: "Permissions | None" = field(default=None, repr=False)
     # Looks at auto mode's own questions before the person does. None: they're all asked.
     reviewer: ReviewerLike | None = None
     # One question at a time, since subagents running together can each need one.
@@ -233,16 +237,28 @@ class Permissions:
             return min(self.policy.mode, str(self.agent_mode), key=STRICTNESS.index)
         return self.policy.mode
 
+    def held_to(self, mode: str | None, name: str) -> "Permissions":
+        """These, for a subagent whose file asks for `mode`: the stricter of that and what
+        the session's agent asks for. An "always" answered there still counts for the whole
+        session, as does what it reads, and plan mode turned on meanwhile holds it too."""
+        asked = [m for m in (self.agent_mode, mode) if m in STRICTNESS]
+        if mode not in STRICTNESS or min(asked, key=STRICTNESS.index) == self.agent_mode:
+            return self
+        return replace(self, agent_mode=mode, mode_from=name, above=self)
+
     @property
     def _strict(self) -> str:
         """Why read-only mode refused something, as the end of a reason."""
         if self.planning:
             return "Zwans is in plan mode, so nothing changes until the user approves the plan"
         if self.agent_mode == "read-only" and self.policy.mode != "read-only":
-            return f"the {self.agent_name} agent works in read-only mode"
+            return f"the {self.mode_from or self.agent_name} agent works in read-only mode"
         return "Zwans is in read-only mode"
 
     def check(self, tool: _ToolLike, args: dict[str, Any]) -> Verdict:
+        if self.above is not None:
+            self.planning = self.above.planning
+            self.tainted |= self.above.tainted
         # A tool most of whose calls change nothing (Study, but for keeping a guide).
         only_reads = getattr(tool, "only_reads", None)
         if callable(only_reads) and only_reads(args):
@@ -316,6 +332,8 @@ class Permissions:
         untrusted = tool_name in UNTRUSTED_OUTPUT or tool_name.startswith(MCP_PREFIX)
         if untrusted and not is_error:
             self.tainted = True
+            if self.above is not None:
+                self.above.tainted = True
         return untrusted
 
     # -- file and other tools

@@ -26,9 +26,9 @@ the file is its instructions, given to it on top of the session's prompt.
 An agent type can also be the session's own agent, chosen with /agent or --agent, as
 OpenCode's primary agents are (see primary.py). `mode: subagent` keeps it to the Task tool,
 `mode: primary` keeps it out of the Task tool, and left out it can be either. `permissions:
-read-only` (or `ask`) makes the policy stricter while it's the session's agent; it never
-makes it looser, so an agent file that came with a project can't let anything run that the
-policy wouldn't.
+read-only` (or `ask`) makes the policy stricter for it, started either way; it never makes
+it looser, so an agent file that came with a project can't let anything run that the policy
+wouldn't.
 
 The model sees each type's name and description in the Task tool's description and starts
 one with Task(agent="reviewer", ...), so a cheap, read-only reviewer is the same every time
@@ -74,7 +74,7 @@ class AgentType:
     isolated: bool = False  # works in a copy of the workspace (isolation.py)
     # Where it can be used: as the session's agent ("primary"), by Task ("subagent"), or both
     mode: Literal["primary", "subagent", "all"] = "all"
-    # The mode the policy works in at most while it's the session's agent, or None
+    # The mode the policy works in at most for this agent, or None
     permissions: Permission | None = None
 
     @property

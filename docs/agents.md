@@ -59,7 +59,8 @@ Only `description` is needed. The name is the file's unless `name` gives another
 `model` (or with `inherit`) it runs on `subagent_model`, or the session's model; without
 `tools` it gets all the session's, except `Task`; without `max_steps`, `subagent_max_steps`.
 `isolation: copy` (or `worktree`, as Claude Code writes it) runs it in a copy of the workspace.
-A tool the file names that the session doesn't have is left out. The rest of the file is
+`permissions: read-only` (or `ask`) makes the policy stricter for it; no agent file makes it
+looser. A tool the file names that the session doesn't have is left out. The rest of the file is
 its instructions, given to it on top of the session's prompt. A project's type replaces
 the user's of the same name, and the user's replaces one that comes with Zwans.
 
@@ -87,7 +88,8 @@ back to none. While one is on:
 - a call to a tool its `tools` don't list is refused, and the model is told why. The tools
   stay offered, which keeps the cache too;
 - its `model`, if it names one, is the session's model until you switch it off;
-- `permissions: read-only` (or `ask`) makes the policy stricter while it's on. An agent never
+- `permissions: read-only` (or `ask`) makes the policy stricter while it's on, for the
+  subagents it starts too. An agent never
   makes the policy looser, so a project's agent file can't let anything run that your policy
   wouldn't; `permissions: auto` does nothing under an `ask` policy.
 

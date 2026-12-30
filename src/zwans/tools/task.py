@@ -159,6 +159,8 @@ class TaskTool:
         if args.isolated or (agent is not None and agent.isolated):
             isolated, ctx, tools, permissions = await self._isolate(ctx, tools, permissions)
             system += ISOLATED_NOTE.format(folder=isolated.folder)
+        if permissions is not None and agent is not None:
+            permissions = permissions.held_to(agent.permissions, agent.name)
         messages = [Message(role="user", content=[TextBlock(text=args.prompt)])]
         hooks = parent.hooks.without("stop") if parent.hooks is not None else None
         stop_reason, problems = "error", []
@@ -192,9 +194,10 @@ class TaskTool:
         finally:
             if ctx.jobs is not None:
                 ctx.jobs.adopt(owner)  # what it left running is the session's now
-        if permissions is not None and parent.permissions is not None:
-            # What the subagent read stays read: its report may carry it.
-            parent.permissions.tainted |= permissions.tainted
+            if permissions is not None and parent.permissions is not None:
+                # What the subagent read stays read, though it was stopped: its report, or a
+                # file it wrote, may carry it.
+                parent.permissions.tainted |= permissions.tainted
         report = _report(messages, stop_reason, problems)
         if isolated is None:
             return report

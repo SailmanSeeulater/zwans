@@ -1,9 +1,12 @@
 """Agent types: subagents defined once in a Markdown file and started by name with Task."""
 
 import asyncio
+import contextlib
 from pathlib import Path
 from typing import Any
 
+import pytest
+from test_policy import permissions
 from test_subagents import EchoTool, Recording, say, task, use
 from typer.testing import CliRunner
 
@@ -12,6 +15,8 @@ from zwans.config import Config
 from zwans.executor.local import LocalExecutor
 from zwans.ext.agents import BUILTIN, AgentType, agent_folders, find_agents, load_agent
 from zwans.messages import ToolResultBlock
+from zwans.policy.engine import Approval, PermissionRequest, Permissions
+from zwans.policy.rules import Decision
 from zwans.providers.catalog import Resolved
 from zwans.providers.router import ModelRouter
 from zwans.runtime import open_session
@@ -49,7 +54,9 @@ def agent(name: str = "reviewer", **fields: Any) -> AgentType:
     )
 
 
-def session(tmp_path: Path, provider: Any, *agents: AgentType) -> Session:
+def session(
+    tmp_path: Path, provider: Any, *agents: AgentType, perms: Permissions | None = None
+) -> Session:
     tools: list[Tool[Any]] = [EchoTool(), ReadTool(), WriteTool(), TaskTool(30, agents)]
     return Session(
         provider=provider,
@@ -57,6 +64,7 @@ def session(tmp_path: Path, provider: Any, *agents: AgentType) -> Session:
         ctx=ToolContext(executor=LocalExecutor(tmp_path)),
         system="You are Zwans.",
         listeners=[],
+        permissions=perms,
     )
 
 
@@ -174,6 +182,129 @@ def test_an_agent_type_stops_at_its_own_steps(tmp_path: Path) -> None:
 
     first = results(s)[0]
     assert first.is_error and "stopped before finishing (max_steps)" in first.text()
+
+
+def test_a_read_only_agent_is_read_only_as_a_subagent_too(tmp_path: Path) -> None:
+    auditor = agent("auditor", permissions="read-only")
+    provider = Recording(
+        [
+            use(("t1", "Task", task("Audit.", agent="auditor"))),
+            use(("w1", "Write", {"path": "theirs.txt", "content": "x"})),
+            say("I couldn't."),
+            use(("w2", "Write", {"path": "ours.txt", "content": "x"})),
+            say("Done."),
+        ]
+    )
+    perms = permissions(tmp_path, "auto")
+    s = session(tmp_path, provider, auditor, perms=perms)
+
+    asyncio.run(s.send("Go."))
+
+    assert not (tmp_path / "theirs.txt").exists()
+    told = [b for m in provider.requests[2] for b in m.content if isinstance(b, ToolResultBlock)]
+    assert "the auditor agent works in read-only mode" in told[-1].content
+    assert (tmp_path / "ours.txt").exists()  # the session's own agent still may
+    assert (perms.agent_mode, perms.mode) == (None, "auto")
+
+
+def test_an_always_answered_for_a_subagent_counts_for_the_session(tmp_path: Path) -> None:
+    asked: list[str] = []
+
+    async def always(request: PermissionRequest) -> Approval:
+        asked.append(request.reason)
+        return Approval.ALWAYS
+
+    careful = agent("careful", permissions="ask")
+    provider = Recording(
+        [
+            use(("t1", "Task", task("Write it.", agent="careful"))),
+            use(("w1", "Write", {"path": "a.txt", "content": "1"})),
+            say("Written."),
+            say("Done."),
+        ]
+    )
+    perms = permissions(tmp_path, "auto")  # which wouldn't ask about a file
+    perms.approver = always
+
+    asyncio.run(session(tmp_path, provider, careful, perms=perms).send("Go."))
+
+    assert (tmp_path / "a.txt").exists()
+    assert asked == ["Write a.txt changes files"]
+    assert [str(rule) for rule in perms.session_rules] == ["Write(a.txt)"]
+
+
+@pytest.mark.parametrize(
+    ("policy", "sessions", "own", "mode"),
+    [
+        ("auto", None, "read-only", "read-only"),
+        ("auto", "read-only", "ask", "read-only"),  # the session's agent is stricter
+        ("auto", "ask", "read-only", "read-only"),
+        ("ask", None, "auto", "ask"),  # an agent never loosens the policy
+        ("auto", None, None, "auto"),
+    ],
+)
+def test_a_subagent_gets_the_strictest_mode_asked_for(
+    tmp_path: Path, policy: Any, sessions: str | None, own: str | None, mode: str
+) -> None:
+    perms = permissions(tmp_path, policy)
+    perms.agent_mode, perms.agent_name = sessions, "main"
+
+    assert perms.held_to(own, "helper").mode == mode
+
+
+def test_a_held_subagent_keeps_in_step_with_the_session(tmp_path: Path) -> None:
+    perms = permissions(tmp_path, "auto")
+    held = perms.held_to("ask", "careful")
+    write = {"path": "a.txt"}
+    assert held.check(WriteTool(), write).decision == Decision.ASK
+
+    perms.planning = True  # turned on while it works
+    refused = held.check(WriteTool(), write)
+    assert refused.decision == Decision.DENY and "plan mode" in refused.reason
+    perms.planning = False
+    assert held.check(WriteTool(), write).decision == Decision.ASK
+
+    held.observe("WebFetch", is_error=False)
+    assert perms.tainted  # at once, for whatever runs beside it
+
+    other = permissions(tmp_path, "auto")
+    beside = other.held_to("ask", "careful")
+    other.tainted = True
+    beside.check(WriteTool(), write)
+    assert beside.tainted
+
+
+def test_what_a_held_subagent_read_taints_the_session_even_if_it_was_stopped(
+    tmp_path: Path,
+) -> None:
+    class Page(EchoTool):
+        name = "WebFetch"
+
+    class Stuck(Recording):
+        async def stream(self, *args: Any, **kwargs: Any) -> Any:
+            if len(self.requests) == 2:  # the page has been read
+                raise asyncio.CancelledError
+            async for event in super().stream(*args, **kwargs):
+                yield event
+
+    auditor = agent("auditor", permissions="read-only")
+    provider = Stuck(
+        [
+            use(("t1", "Task", task("Read it.", agent="auditor"))),
+            use(("e1", "WebFetch", {"text": "a page"})),
+        ]
+    )
+    perms = permissions(tmp_path, "auto")
+    s = session(tmp_path, provider, auditor, perms=perms)
+    s.tools.append(Page())
+
+    async def go() -> None:
+        with contextlib.suppress(asyncio.CancelledError):
+            await s.send("Go.")
+
+    asyncio.run(go())
+
+    assert len(provider.requests) == 2 and perms.tainted
 
 
 def test_a_call_can_narrow_an_agents_tools_but_not_widen_them(tmp_path: Path) -> None:
