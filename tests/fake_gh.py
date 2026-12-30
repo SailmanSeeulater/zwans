@@ -6,13 +6,18 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 
 def main(args: list[str]) -> int:
     folder = Path(os.environ["FAKE_GH_DIR"])
-    with (folder / "calls.log").open("a", encoding="utf-8") as calls:
-        calls.write(json.dumps(args) + "\n")
+    # A file for each call: several come at once, and on Windows two that add to the same
+    # file can write over each other.
+    calls = folder / "calls"
+    calls.mkdir(exist_ok=True)
+    called = calls / f"{time.time_ns()}-{os.getpid()}.json"
+    called.write_text(json.dumps(args), encoding="utf-8")
     state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
     if state.get("fail"):
         sys.stderr.write(state["fail"])

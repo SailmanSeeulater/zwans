@@ -156,7 +156,9 @@ class World:
         self.save()
 
     def calls(self) -> list[list[str]]:
-        return [json.loads(line) for line in (self.gh / "calls.log").read_text().splitlines()]
+        """What gh was asked, in order; those asked together are in no particular order."""
+        made = sorted((self.gh / "calls").iterdir())
+        return [json.loads(file.read_text(encoding="utf-8")) for file in made]
 
     async def pause(self, seconds: float) -> None:
         self.looks += 1
