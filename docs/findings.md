@@ -27,7 +27,8 @@ draw on are in the [lab notebook](#lab-notebook) below.
   37.5 ms for `docker exec` and 115 ms for `docker run`, on the same Linux machine) at the
   same pass rate.
 - **Zwans matches Claude Code on the starter suite** with Opus 5.5: both pass everything,
-  and Zwans is 12% cheaper and 29% faster per attempt.
+  and Zwans is faster in each of four runs (19 to 22 seconds an attempt against 31). It
+  isn't cheaper: those runs cost $0.074 to $0.117 an attempt, against $0.084.
 - **One run is not a measurement.** Identical setups differed by 11 points between runs,
   and a single task swung from 1 of 6 passes to 4 of 6. `compare` called one of those
   swings significant.
@@ -282,9 +283,20 @@ runs only on Linux.
 | Zwans | 27/27 | 0.074 | 4.7 | 0.0 | 21.7 |
 | Claude Code | 81/81 | 0.084 | 5.5 | 0.3 | 30.7 |
 
-Claude Code's extra cost (+$0.010 [+0.001, +0.021]) and time (+8.9 s [+5.5, +13.0]) are
-significant; pass rates are level. This suite is too easy to show what Claude Code's
-larger prompt and extra checking buy, and Zwans's side has one attempt per task.
+Pass rates are level, and Claude Code's extra time (+8.9 s [+5.5, +13.0]) is significant.
+So was its extra cost in this pair of runs (+$0.010 [+0.001, +0.021]), but that didn't
+hold. Later Zwans runs on the same tasks, model and effort, one attempt per task each:
+
+| Zwans run | Passed | $ / attempt | Seconds |
+|---|---|---|---|
+| 2026-10-28 (the one above) | 27/27 | 0.074 | 21.7 |
+| 2026-11-20 | 27/27 | 0.117 | 19.2 |
+| 2026-11-20, again | 27/27 | 0.117 | 19.7 |
+| 2026-11-24 | 27/27 | 0.083 | 20.7 |
+
+One was cheaper than Claude Code, one level and two dearer, so **cost is no advantage of
+Zwans's; speed held each time**. Claude Code was run once, in October, and hasn't been
+measured since. This suite is too easy to show what its larger prompt and extra checking buy.
 
 ## What I learned about measuring
 
@@ -891,8 +903,9 @@ Code 2.1.312, `claude -p --bare`), claude-opus-5-5 at medium effort, against Zwa
 calls level.
 
 **What it means.**
-- On this suite Zwans is not behind a production harness: it passes as much, a little cheaper
-  and faster. Claude Code's larger system prompt and extra checking steps cost time here
+- On this suite Zwans is not behind a production harness: it passes as much, and faster. (It
+  was also a little cheaper here, which later runs didn't bear out: see
+  [section 6](#6-against-claude-code).) Claude Code's larger system prompt and extra checking steps cost time here
   without a pass-rate benefit, because nothing here is hard enough to need them.
 - Zwans's side has one attempt per task, so its numbers are noisier; a `--repeats 3` Zwans
   run on Opus would make this a fairer comparison. The hard tier is where a difference
