@@ -205,10 +205,17 @@ class Stage:
         await self.settle()
 
     async def settle(self) -> None:
+        """Let what was asked for be drawn. A busy machine can still have the drawing to do
+        after the pause, so one that's due is waited for."""
         await asyncio.sleep(0.06)
+        app = self.ui.app
+        if app.invalidated:
+            drawn = app.render_counter
+            await self.until(lambda: app.render_counter > drawn or not app.is_running)
 
-    async def until(self, words: str | Callable[[], bool], within: float = 8.0) -> None:
-        """Wait for some words on the screen, or for something to be so."""
+    async def until(self, words: str | Callable[[], bool], within: float = 30.0) -> None:
+        """Wait for some words on the screen, or for something to be so. A turn with snapshots
+        runs git several times, which can take a busy machine many seconds."""
         ends = asyncio.get_running_loop().time() + within
         while not (words in self.text if isinstance(words, str) else words()):
             if self.task.done():
