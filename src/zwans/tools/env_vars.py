@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from zwans.executor.local import SECRET_VARS
+from zwans import key_vars
 from zwans.tools.base import ToolContext, ToolError, ToolOutput
 from zwans.tools.grep import skipped
 
@@ -174,7 +174,7 @@ class EnvTool:
             del text  # names only from here on
 
         set_names = await _environment_names(ctx)
-        hidden = {name for name in SECRET_VARS if name in os.environ}
+        hidden = {name for name in os.environ if key_vars.is_key(name)}
         skipped_system = [n for n, u in uses.items() if _system(n) and not u.in_example]
         for name in skipped_system:
             del uses[name]

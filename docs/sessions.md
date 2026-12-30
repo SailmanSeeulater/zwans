@@ -148,7 +148,8 @@ another branch, it commits there. Pushing needs a remote called `origin`, and th
 request needs it on GitHub with GitHub's `gh` command installed and signed in (`gh auth
 login`). Each step reports what it did, so a refused push leaves the commit in place and
 says why. Git and gh run in the project's folder with your own setup, so commit signing,
-hooks and credentials work as they do in your terminal.
+hooks and credentials work as they do in your terminal, but for Zwans's own API keys, which
+they don't see.
 
 ## Following a pull request
 

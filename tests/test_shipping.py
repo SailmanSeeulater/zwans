@@ -97,6 +97,32 @@ def test_shipping_commits_only_the_sessions_files_pushes_and_opens_a_pr(
     assert "Why: because." in called
 
 
+def test_the_projects_git_hooks_dont_see_zwanss_keys(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret")
+    hook = project / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text('#!/bin/sh\necho "${OPENAI_API_KEY:-hidden}" > .git/seen\n', newline="\n")
+    hook.chmod(0o755)
+
+    done = asyncio.run(
+        ship(
+            project,
+            session_changes(project),
+            branch="zwans/fix",
+            title="Fix a",
+            body="",
+            push=False,
+            pull_request=False,
+        )
+    )
+
+    assert all(step.ok for step in done.steps)
+
+    assert (project / ".git" / "seen").read_text().strip() == "hidden"
+
+
 def test_what_stops_shipping_and_what_is_reported(
     project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -17,6 +17,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import ErrorDetails
 
+from zwans import key_vars
 from zwans.lsp.servers import BUILT_IN
 
 type AuthMode = Literal["api_key", "subscription"]
@@ -284,10 +285,14 @@ def load_config(path: Path = DEFAULT_CONFIG_PATH, env: Mapping[str, str] = os.en
             data[name] = value
             from_env.add(name)
     try:
-        return Config.model_validate(data)
+        config = Config.model_validate(data)
     except ValidationError as exc:
         problems = [_describe_problem(error, path, from_env) for error in exc.errors()]
         raise ConfigError("\n".join(["Some settings aren't valid:", *problems])) from exc
+    key_vars.hide(provider.api_key_env for provider in config.providers.values())
+    if config.web_search is not None:
+        key_vars.hide([config.web_search.api_key_env])
+    return config
 
 
 def _describe_problem(error: ErrorDetails, path: Path, from_env: set[str]) -> str:

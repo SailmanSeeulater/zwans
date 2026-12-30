@@ -112,7 +112,7 @@ Worth pulling
 | `deepseek`, `mistral`, `openai`, `gemini`, `xai` | Those labs' own APIs | `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `XAI_API_KEY` |
 
 Keys go where `ANTHROPIC_API_KEY` does: the environment, a `.env` file in the folder, or
-`~/.zwans/.env`. A server of your own, such as vLLM on a rented RunPod or Vast.ai GPU, is a
+`~/.zwans/.env`. Zwans [keeps them from the commands it runs](security.md). A server of your own, such as vLLM on a rented RunPod or Vast.ai GPU, is a
 table in the config. Its models are then `runpod/<model ID>`:
 
 ```toml

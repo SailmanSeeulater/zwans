@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from zwans import key_vars
 from zwans.checkpoints import Change, CheckpointError, listed
 from zwans.ownership import Edit, State, Whose, whose
 
@@ -76,7 +77,7 @@ class Shipped:
 
 
 async def _run(folder: Path, *args: str, stdin: str | bytes | None = None) -> tuple[int, str, str]:
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
+    env = {**key_vars.without_keys(), "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
     try:
         process = await asyncio.create_subprocess_exec(
             *args,

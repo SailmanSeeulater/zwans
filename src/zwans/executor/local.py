@@ -15,15 +15,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from zwans import key_vars
 from zwans.executor.base import DROPPED_NOTE, CommandResult, OutputHook
 
 log = logging.getLogger(__name__)
 
 # A memory guard for runaway commands. The loop decides how much output reaches the model.
 MAX_OUTPUT_BYTES = 2_000_000
-
-# Removed from every command's environment, so the model can't read Zwans's own credentials.
-SECRET_VARS = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"})
 
 
 class OutsideWorkspaceError(PermissionError):
@@ -248,7 +246,8 @@ def _write(target: Path, data: bytes) -> None:
 
 
 def command_env() -> dict[str, str]:
-    env = {name: value for name, value in os.environ.items() if name.upper() not in SECRET_VARS}
+    """What a command starts with: this environment, without Zwans's own keys."""
+    env = key_vars.without_keys()
     env["PYTHONUTF8"] = "1"  # Python programs print UTF-8, which is how we decode output
     return env
 

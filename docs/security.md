@@ -25,7 +25,11 @@ that runs `rm -rf` on the wrong folder.
    never decides what a rule covers. It's a model, so it can be talked round by the text of a
    call, or be plainly wrong: it stands in for a user who'd click "yes", not for a sandbox.
 3. **The executor** confines the file tools to the workspace (and Zwans's own folder for
-   saved tool output). Commands run without Zwans's API credentials in their environment.
+   saved tool output). Commands run without Zwans's API keys in their environment: Claude's,
+   every built-in provider's and web search's, and any variable your config names as a key's
+   (`api_key_env`). The same goes for hooks, MCP servers, the web page's terminal and the git
+   hooks Ship runs. A project whose own code needs one of those variables, such as
+   `OPENAI_API_KEY`, can read it from its `.env`.
 4. **The Docker executor** runs commands in a container that sees only the workspace,
    runs as the user's uid with no capabilities, and reaches the network only through a proxy
    that allows a list of hosts.
@@ -152,6 +156,8 @@ rather than a container runtime. What it adds over the Docker executor, and what
   blocks `git push` and a broken one blocks too; a project's hooks need trust; MCP tools ask
   unless read-only and ask again after untrusted content; a subagent's calls are checked
   and counted like the parent's.
+- `tests/test_agent_types.py`: an agent file's `permissions: read-only` holds when `Task`
+  starts it, while the session's own agent can still write.
 - `tests/test_server.py`: the token on every route and WebSocket, the origin check,
   approvals that go back over the WebSocket, and several clients on one session.
 - `tests/test_jail.py`: the escape suite. Fork bombs, a memory bomb, /proc and host-file

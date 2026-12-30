@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from helpers import needs_bash, needs_rg, process_gone
 
-from zwans.executor.local import LocalExecutor
+from zwans import key_vars
+from zwans.config import WebSearchConfig, load_config
+from zwans.executor.local import LocalExecutor, command_env
+from zwans.key_vars import is_key
+from zwans.providers.catalog import PRESETS
 from zwans.tools.base import ToolContext
 from zwans.tools.bash import BashInput, BashTool
 from zwans.tools.glob import GlobInput, GlobTool
@@ -135,13 +139,35 @@ def test_bash_keeps_the_start_and_end_of_runaway_output(tmp_path: Path) -> None:
 
 
 @needs_bash
+@pytest.mark.parametrize("name", ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY"])
 def test_commands_cannot_see_zwans_credentials(
-    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
+    name: str, ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
+    monkeypatch.setenv(name, "sk-secret")
 
-    output = asyncio.run(
-        BashTool().run(BashInput(command='echo "${ANTHROPIC_API_KEY:-hidden}"'), ctx)
-    )
+    output = asyncio.run(BashTool().run(BashInput(command=f'echo "${{{name}:-hidden}}"'), ctx))
 
     assert output.content == "hidden\n(exit code 0)"
+
+
+def test_every_built_in_providers_key_is_kept_from_commands() -> None:
+    assert [p.key_env for p in PRESETS.values() if p.key_env and not is_key(p.key_env)] == []
+    assert is_key(WebSearchConfig(provider="brave").api_key_env)
+
+
+def test_a_key_the_config_names_is_kept_from_commands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(key_vars, "_names", {*key_vars._names})
+    for name in ("MY_GPU_KEY", "MY_SEARCH_KEY", "PLAIN"):
+        monkeypatch.setenv(name, "set")
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[providers.gpu]\nbase_url = "http://gpu:8000/v1"\napi_key_env = "MY_GPU_KEY"\n'
+        '[web_search]\nprovider = "brave"\napi_key_env = "MY_SEARCH_KEY"\n'
+    )
+
+    load_config(config, env={})
+
+    kept = [name for name in ("MY_GPU_KEY", "MY_SEARCH_KEY", "PLAIN") if name in command_env()]
+    assert kept == ["PLAIN"]

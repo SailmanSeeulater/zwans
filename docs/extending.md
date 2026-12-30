@@ -108,7 +108,9 @@ url = "https://example.com/mcp"
 headers = { Authorization = "Bearer ${DOCS_TOKEN}" }
 ```
 
-`${NAME}` is filled in from the environment or `.env`, so tokens stay out of the file. Each
+`${NAME}` is filled in from the environment or `.env`, so tokens stay out of the file. A
+server doesn't inherit Zwans's own API keys, so give one that needs a key its own `env`, as in
+`env = { OPENAI_API_KEY = "${OPENAI_API_KEY}" }`. Each
 tool is called `mcp__<server>__<tool>` and goes through the policy like any other: tools the
 server marks read-only run without asking, and the rest ask, in `auto` mode too, since they
 reach whatever the server does. A server that won't start is skipped with a warning. Its
