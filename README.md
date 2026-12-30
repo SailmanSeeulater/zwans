@@ -85,7 +85,7 @@ and Codex can run the same tasks, for comparison.
 
 | Question | Result |
 |---|---|
-| Against Claude Code, on the same model? | Both passed all 27 starter tasks; Zwans cost 12% less and took 29% less time. The suite is easy, and Zwans had one attempt per task to Claude Code's three. |
+| Against Claude Code, on the same model? | Both passed all 27 starter tasks; Zwans cost 12% less and took 29% less time. The suite is easy, Zwans had one attempt per task to Claude Code's three, and it ran with 8 tools (files, search, shell, to-dos, subagents), not its full set. Permission prompts were off for both. |
 | Does prompt caching pay? | It cut the cost per attempt by 57%, on 12 hard tasks run six times each with Haiku 5.5. |
 | Is the jail faster than Docker? | It starts in 4 ms, against 37.5 ms for `docker exec`, at the same pass rate. |
 

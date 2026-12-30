@@ -37,7 +37,7 @@ from zwans import (
 from zwans import demo as zwans_demo
 from zwans.aside import AsideError
 from zwans.budget import parse_dollars
-from zwans.checkpoints import Change, CheckpointError
+from zwans.checkpoints import Change, CheckpointError, YoursError, listed
 from zwans.config import Config, ConfigError
 from zwans.events import (
     ContextCompacted,
@@ -538,16 +538,33 @@ class LiveSession:
             )
         return turns
 
+    async def undoing(self, turn: int) -> dict[str, Any]:
+        """What undoing `turn` and later ones would do to the files now, and which of them
+        the person has changed since. Raises CheckpointError."""
+        problem = self.undo_problem()
+        if problem:
+            raise CheckpointError(problem)
+        assert self.opened.checkpoints is not None
+        undo = await self.opened.checkpoints.undoing(turn)
+        return {
+            "changes": [{"status": c.status, "path": c.path} for c in undo.changes],
+            "yours": undo.yours,
+        }
+
     async def changes(self) -> dict[str, Any]:
-        """Every file the session has changed so far, from its first checkpoint to now, with
-        a unified diff of them; Bash's edits included. The diff is cut at DIFF_CHARS."""
+        """Every file that has changed since the session began, from its first checkpoint to
+        now, each with whose changes they are, and a unified diff of them; Bash's edits
+        included. The diff is cut at DIFF_CHARS."""
         checkpoints = self.opened.checkpoints
         if self.demo or self.opened.chat or checkpoints is None or not checkpoints.available:
             return {"changes": [], "diff": "", "cut": False, "problem": self.undo_problem()}
-        changes, diff = await checkpoints.since_start()
+        ledger, now = await checkpoints.ledger()
+        changes, diff = await checkpoints.since_start(now)
         cut = len(diff) > DIFF_CHARS
         return {
-            "changes": [{"status": c.status, "path": c.path} for c in changes],
+            "changes": [
+                {"status": c.status, "path": c.path, "whose": ledger.whose(c.path)} for c in changes
+            ],
             "diff": diff[:DIFF_CHARS] if cut else diff,
             "cut": cut,
             "problem": None,
@@ -562,10 +579,10 @@ class LiveSession:
             }
         folder = Path(self.opened.info.workspace)
         state = await shipping.state(folder)
-        changes = await self._session_changes()
+        files, tree = await self._shippable()
         draft = shipping.draft(
             self.opened.info.label or self._first_prompt(),
-            changes,
+            [file for file in files if file.whose == "agent"],
             shipping.summary_of(self.events),
         )
         if not state.on_base and state.branch:
@@ -573,7 +590,8 @@ class LiveSession:
         return {
             "state": state.as_json(),
             "draft": draft,
-            "files": [{"status": c.status, "path": c.path} for c in changes],
+            "files": [asdict(file) for file in files],
+            "seen": tree,
             "pr": self._followable(state.branch),
         }
 
@@ -587,18 +605,39 @@ class LiveSession:
         return {"url": url, "consent": f"{allowed} {limits}"}
 
     async def ship(
-        self, branch: str, title: str, body: str, push: bool, pull_request: bool
+        self,
+        branch: str,
+        title: str,
+        body: str,
+        push: bool,
+        pull_request: bool,
+        paths: Sequence[str] | None = None,
+        seen: str = "",
     ) -> shipping.Shipped:
-        """Commit what the session changed on `branch`, and push it and open a PR, as asked.
+        """Commit `paths` on `branch`, and push it and open a PR, as asked. Without `paths`,
+        it's the files only the agent changed. `seen` is the state of the files the person
+        was shown: if one of `paths` has changed since, nothing is committed.
         Raises Busy while a turn runs, or ShipError."""
         if self.running:
             raise Busy("Wait for the turn to end before shipping its work.")
         if self.demo or self.opened.chat:
             raise shipping.ShipError("Nothing here to ship.")
-        changes = await self._session_changes()
+        files, _ = await self._shippable()
+        chosen = shipping.choose(files, paths)
+        if seen:
+            assert self.opened.checkpoints is not None
+            try:
+                since = await self.opened.checkpoints.changed_since(seen)
+            except CheckpointError as exc:
+                raise shipping.ShipError(f"{exc} Look at the files again.") from exc
+            if moved := sorted({file.path for file in chosen} & since):
+                raise shipping.ShipError(
+                    f"{listed(moved)} changed since you opened this, so nothing was committed. "
+                    "Close it and look again."
+                )
         shipped = await shipping.ship(
             Path(self.opened.info.workspace),
-            changes,
+            chosen,
             branch=branch,
             title=title,
             body=body,
@@ -700,12 +739,14 @@ class LiveSession:
             work.close()
             raise asyncio.CancelledError
 
-    async def _session_changes(self) -> list[Change]:
+    async def _shippable(self) -> tuple[list[shipping.ShipFile], str]:
+        """The changed files there are to commit, and the snapshot that says so."""
         checkpoints = self.opened.checkpoints
         if checkpoints is None or not checkpoints.available:
-            return []
-        changes, _ = await checkpoints.since_start()
-        return list(changes)
+            return [], ""
+        ledger, tree = await checkpoints.ledger()
+        folder = Path(self.opened.info.workspace)
+        return await shipping.shippable(folder, ledger.files, checkpoints.content), tree
 
     def undo_problem(self) -> str | None:
         """Why turns can't be undone in this session at all, if they can't."""
@@ -1450,10 +1491,11 @@ class SessionHub:
         self.live[live.id] = live
         return live
 
-    async def rewind(self, session_id: str, turn: int) -> Rewound:
-        """Put the workspace's files back as they were before `turn`, and reopen the session
-        with its conversation ending just before it, as /undo and /rewind do in the chat.
-        Raises KeyError when the session isn't open, Busy, or RewindError."""
+    async def rewind(self, session_id: str, turn: int, overwrite: bool = False) -> Rewound:
+        """Take back what `turn` and later ones did to the workspace's files, and reopen the
+        session with its conversation ending just before it, as /undo and /rewind do in the
+        chat. Files the person changed since are kept, unless `overwrite`. Raises KeyError when
+        the session isn't open, Busy, YoursError or RewindError."""
         async with self._opening:
             live = self.live[session_id]
             if live.running or live.background or live.is_following:
@@ -1475,8 +1517,15 @@ class SessionHub:
             opened = live.opened
             try:
                 undone = await redo.take_back(
-                    opened.store, checkpoints, opened.transcript.path, session_id, turn
+                    opened.store,
+                    checkpoints,
+                    opened.transcript.path,
+                    session_id,
+                    turn,
+                    overwrite,
                 )
+            except YoursError:
+                raise
             except (CheckpointError, OSError) as exc:
                 raise RewindError(f"Couldn't put the files back: {exc}") from exc
             reopened = await self._reopen(live, rewind=turn - 1)

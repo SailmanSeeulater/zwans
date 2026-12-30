@@ -197,9 +197,14 @@ async def fresh_round(
     """Run one round of /loop fresh as a turn of the session, with a conversation of its
     own. Returns why it ended, as Session.send does, and its report."""
     session.turn += 1
+    async with session.recorded():
+        return await _fresh_round(session, spec, result, round_, report)
+
+
+async def _fresh_round(
+    session: Session, spec: LoopSpec, result: CommandResult, round_: int, report: str
+) -> tuple[str, str]:
     turn = session.turn
-    if session.before_turn is not None:
-        await session.before_turn(turn)
     prompt = fresh_prompt(spec, result, round_, report)
     messages = [Message(role="user", content=[TextBlock(text=prompt)], turn=turn)]
     asked = _record(spec, result, round_)
@@ -243,9 +248,13 @@ async def fresh_round(
             session.emit(event)
     except asyncio.CancelledError:  # Ctrl+C, or Stop
         answer("interrupted")
-        session.emit(TurnEnded(stop_reason="interrupted"))
+        try:
+            await session.stop_recording()
+        finally:
+            session.emit(TurnEnded(stop_reason="interrupted"))
         raise
     said = answer(stop_reason or "error")
+    await session.stop_recording()
     session.emit(ended or TurnEnded(stop_reason="error"))
     return stop_reason or "error", said
 

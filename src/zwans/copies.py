@@ -28,7 +28,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from zwans import __version__, redo, transcript
-from zwans.checkpoints import Change, CheckpointError, Checkpoints
+from zwans.checkpoints import Change, CheckpointError, Checkpoints, YoursError, listed
 from zwans.config import Config
 from zwans.events import Rewound
 from zwans.goal import Goal
@@ -139,6 +139,12 @@ async def fork(
         except (CheckpointError, OSError) as exc:
             writer.close()
             _forget(store, home, info)
+            if isinstance(exc, YoursError):
+                raise CopyError(
+                    f"Couldn't fork it with the files as they were: {listed(exc.paths)} changed "
+                    "since, outside the agent's turns. Fork it and leave the files as they are: "
+                    f"/fork {turn} --keep-files."
+                ) from exc
             raise CopyError(f"Couldn't fork it: {exc}") from exc
         writer.close()
         return Forked(store.get(fork_id), turn, put_back, changes)

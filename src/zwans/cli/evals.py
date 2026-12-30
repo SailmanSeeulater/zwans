@@ -10,6 +10,7 @@ from typing import Annotated
 
 import typer
 
+from zwans.budget import unpriced
 from zwans.config import Config, ConfigError, load_credential, load_settings
 from zwans.eval.claude_code import ClaudeCodeAgent
 from zwans.eval.codex import CodexAgent
@@ -124,6 +125,10 @@ def run_command(
         tasks = _select(load_suite(tasks_dir), only)
         if split is not None:
             tasks = split_suite(tasks, split.value, seed)
+        if budget is not None and agent_name is AgentName.zwans and not fake_scripts:
+            register_prices(config)
+            if why := unpriced(config.model):
+                raise EvalConfigError(f"{why}.")
         tasks = _capped(tasks, max_cost or eval_config.max_cost)
         if dry_run:
             _print_plan(tasks, repeats, agent_name, config, eval_config, budget)

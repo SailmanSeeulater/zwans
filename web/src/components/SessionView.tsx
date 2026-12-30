@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowUp, Check, CornerDownRight, GitFork, ListChecks, Maximize2, MonitorPlay, PanelRightOpen, Paperclip, Redo2, Repeat, RotateCcw, Share2, ShieldAlert, Square, X } from "lucide-react";
+import { ArrowUp, Check, CornerDownRight, GitFork, ListChecks, Maximize2, MonitorPlay, PanelRightOpen, Paperclip, Redo2, Repeat, Share2, ShieldAlert, Square, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
+  ApiError,
   api,
   download,
   sessionSocket,
@@ -14,7 +15,6 @@ import {
   type ForkResult,
   type RedoResult,
   type TrustQuestion,
-  type FileChange,
   type Mode,
   type RewindResult,
   type SessionEnvironment,
@@ -24,7 +24,6 @@ import {
 } from "@/lib/api";
 import {
   attachProblem,
-  changesFrom,
   describeUndo,
   kindOf,
   readImage,
@@ -54,6 +53,7 @@ import { ActivityPanel } from "./ActivityPanel";
 import { TerminalPanel, type Typed } from "./TerminalPanel";
 import { TypeInTerminal } from "./CommandLine";
 import { StudyBar } from "./Study";
+import { UndoConfirm } from "./UndoConfirm";
 import { WorkingLine, ZMark } from "./Working";
 import { Inspector, isTab, type InspectorTab } from "./inspector/Inspector";
 import { ModelPicker } from "./ModelPicker";
@@ -268,7 +268,9 @@ export function SessionView() {
   // starts sooner. The server ignores it for other models.
   const writing = draft !== "";
   useEffect(() => {
-    if (writing && live && idle) socket.current?.send(JSON.stringify({ type: "typing" }));
+    // After an undo the prompt is back in the box while the new socket is still opening.
+    const open = socket.current?.readyState === WebSocket.OPEN;
+    if (writing && live && idle && open) socket.current?.send(JSON.stringify({ type: "typing" }));
   }, [writing, live, idle]);
 
   // What can be undone changes as turns finish, so ask again whenever the session settles.
@@ -455,7 +457,7 @@ export function SessionView() {
   }, []);
 
   const send = useCallback((message: Record<string, unknown>) => {
-    socket.current?.send(JSON.stringify(message));
+    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(message));
   }, []);
   // Stopping a job doesn't start a turn: Zwans hears of it with the next message.
   const stopJob = useCallback((job: string) => send({ type: "job_stop", job }), [send]);
@@ -672,12 +674,12 @@ export function SessionView() {
     }
   };
 
-  const undo = async (turn: number, again = false) => {
+  const undo = async (turn: number, again = false, overwrite = false) => {
     setUndoBusy(true);
     try {
       const result = await api<RewindResult>(`/api/sessions/${encodeURIComponent(id)}/rewind`, {
         method: "POST",
-        body: JSON.stringify({ turn }),
+        body: JSON.stringify({ turn, overwrite }),
       });
       setUndoing(null);
       setStatus(result.status);
@@ -697,6 +699,8 @@ export function SessionView() {
       }
       setGeneration((g) => g + 1);
     } catch (error) {
+      // The person's own changes are in the way: the box shows which, and asks.
+      setUndoing(error instanceof ApiError && error.status === 409 ? turn : null);
       setNotice(`Couldn't undo: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setUndoBusy(false);
@@ -1290,9 +1294,10 @@ export function SessionView() {
           {undoing !== null && !running && (
             <UndoConfirm
               turn={undoing}
-              files={changesFrom(undoable?.turns ?? [], undoing)}
+              sessionId={id}
+              key={undoing}
               busy={undoBusy}
-              onUndo={() => void undo(undoing)}
+              onUndo={(overwrite) => void undo(undoing, false, overwrite)}
               onCancel={() => setUndoing(null)}
             />
           )}
@@ -1543,47 +1548,5 @@ export function SessionView() {
       )}
     </div>
     </TypeInTerminal.Provider>
-  );
-}
-
-function UndoConfirm(props: {
-  turn: number;
-  files: FileChange[];
-  busy: boolean;
-  onUndo: () => void;
-  onCancel: () => void;
-}) {
-  const { turn, files, busy, onUndo, onCancel } = props;
-  const shown = files.slice(0, 6);
-  return (
-    <div className="ask" role="group" aria-label="Undo">
-      <div className="ask-reason">
-        Undo turn {turn} and everything after it? The conversation goes back to before it, and its prompt comes
-        back to edit.
-      </div>
-      {files.length > 0 ? (
-        <ul className="small mono">
-          {shown.map((f) => (
-            <li key={f.path}>
-              {f.status === "added" ? "remove " : "restore "}
-              {f.path}
-            </li>
-          ))}
-          {files.length > shown.length && <li>and {files.length - shown.length} more</li>}
-        </ul>
-      ) : (
-        <p className="muted small">No files in the workspace changed since then.</p>
-      )}
-      <p className="muted small">Changes outside the workspace, such as commands&apos; side effects, stay.</p>
-      <div className="row">
-        <button className="button button-danger" onClick={onUndo} disabled={busy}>
-          <RotateCcw size={13} aria-hidden="true" />
-          {busy ? "Undoing…" : "Undo"}
-        </button>
-        <button className="button" onClick={onCancel} disabled={busy}>
-          Cancel
-        </button>
-      </div>
-    </div>
   );
 }

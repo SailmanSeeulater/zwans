@@ -77,12 +77,11 @@ def test_reapply_brings_back_what_a_restore_took_and_keeps_other_changes(
 
     async def go() -> tuple[list[Change], list[Change]]:
         await checkpoints.save(1)
-        before = (await checkpoints.turns())[1]
         (workspace / "keep.txt").write_text("edited\n")
         (workspace / "new.txt").write_text("new\n")
-        undone, after = await checkpoints.restore_keeping(1)
+        undone = await checkpoints.restore_keeping(1)
         (workspace / "mine.txt").write_text("written since\n")  # not the undo's
-        return undone, await checkpoints.reapply(before, after)
+        return undone.changes, await checkpoints.reapply(undone.before, undone.after)
 
     undone, redone = asyncio.run(go())
 
@@ -102,11 +101,10 @@ def test_reapply_refuses_to_overwrite_a_file_changed_since(workspace: Path, tmp_
 
     async def go() -> None:
         await checkpoints.save(1)
-        before = (await checkpoints.turns())[1]
         (workspace / "keep.txt").write_text("the turn's\n")
-        _, after = await checkpoints.restore_keeping(1)
+        undone = await checkpoints.restore_keeping(1)
         (workspace / "keep.txt").write_text("mine since\n")
-        await checkpoints.reapply(before, after)
+        await checkpoints.reapply(undone.before, undone.after)
 
     with pytest.raises(CheckpointError, match=r"keep\.txt has changed since the undo"):
         asyncio.run(go())

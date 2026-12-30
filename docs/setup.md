@@ -65,7 +65,7 @@ environment variables:
 | `warm_up` | `true` | While you type a message, have a model on this machine load and read the prompt |
 | `suggestions` | `true` | After a turn, suggest what to send next |
 | `background_wake` | `true` | In the web UI, start a turn to tell the model when a background command finishes while none is running |
-| `checkpoints` | `true` | Snapshot the workspace before each turn, so `/undo` can put files back |
+| `checkpoints` | `true` | Snapshot the workspace around each turn, so `/undo` can put files back |
 | `web` | `true` | Offer web search and fetch: Claude's own, or `WebFetch` and `WebSearch` for other models |
 | `web_search` | none | Where `WebSearch` searches: `provider = "brave"` or `"searxng"` with `url` |
 | `image_generation` | none | The program `GenerateImage` runs to make a picture: its `command` and `timeout` |
@@ -90,7 +90,7 @@ environment variables:
 | `reviewer` | `true` | In `auto` mode, a model looks at each call the mode would ask about, and you're asked only about what it can't settle ([more](permissions.md#the-reviewer-in-auto-mode)) |
 | `review_model` | Sonnet for Claude, else none | The model that reviews. A session on another model asks you about everything unless you name one |
 | `handoff_model` | `claude-sonnet-5-6` | The model the web UI offers a stuck local session to hand its task to; unset never offers |
-| `budget` | none | The most a session may cost, in dollars; `/budget` changes it for a session |
+| `budget` | none | The most a session may cost, in dollars; `/budget` changes it for a session. It needs a model [with a known price](models.md#budgets-and-prices) |
 | `study` | `true` | Offer `Study` and `GitHub`, for learning a topic first; only with `web` |
 | `compact_at` | `200000` | Estimated context tokens that trigger a compaction |
 | `keep_messages` | `8` | Recent messages kept word for word when compacting |

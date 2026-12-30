@@ -2217,6 +2217,14 @@ button.media-link {
   font-weight: 600;
   margin-bottom: 10px;
 }
+.ask-undo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ask-undo > * {
+  margin: 0;
+}
 
 /* Docked to the foot of the middle column, across all of it. What's inside keeps to the
    conversation's width, and the box you type in is a rounded field of its own. */
@@ -5649,6 +5657,49 @@ td.wf-time {
 .ship-check input {
   margin-top: 3px;
   accent-color: var(--accent);
+}
+.ship-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ship-group summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.ship-group summary::-webkit-details-marker {
+  display: none;
+}
+.ship-group summary svg {
+  flex: none;
+  color: var(--ink-2);
+  transition: transform 0.15s ease;
+}
+.ship-group[open] summary svg {
+  transform: rotate(90deg);
+}
+.ship-group summary .muted {
+  margin-left: auto;
+}
+.ship-group p {
+  margin: 4px 0 0 19px;
+}
+.ship-group ul {
+  list-style: none;
+  margin: 6px 0 4px 19px;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.ship-path {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
 }
 .ship-form .button-primary {
   align-self: flex-start;

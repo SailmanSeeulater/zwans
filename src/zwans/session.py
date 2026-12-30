@@ -1,7 +1,8 @@
 """A conversation with the agent: the history, plus everyone listening to its events."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from functools import partial
 from typing import Any
 
@@ -96,8 +97,10 @@ class Session:
         self.steering: list[str] = []
         # Asked before each model call for a reason not to make it, such as a spent budget.
         self.limit: Callable[[], str | None] | None = None
-        # Awaited with the turn's number before it starts, as checkpoints.py snapshots files.
-        self.before_turn: Callable[[int], Awaitable[None]] | None = None
+        # Entered around each turn, with its number and whether it goes on from a wait, as
+        # checkpoints.py snapshots the files at both ends.
+        self.around_turn: Callable[[int, bool], AbstractAsyncContextManager[None]] | None = None
+        self._recording: AsyncExitStack[bool | None] | None = None
         self.planning = False  # plan mode (planning.py)
         self.goal: Goal | None = None  # worked towards until it's done (goal.py)
         self.study: Study | None = None  # what it's learning, or has (study.py)
@@ -234,8 +237,34 @@ class Session:
         heard = self.hear(said)
         self._studied = False
         self._measure_overhead()  # MCP tools may have joined since
-        if self.before_turn is not None:
-            await self.before_turn(self.turn)
+        async with self.recorded():
+            return await self._send(prompt, images, attached, heard)
+
+    @asynccontextmanager
+    async def recorded(self, resumed: bool = False) -> AsyncIterator[None]:
+        """Run the turn inside this, so its changes to the files are known to be its own."""
+        if self.around_turn is not None:
+            self._recording = AsyncExitStack()
+            await self._recording.enter_async_context(self.around_turn(self.turn, resumed))
+        try:
+            yield
+        finally:
+            await self.stop_recording()
+
+    async def stop_recording(self) -> None:
+        """Before saying the turn is over: whoever hears that may act on it at once, as by
+        sending the next prompt or undoing this turn."""
+        recording, self._recording = self._recording, None
+        if recording is not None:
+            await recording.aclose()
+
+    async def _send(
+        self,
+        prompt: str,
+        images: Sequence[ImageBlock],
+        attached: Sequence[ContentBlock],
+        heard: tuple[int, str] | None,
+    ) -> str:
         content: list[ContentBlock] = [*images, *([TextBlock(text=prompt)] if prompt else [])]
         content += attached
         for tool in self.tools:
@@ -279,6 +308,7 @@ class Session:
                     self._note = note  # plan mode's end still needs telling
                 self.job_notes = jobs + self.job_notes  # as do the jobs that finished
             stop_reason = "error"
+            await self.stop_recording()
             self.emit(TurnEnded(stop_reason=stop_reason))
         elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
             self.emit(Suggested(prompts=prompts))
@@ -311,9 +341,14 @@ class Session:
         self._measure_overhead()
         if self.permissions is not None:
             self.permissions.allow_always(waiting.session_rules)
+        async with self.recorded(resumed=True):
+            return await self._finish(waiting, approval)
+
+    async def _finish(self, waiting: Waiting, approval: Approval) -> str:
         stop_reason = await self._play([], (waiting, approval))
         if stop_reason is None:
             stop_reason = "error"
+            await self.stop_recording()
             self.emit(TurnEnded(stop_reason=stop_reason))
         elif self.suggester is not None and (prompts := self.suggester.suggest(stop_reason)):
             self.emit(Suggested(prompts=prompts))
@@ -356,6 +391,8 @@ class Session:
         )
         try:
             async for event in turn:
+                if isinstance(event, TurnEnded):
+                    await self.stop_recording()
                 self.emit(event)
                 if isinstance(event, TurnStarted):
                     for _, told in jobs:
@@ -375,7 +412,10 @@ class Session:
                 # the cache is unknown, and guessing could overstate the cost many times over.
                 tokens = max(1, streamed // CHARS_PER_TOKEN)
                 self.emit(UsageUpdated(input_tokens=0, output_tokens=tokens, model=model))
-            self.emit(TurnEnded(stop_reason="interrupted"))
+            try:
+                await self.stop_recording()
+            finally:
+                self.emit(TurnEnded(stop_reason="interrupted"))
             raise
         return stop_reason
 

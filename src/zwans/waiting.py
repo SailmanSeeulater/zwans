@@ -19,6 +19,7 @@ from zwans.messages import Message, ToolResultBlock, ToolUseBlock
 from zwans.policy.engine import Approval, PermissionRequest
 
 EXIT_WAITING = 3  # the exit code of a run that stopped to wait
+EXIT_REFUSED = 4  # and of one that finished, with calls refused for want of permission
 MOVED_ON = "Not run: it was waiting for the user's approval, and they sent something else instead."
 
 

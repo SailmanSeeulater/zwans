@@ -23,6 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
+from zwans.budget import unpriced
 from zwans.config import Config
 from zwans.events import TextDelta
 from zwans.messages import Message, TextBlock
@@ -310,6 +311,9 @@ class Room:
                 )
                 return
             agent = self.next_speaker()
+            if budget is not None and (why := unpriced(agent.model)):
+                yield RoomStopped(reason="budget", detail=f"{why}.")
+                return
             try:
                 async for event in self.speak(agent):
                     yield event

@@ -195,7 +195,9 @@ export interface GitInfo {
     problem: string;
   };
   draft?: { branch: string; title: string; body: string };
-  files?: FileChange[];
+  files?: OwnedChange[];
+  /** The state of the files as listed: a ship sends it back, and stops if they've changed. */
+  seen?: string;
   /** The pull request this session opened, and what following it allows Zwans to do. */
   pr?: { url: string; consent: string } | null;
 }
@@ -411,6 +413,18 @@ export interface FileChange {
   path: string;
 }
 
+/** A changed file, and whose changes it holds: the agent's, the person's, or both. */
+export interface OwnedChange extends FileChange {
+  whose: "agent" | "you" | "both";
+}
+
+/** GET /api/sessions/{id}/undoing/{turn}: what undoing would do to the files now. */
+export interface Undoing {
+  changes: FileChange[];
+  /** Of those files, the ones the person has changed since. */
+  yours: string[];
+}
+
 /** A turn that can be undone, with the files it changed. */
 export interface UndoableTurn {
   turn: number;
@@ -418,9 +432,9 @@ export interface UndoableTurn {
   changes: FileChange[];
 }
 
-/** Everything a session has changed since its first checkpoint, for the Changes panel. */
+/** Everything that has changed since a session's first checkpoint, for the Changes panel. */
 export interface SessionChanges {
-  changes: FileChange[];
+  changes: (FileChange & Partial<OwnedChange>)[];
   /** A unified diff of them, cut short when `cut`. */
   diff: string;
   cut: boolean;

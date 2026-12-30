@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   attachProblem,
-  changesFrom,
   describeAttachment,
   describeUndo,
   formatSize,
@@ -93,29 +92,6 @@ describe("imageSource", () => {
   });
 });
 
-describe("changesFrom", () => {
-  const turns = [
-    { turn: 3, prompt: "c", changes: [{ status: "changed" as const, path: "a.py" }] },
-    {
-      turn: 2,
-      prompt: "b",
-      changes: [
-        { status: "added" as const, path: "a.py" },
-        { status: "added" as const, path: "b.py" },
-      ],
-    },
-    { turn: 1, prompt: "a", changes: [{ status: "changed" as const, path: "old.py" }] },
-  ];
-
-  it("lists each file once, as the earliest undone turn changed it", () => {
-    expect(changesFrom(turns, 2)).toEqual([
-      { status: "added", path: "a.py" },
-      { status: "added", path: "b.py" },
-    ]);
-    expect(changesFrom(turns, 3)).toEqual([{ status: "changed", path: "a.py" }]);
-  });
-});
-
 describe("describeUndo", () => {
   it("says what was removed and what was restored", () => {
     expect(
@@ -124,6 +100,6 @@ describe("describeUndo", () => {
         { status: "changed", path: "calc.py" },
       ]),
     ).toBe("Removed new.md, which was new; restored calc.py.");
-    expect(describeUndo([])).toBe("No files had changed since then.");
+    expect(describeUndo([])).toBe("The agent hadn't changed any files since then.");
   });
 });

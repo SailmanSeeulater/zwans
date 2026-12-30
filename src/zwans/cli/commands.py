@@ -10,7 +10,7 @@ import typer
 from zwans import copies, custom_commands, goal, planning, redo, study
 from zwans.aside import AsideError
 from zwans.budget import parse_dollars
-from zwans.checkpoints import Change, CheckpointError
+from zwans.checkpoints import Change, CheckpointError, YoursError
 from zwans.cli.approval import can_prompt, prompt_line
 from zwans.cli.input import MENTIONED, Command
 from zwans.cli.terminal_text import printable
@@ -37,9 +37,9 @@ def model_names() -> tuple[str, ...]:
 COMMANDS = [
     Command("help", "List these commands"),
     Command("clear", "Start a new session in this workspace"),
-    Command("undo", "Undo the last turn: its file changes and its messages"),
+    Command("undo", "Undo the last turn: its file changes and its messages", "[all]"),
     Command("redo", "Bring back what the last /undo or /rewind took: files and messages"),
-    Command("rewind", "List the turns, or go back to before one", "[turn]"),
+    Command("rewind", "List the turns, or go back to before one", "[turn] [all]"),
     Command(
         "fork",
         "Start a new session from this one, up to a turn (the last by default)",
@@ -165,11 +165,18 @@ class Commands:
             case "clear":
                 return Reopen(resume=None)
             case "undo":
-                return await self._rewind(str(self.opened.session.turn), undo=True)
+                if argument not in ("", "all"):
+                    _say("/undo takes back the last turn; /rewind <turn> goes further.")
+                    return None
+                last = str(self.opened.session.turn)
+                return await self._rewind(last, undo=True, everything=argument == "all")
             case "redo":
                 return await self._redo()
             case "rewind":
-                return await self._rewind(argument)
+                which, _, rest = argument.partition(" ")
+                if rest.strip() not in ("", "all"):
+                    which = argument  # which no turn is called
+                return await self._rewind(which, everything=rest.strip() == "all")
             case "fork":
                 return await self._fork(argument)
             case "compact":
@@ -194,7 +201,8 @@ class Commands:
                 _say(f"There's no /{name}. /help lists the commands.", fg="yellow")
         return None
 
-    async def _rewind(self, argument: str, undo: bool = False) -> Outcome:
+    async def _rewind(self, argument: str, undo: bool = False, everything: bool = False) -> Outcome:
+        """`everything` takes back the person's changes to the same files too."""
         checkpoints = self.opened.checkpoints
         if checkpoints is None or not checkpoints.available:
             off = "Checkpoints are off (checkpoints = false)."
@@ -221,15 +229,20 @@ class Commands:
         opened = self.opened
         try:
             undone = await redo.take_back(
-                opened.store, checkpoints, opened.transcript.path, opened.id, turn
+                opened.store, checkpoints, opened.transcript.path, opened.id, turn, everything
             )
+        except YoursError as exc:
+            again = "/undo all" if undo else f"/rewind {turn} all"
+            _say(f"{printable(str(exc))} Nothing was undone.", fg="yellow")
+            _say(f"{again} takes them back as well, and /redo brings it all back.")
+            return None
         except (CheckpointError, OSError) as exc:
             _say(f"Couldn't put the files back: {printable(str(exc))}", fg="red")
             return None
         if undone:
             _say(_describe_undo(undone))
         else:
-            _say("No files had changed since then.")
+            _say("The agent hadn't changed any files since then.")
         _say("/redo brings it back.")
         return Reopen(resume=opened.id, rewind=turn - 1, draft=_prompt_of(session, turn))
 
@@ -284,8 +297,8 @@ class Commands:
             typer.echo(f"  {turn:>3}. {prompt}")
             typer.secho(f"       {changed}", dim=True)
         _say(
-            "/rewind <turn> puts the files back as they were before it and drops it and later "
-            "turns from the conversation."
+            "/rewind <turn> takes back what it and later turns did to the files, and drops them "
+            "from the conversation. Files only you changed stay as they are."
         )
 
     def custom(self) -> tuple[dict[str, custom_commands.CustomCommand], list[str]]:

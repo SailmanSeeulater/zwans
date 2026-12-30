@@ -197,13 +197,21 @@ def test_streamed_text_holds_back_a_name_and_a_line_for_someone_else() -> None:
 
 def test_the_budget_stops_the_room_before_a_turn() -> None:
     provider = FakeProvider([reply("One.", tokens=1_000_000), reply("Two.")])
-    room = room_with(provider, budget=0.10)
+    priced = [agent.model_copy(update={"model": "claude-haiku-5-5"}) for agent in ADA_BO_CY]
+    room = room_with(provider, priced, budget=0.10)
 
     events = collect(room, 5)
 
     assert [e.line.text for e in events if isinstance(e, LineAdded)] == ["One."]
     assert isinstance(events[-1], RoomStopped) and events[-1].reason == "budget"
     assert "$0.10 budget" in events[-1].detail
+
+
+def test_a_budget_stops_the_room_before_a_model_with_no_known_price() -> None:
+    provider = FakeProvider([reply("One.")])
+    [stopped] = collect(room_with(provider, budget=0.10), 5)
+    assert isinstance(stopped, RoomStopped) and stopped.reason == "budget"
+    assert "doesn't know what m1 costs" in stopped.detail and not provider.requests
 
 
 def test_a_model_that_fails_stops_the_room_and_says_who() -> None:

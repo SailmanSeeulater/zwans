@@ -2,7 +2,7 @@
 
 Choosing a Claude model, or using local, open-source and rented ones.
 
-**On this page:** [Choosing a model](#choosing-a-model) · [Other models: local, open-source, rented](#other-models-local-open-source-rented)
+**On this page:** [Choosing a model](#choosing-a-model) · [Other models: local, open-source, rented](#other-models-local-open-source-rented) · [Budgets and prices](#budgets-and-prices)
 
 ## Choosing a model
 
@@ -186,3 +186,18 @@ Things to know:
   [Web search and fetch](tools.md#web-search-and-fetch)).
 - Images reach a model only if it takes them (a vision model such as Qwen2.5-VL or Gemma 3).
 - A model's thinking shows as progress notes when its server streams it.
+
+## Budgets and prices
+
+A budget (`budget` in the config, `/budget`, or `--budget`) is checked before each model call
+against what the calls so far have cost, so it can be passed by one call. It needs prices to
+count with:
+
+- **Claude models** have theirs built in, and a new one counts as the dearest of its line.
+- **Models on this machine** cost nothing.
+- **Hosted models** need `prices` in the config, as in the example above. Without one, Zwans
+  can't tell when the budget is spent, so with a budget set it doesn't call the model, and
+  says so. A model a subagent or another helper uses is only known once it has answered, so
+  there it stops after that call.
+
+Without a budget, a model with no known price runs, and its cost shows as unknown.

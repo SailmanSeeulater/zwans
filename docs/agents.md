@@ -181,7 +181,8 @@ into it.
 
 Races are in the web UI: Races in the sidebar takes the task, the folder, a model for each
 side and a budget. The budget is shared, so with $5 both sides stop before their next model
-call once they've spent $5 between them; each side's own `budget` from the config still
+call once they've spent $5 between them (or before the first, if a side's model has
+[no known price](models.md#budgets-and-prices)); each side's own `budget` from the config still
 applies too. The race page shows each side's conversation live, a bar of what each has spent,
 and answers each side's permission questions in place. A race costs what the two sessions
 cost: there's no extra model call for running one. The shared cap is held by the running

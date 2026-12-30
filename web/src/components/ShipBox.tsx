@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, ExternalLink, Eye, GitBranch, GitPullRequest, Loader2, X } from "lucide-react";
+import { Check, ChevronRight, ExternalLink, Eye, GitBranch, GitPullRequest, Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, type GitInfo, type Shipped } from "@/lib/api";
+import { api, type GitInfo, type OwnedChange, type Shipped } from "@/lib/api";
 import { CommandLine } from "./CommandLine";
 import { Arrived, Burst } from "./Impact";
 import { Ticks } from "./Ticks";
@@ -15,8 +15,9 @@ interface Props {
 }
 
 /**
- * Shipping a session's work: a branch, a commit of the files it changed (and only those),
- * a push, and a pull request through GitHub's gh. The branch, title and body start from the
+ * Shipping a session's work: a branch, a commit of the files ticked here, a push, and a pull
+ * request through GitHub's gh. Files only the agent changed are ticked to begin with; ones
+ * with the person's own changes are theirs to add. The branch, title and body start from the
  * session and are edited here; nothing happens until the button is pressed.
  */
 export function ShipBox({ sessionId, ready, onClose }: Props) {
@@ -25,6 +26,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
   const [branch, setBranch] = useState("");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [push, setPush] = useState(true);
   const [pr, setPr] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -36,6 +38,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
       .then((found) => {
         if (!current) return;
         setInfo(found);
+        setChosen(new Set(found.files?.filter((f) => f.whose === "agent").map((f) => f.path)));
         if (found.draft) {
           setBranch(found.draft.branch);
           setTitle(found.draft.title);
@@ -58,7 +61,15 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
       setDone(
         await api<Shipped>(`/api/sessions/${encodeURIComponent(sessionId)}/ship`, {
           method: "POST",
-          body: JSON.stringify({ branch, title, body, push, pull_request: push && pr }),
+          body: JSON.stringify({
+            branch,
+            title,
+            body,
+            push,
+            pull_request: push && pr,
+            files: [...chosen],
+            seen: info?.seen ?? "",
+          }),
         }),
       );
     } catch (error) {
@@ -161,11 +172,26 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
               void ship();
             }}
           >
-            <p className="muted small">
-              {files.length} file{files.length === 1 ? "" : "s"} from this session go in the commit; anything else
-              changed in the folder stays out.
-              {state.on_base && ` You're on ${state.base}, so this makes a new branch.`}
-            </p>
+            {state.on_base && (
+              <p className="muted small">You&apos;re on {state.base}, so this makes a new branch.</p>
+            )}
+            {files.length === 0 ? (
+              <p className="muted small">Nothing to commit: every change is committed already.</p>
+            ) : (
+              <div className="ship-files" role="group" aria-label="Files to commit">
+                {GROUPS.map(({ whose, title, note }) => (
+                  <FileGroup
+                    key={whose}
+                    title={title}
+                    note={note}
+                    files={files.filter((f) => f.whose === whose)}
+                    chosen={chosen}
+                    onChoose={setChosen}
+                    unfolded={whose === "both"}
+                  />
+                ))}
+              </div>
+            )}
             <label className="ship-field">
               <span>
                 <GitBranch size={12} aria-hidden="true" /> Branch
@@ -203,7 +229,7 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
               </span>
             </label>
             {state.github && !state.gh && <CommandLine command="gh auth login" />}
-            <button className="button button-primary" disabled={busy || !ready || files.length === 0}>
+            <button className="button button-primary" disabled={busy || !ready || chosen.size === 0}>
               {busy ? "Working…" : label}
             </button>
             {!ready && <p className="muted small">Wait for the turn to finish first.</p>}
@@ -212,5 +238,64 @@ export function ShipBox({ sessionId, ready, onClose }: Props) {
       )}
       {problem && <p className="ship-problem small" role="alert">{problem}</p>}
     </section>
+  );
+}
+
+const GROUPS = [
+  { whose: "agent", title: "Changed by Zwans", note: "" },
+  {
+    whose: "both",
+    title: "With your changes too",
+    note: "A file is committed whole, so ticking one commits your changes with it.",
+  },
+  { whose: "you", title: "Changed only by you", note: "" },
+] as const;
+
+/** One kind of changed file, folded to a line that says how many of them go in the commit. */
+function FileGroup(props: {
+  title: string;
+  note: string;
+  files: OwnedChange[];
+  chosen: Set<string>;
+  onChoose: (chosen: Set<string>) => void;
+  unfolded: boolean;
+}) {
+  const { title, note, files, chosen, onChoose, unfolded } = props;
+  if (files.length === 0) return null;
+  const going = files.filter((f) => chosen.has(f.path)).length;
+  const choose = (path: string, yes: boolean) => {
+    const next = new Set(chosen);
+    if (yes) next.add(path);
+    else next.delete(path);
+    onChoose(next);
+  };
+  return (
+    <details className="ship-group" open={unfolded}>
+      <summary>
+        <ChevronRight size={13} aria-hidden="true" />
+        <span>{title}</span>
+        <span className="muted small">
+          {going} of {files.length} going in
+        </span>
+      </summary>
+      {note && <p className="muted small">{note}</p>}
+      <ul>
+        {files.map((file) => (
+          <li key={file.path}>
+            <label className="ship-check">
+              <input
+                type="checkbox"
+                checked={chosen.has(file.path)}
+                onChange={(e) => choose(file.path, e.target.checked)}
+              />
+              <span className="mono ship-path">{file.path}</span>
+              {file.status !== "changed" && (
+                <span className="muted small">{file.status === "added" ? "new" : "deleted"}</span>
+              )}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

@@ -1,6 +1,9 @@
-"""From a session's changes to a pull request: a branch, a commit of the files the session
-changed (and only those, so other work in the folder stays out of it), a push, and a pull
-request opened with GitHub's `gh` command.
+"""From a session's changes to a pull request: a branch, a commit of the files the agent
+changed, a push, and a pull request opened with GitHub's `gh` command.
+
+The person's own work stays out of the commit unless they choose it: files only they changed,
+and files with their changes beside the agent's, since a file is committed whole. That
+includes what they hadn't committed before the session began (see shippable).
 
 Every step runs git or gh directly, with no shell, in the project's folder. Each one is
 reported, done or not and why, so a push that's refused or a missing `gh` leaves the
@@ -11,12 +14,13 @@ import asyncio
 import os
 import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from zwans.checkpoints import Change
+from zwans.checkpoints import Change, CheckpointError, listed
+from zwans.ownership import Edit, State, Whose, whose
 
 TIMEOUT = 120.0  # a push or a PR over a slow network
 BRANCH_PREFIX = "zwans/"
@@ -39,6 +43,13 @@ class GitState:
 
     def as_json(self) -> dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class ShipFile(Change):
+    """A changed file that could be committed, and whose uncommitted changes it holds."""
+
+    whose: Whose = "agent"
 
 
 @dataclass
@@ -64,7 +75,7 @@ class Shipped:
         }
 
 
-async def _run(folder: Path, *args: str, stdin: str | None = None) -> tuple[int, str, str]:
+async def _run(folder: Path, *args: str, stdin: str | bytes | None = None) -> tuple[int, str, str]:
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
     try:
         process = await asyncio.create_subprocess_exec(
@@ -79,7 +90,7 @@ async def _run(folder: Path, *args: str, stdin: str | None = None) -> tuple[int,
         return 127, "", f"{args[0]} isn't installed"
     try:
         out, err = await asyncio.wait_for(
-            process.communicate(stdin.encode() if stdin is not None else None), TIMEOUT
+            process.communicate(stdin.encode() if isinstance(stdin, str) else stdin), TIMEOUT
         )
     except TimeoutError:
         process.kill()
@@ -88,7 +99,7 @@ async def _run(folder: Path, *args: str, stdin: str | None = None) -> tuple[int,
     return process.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
 
 
-async def _git(folder: Path, *args: str, stdin: str | None = None) -> tuple[int, str, str]:
+async def _git(folder: Path, *args: str, stdin: str | bytes | None = None) -> tuple[int, str, str]:
     return await _run(folder, "git", *args, stdin=stdin)
 
 
@@ -161,6 +172,85 @@ async def valid_branch(folder: Path, name: str) -> bool:
     return code == 0 and not name.startswith("-")
 
 
+async def shippable(
+    folder: Path, files: Mapping[str, list[Edit]], content: Callable[[str], Awaitable[bytes]]
+) -> list[ShipFile]:
+    """Which of a session's changes aren't in the project's last commit, and whose they are.
+
+    `files` are each file's edits since the session began (ownership.py), and `content` reads
+    one of their blobs. A file's edits count from where they match the last commit, so what's
+    committed already doesn't. If they never match it, the file had changes from before the
+    session, which are the person's."""
+    code, out, _ = await _git(folder, "ls-tree", "-r", "-z", "HEAD")
+    committed: dict[str, tuple[str, str]] = {}
+    for entry in out.split("\0") if code == 0 else ():
+        about, _, path = entry.partition("\t")
+        if path:
+            mode, _, blob = about.split(" ")
+            committed[path] = (mode, blob)
+    found = []
+    for path, edits in sorted(files.items()):
+        states = [edits[0].before, *(edit.after for edit in edits)]
+        head = committed.get(path)
+        at = next((i for i in range(len(states) - 1, -1, -1) if _same(states[i], head)), None)
+        if at is None and head is not None:
+            # The project's git may store files differently, as with CRLF line endings.
+            for i in range(len(states) - 1, -1, -1):
+                if await _stored(folder, path, states[i], content) == head[1]:
+                    at = i
+                    break
+        if at == len(edits):
+            continue  # as committed
+        if at is None:
+            owner: Whose = "you" if whose(edits) == "you" else "both"
+        else:
+            owner = whose(edits[at:])
+        now = states[-1]
+        status = "added" if head is None else "deleted" if now is None else "changed"
+        found.append(ShipFile(status, path, owner))
+    return found
+
+
+def _same(state: State, head: tuple[str, str] | None) -> bool:
+    if state is None or head is None:
+        return state is None and head is None
+    # Windows has no executable bit, so there a file's mode says nothing.
+    return state[1] == head[1] and (state[0] == head[0] or os.name == "nt")
+
+
+async def _stored(
+    folder: Path, path: str, state: State, content: Callable[[str], Awaitable[bytes]]
+) -> str:
+    """The blob the project's own git would make of the file, by its attributes and config."""
+    if state is None or not state[0].startswith("100"):
+        return ""
+    try:
+        data = await content(state[1])
+    except CheckpointError:
+        return ""
+    code, out, _ = await _git(folder, "hash-object", f"--path={path}", "--stdin", stdin=data)
+    return out.strip() if code == 0 else ""
+
+
+def choose(files: Sequence[ShipFile], paths: Sequence[str] | None) -> list[ShipFile]:
+    """The files to commit: those the person chose, or the ones only the agent changed.
+    Raises ShipError."""
+    if paths is None:
+        chosen = [file for file in files if file.whose == "agent"]
+        if files and not chosen:
+            raise ShipError(
+                "No changed file holds only the agent's changes: there "
+                f"{'is' if len(files) == 1 else 'are'} {listed([file.path for file in files])}. "
+                "Choose which files to commit."
+            )
+        return chosen
+    if gone := sorted(set(paths) - {file.path for file in files}):
+        raise ShipError(f"There's nothing to commit in {listed(gone)}. Look at the files again.")
+    if not paths:
+        raise ShipError("Choose at least one file to commit.")
+    return [file for file in files if file.path in set(paths)]
+
+
 async def ship(
     folder: Path,
     changes: Sequence[Change],
@@ -180,7 +270,10 @@ async def ship(
     if current.problem:
         raise ShipError(current.problem)
     if not changes:
-        raise ShipError("The session hasn't changed any files, so there's nothing to commit.")
+        raise ShipError(
+            "There's nothing to commit: the session hasn't changed any files, or they're "
+            "committed already."
+        )
     if not title.strip():
         raise ShipError("Give the commit a title.")
     branch = branch.strip()
@@ -201,22 +294,24 @@ async def ship(
     else:
         done.steps.append(Step("branch", True, f"On {branch} already."))
 
-    # The commit: only the session's files, whatever else is in the folder.
+    # The commit: only these files, whatever else is in the folder.
+    exact = "--literal-pathspecs"  # a file may be called `*`
     project = folder.resolve()
     paths = [str((project / c.path).resolve().relative_to(root.resolve())) for c in changes]
-    code, _, err = await _git(root, "add", "--all", "--", *paths)
+    code, _, err = await _git(root, exact, "add", "--all", "--", *paths)
     if code != 0:
         done.steps.append(Step("commit", False, f"git add failed: {err.strip()}"))
         return done
     message = title.strip() + ("\n\n" + body.strip() if body.strip() else "") + "\n"
-    code, _, err = await _git(root, "commit", "--file", "-", "--", *paths, stdin=message)
+    code, _, err = await _git(root, exact, "commit", "--file", "-", "--", *paths, stdin=message)
     if code != 0:
         why = err.strip() or "nothing to commit: the files may be committed already"
         done.steps.append(Step("commit", False, f"git commit failed: {why}"))
         return done
     _, sha, _ = await _git(root, "rev-parse", "--short", "HEAD")
     done.commit = sha.strip()
-    done.steps.append(Step("commit", True, f"Committed {len(paths)} files as {done.commit}."))
+    files = "1 file" if len(paths) == 1 else f"{len(paths)} files"
+    done.steps.append(Step("commit", True, f"Committed {files} as {done.commit}."))
 
     if not push:
         return done

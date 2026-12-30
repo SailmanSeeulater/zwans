@@ -26,6 +26,7 @@ from zwans.events import (
 )
 from zwans.messages import TextBlock
 from zwans.runtime import OpenedSession
+from zwans.waiting import EXIT_REFUSED
 
 VERSION = 1  # of the result's shape: raised when a field changes meaning or goes
 
@@ -131,7 +132,8 @@ class JsonRun:
         self._written = True
         stop = self._stop
         if stop == "end_turn":
-            status, self.error = "done", None  # an error it recovered from isn't the outcome
+            status = "refused" if exit_code == EXIT_REFUSED else "done"
+            self.error = None  # one it recovered from isn't the outcome
         elif stop in ("waiting", "interrupted"):
             status = stop
         else:

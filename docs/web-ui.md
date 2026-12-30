@@ -88,8 +88,9 @@ one says so. A session that was open when the server stopped is resumed when you
   terminal, Ctrl+B is the shell's); `?` lists these. Tab completes a slash command.
 - **Changes:** the side pane's *Changes* tab, with a count of files, lists every file the
   session changed since it started, commands' edits included, marked added, changed or
-  deleted with their `+`/`−` counts; click one for its diff. Below, *Put back to before a turn*
-  undoes any turn, listing the files first, and *Ship* commits the changes on a branch and
+  deleted with their `+`/`−` counts; click one for its diff. Files you changed between turns
+  say so. Below, *Put back to before a turn*
+  undoes any turn, listing the files first, and *Ship* commits the files you tick on a branch and
   opens a pull request (see [Shipping a session's work](sessions.md#shipping-a-sessions-work)).
 - **Chat:** choose *Just chat* on the home screen, or *New chat* in the command palette, to
   talk to the model with no project folder. A chat has no tools for files or commands, so
@@ -121,9 +122,10 @@ one says so. A session that was open when the server stopped is resumed when you
   loading it tells that server it was seen and a reply steered by a planted instruction could
   put anything in its address. Pictures a tool returns (a screenshot, a scanned PDF page, a
   video's frames) show under its call while the conversation still holds them.
-- **Undo:** hover over one of your messages and choose Undo to put the files back as they
-  were before that turn, using the checkpoints, and drop it and every later turn. Before
-  undoing, it lists the files it would remove or restore. Afterwards the prompt is back in
+- **Undo:** hover over one of your messages and choose Undo to take back what that turn and
+  every later one did to the files, using the checkpoints, and drop them. Before undoing, it
+  lists the files it would remove or restore, as they are now. Files only you changed stay;
+  ones you changed after the agent are listed apart, and the button says you'd lose that. Afterwards the prompt is back in
   the box, to edit and send again. Its attachments aren't kept, so attach them again to resend it.
   A *Redo* bar then brings it back, until the next turn (see [Undo and redo](sessions.md#undo-and-redo)).
 - **One session, many clients:** every browser tab and `zwans attach` on the same session

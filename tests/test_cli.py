@@ -88,7 +88,8 @@ def test_without_a_terminal_ask_mode_refuses_changes(tmp_path: Path) -> None:
         env={"ZWANS_HOME": str(tmp_path / "home")},
     )
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 4, result.output
+    assert "1 call was refused, so check what it did: exit code 4." in result.output
     assert not (workspace / "hello.txt").exists()
     assert "mode ask" in result.output
     assert "! Not run: Write hello.txt changes files" in result.output

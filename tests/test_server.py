@@ -1054,14 +1054,14 @@ def test_a_sessions_work_ships_as_a_commit_on_a_branch(server: Server) -> None:
 
     found = server.client.get(f"/api/sessions/{session_id}/git", headers=AUTH).json()
     body = {"branch": found["draft"]["branch"], "title": "Add new.txt", "push": False}
-    shipped = server.client.post(f"/api/sessions/{session_id}/ship", json=body, headers=AUTH)
     on_main = {**body, "branch": "main", "push": True}
     refused = server.client.post(f"/api/sessions/{session_id}/ship", json=on_main, headers=AUTH)
+    shipped = server.client.post(f"/api/sessions/{session_id}/ship", json=body, headers=AUTH)
 
     assert found["state"]["branch"] == "main" and found["state"]["on_base"] is True
     assert found["draft"]["branch"] == "zwans/add-a-new-file"
     assert "Added new.txt." in found["draft"]["body"]
-    assert found["files"] == [{"status": "added", "path": "new.txt"}]
+    assert found["files"] == [{"status": "added", "path": "new.txt", "whose": "agent"}]
     assert shipped.status_code == 200, shipped.text
     assert [s["name"] for s in shipped.json()["steps"]] == ["branch", "commit"]
     log = subprocess.run(

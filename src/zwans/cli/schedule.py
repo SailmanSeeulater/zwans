@@ -11,10 +11,12 @@ from typing import Annotated, Literal, cast
 
 import typer
 
+from zwans.budget import unpriced
 from zwans.cli.approval import ask_waiting, can_prompt
 from zwans.cli.terminal_text import printable
-from zwans.config import ConfigError, load_settings
+from zwans.config import Config, ConfigError, load_settings
 from zwans.policy.engine import Approval
+from zwans.providers.catalog import canonical, register_prices
 from zwans.schedules import (
     DEFAULT_BUDGET,
     LABEL,
@@ -48,12 +50,16 @@ schedule_app = typer.Typer(
 ZWANS = [sys.executable, "-m", "zwans"]
 
 
-def _home() -> tuple[Path, dict[str, str]]:
+def _settings() -> tuple[Config, dict[str, str]]:
     try:
-        config, env = load_settings()
+        return load_settings()
     except ConfigError as exc:
         typer.secho(str(exc), fg="red", err=True)
         raise typer.Exit(2) from exc
+
+
+def _home() -> tuple[Path, dict[str, str]]:
+    config, env = _settings()
     return config.home, env
 
 
@@ -93,10 +99,14 @@ def add_command(
     ] = False,
 ) -> None:
     """Do a task on a schedule. Its runs are saved sessions, and each ends with a notification."""
-    home, _ = _home()
+    config, _ = _settings()
+    home = config.home
+    register_prices(config)
     if mode not in ("read-only", "ask", "auto"):
         raise _fail(ScheduleError("The mode is read-only, ask or auto."))
     chosen = cast(Literal["read-only", "ask", "auto"], mode)
+    if why := unpriced(canonical(model or config.model), fix=""):
+        raise _fail(ScheduleError(f"{why}."))
     try:
         item = add(
             home,

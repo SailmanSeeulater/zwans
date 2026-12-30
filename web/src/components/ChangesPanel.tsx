@@ -140,6 +140,9 @@ export function ChangesPanel({ data, undoable, onUndo, sessionId, canShip = fals
                         {file.path.slice(slash + 1)}
                       </span>
                     </span>
+                    {file.whose && file.whose !== "agent" && (
+                      <span className="muted small">{file.whose === "you" ? "yours" : "yours too"}</span>
+                    )}
                     {diff && <Counts diff={diff} />}
                   </button>
                   <Unfold open={shown}>

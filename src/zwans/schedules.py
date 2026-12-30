@@ -42,7 +42,7 @@ from zwans.policy.engine import Approval
 from zwans.store import SessionStore
 from zwans.tools.base import ToolError
 from zwans.tools.cron import local_zone, next_runs, parse
-from zwans.waiting import EXIT_WAITING, Waiting
+from zwans.waiting import EXIT_REFUSED, EXIT_WAITING, Waiting
 
 if sys.platform != "win32":
     import fcntl
@@ -388,6 +388,8 @@ def outcome(item: Scheduled, code: int, session: str, waiting: Waiting | None = 
     what = item.task if len(item.task) <= 60 else item.task[:59] + "…"
     if code == 0:
         said = f"Done: {what}"
+    elif code == EXIT_REFUSED:
+        said = f"Finished, with calls refused: {what}"
     elif code == 2:
         said = f"Couldn't start: {what}"
     else:

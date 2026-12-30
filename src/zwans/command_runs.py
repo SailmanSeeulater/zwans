@@ -16,7 +16,7 @@ work, or ask its permission questions, while you type; Ctrl+C stops it.
 
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from zwans.config import ConfigError
 from zwans.custom_commands import CustomCommand
@@ -98,8 +98,11 @@ async def run_as_subagent(opened: OpenedSession, command: CustomCommand, task: s
     call_id = f"command_{uuid.uuid4().hex[:12]}"
     shown = args.model_dump(exclude_none=True, exclude_defaults=True)
     session.emit(ToolCallRequested(call_id=call_id, name="Task", args=shown, by="zwans"))
+    checkpoints = opened.checkpoints
     try:
-        output = await tool.run(args, session.ctx, provider)
+        # It works outside the session's turns, so what it changes is noted as an agent's.
+        async with checkpoints.working() if checkpoints is not None else nullcontext():
+            output = await tool.run(args, session.ctx, provider)
     except ToolError as exc:
         output = ToolOutput(content=str(exc), is_error=True)
     except BaseException:  # stopped, as by Ctrl+C or closing the session

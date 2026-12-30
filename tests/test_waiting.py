@@ -43,7 +43,7 @@ def plays[**P](test: Callable[P, Coroutine[Any, Any, None]]) -> Callable[P, None
 
 def use(*calls: tuple[str, str, dict[str, Any]]) -> ModelResponse:
     blocks = [ToolUseBlock(id=i, name=name, input=args) for i, name, args in calls]
-    return ModelResponse(content=[*blocks], stop_reason="tool_use", model="m")
+    return ModelResponse(content=[*blocks], stop_reason="tool_use", model="claude-haiku-5-5")
 
 
 def write(call: str, path: str, content: str = "new\n") -> tuple[str, str, dict[str, Any]]:
@@ -51,7 +51,9 @@ def write(call: str, path: str, content: str = "new\n") -> tuple[str, str, dict[
 
 
 def say(text: str) -> ModelResponse:
-    return ModelResponse(content=[TextBlock(text=text)], stop_reason="end_turn", model="m")
+    return ModelResponse(
+        content=[TextBlock(text=text)], stop_reason="end_turn", model="claude-haiku-5-5"
+    )
 
 
 @pytest.fixture
@@ -517,8 +519,9 @@ def test_a_schedule_can_refuse_instead(
     scheduled("add", "0 9 * * *", "Go", "-w", str(workspace), "-n", "strict", "--refuse")
     assert "refuses what needs approval" in scheduled("list").output
     scheduled.script(use(write("w1", "a.txt")), say("I wasn't allowed to."))
-    assert scheduled("run", "strict").exit_code == 0
-    assert said.pop()[1].startswith("Done: Go") and not (workspace / "a.txt").exists()
+    assert scheduled("run", "strict").exit_code == 4
+    assert said.pop()[1].startswith("Finished, with calls refused: Go")
+    assert not (workspace / "a.txt").exists()
 
 
 def test_due_runs_are_skipped_while_one_waits_with_a_reminder_a_day(

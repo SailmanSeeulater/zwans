@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -154,10 +156,12 @@ def test_each_fresh_round_starts_from_an_empty_conversation_given_the_last_repor
     session = Session(provider, [WriteTool()], ctx, "S", listeners=[meter.on_event, seen.append])
     snapshots: list[int] = []
 
-    async def snapshot(turn: int) -> None:
+    @asynccontextmanager
+    async def around(turn: int, resumed: bool) -> AsyncIterator[None]:
         snapshots.append(turn)
+        yield
 
-    session.before_turn = snapshot
+    session.around_turn = around
     check = "test -f done.txt || (echo missing done.txt; exit 3)"
     spec = LoopSpec(check=check, task="Create done.txt.", rounds=4, fresh=True)
 

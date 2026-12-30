@@ -28,7 +28,8 @@ can replace a tool's description under `[tool_descriptions]` and add `[[hooks]]`
 in a policy file: `stop-check.toml` makes Zwans re-run the visible tests before it may finish.
 Each task's `max_cost` and
 `timeout` limit one attempt; going over either fails it. `--budget` stops the whole run once
-it has spent that much; attempts it cut off are reported as stopped and don't count. Each
+it has spent that much; attempts it cut off are reported as stopped and don't count. It
+needs a model [with a known price](models.md#budgets-and-prices). Each
 run writes `report.html`, `report.json` and a transcript per attempt to `evals/reports/`.
 
 Evals guard against an agent finding the answer instead of doing the work. The suites are

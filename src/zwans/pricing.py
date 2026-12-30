@@ -116,7 +116,9 @@ class CostMeter:
             self.output_tokens += event.output_tokens
             dollars = cost(event)
             if dollars is None:
-                self.unpriced_models.add(event.model or "unknown")
+                # A scripted reply says it used nothing, which costs nothing at any price.
+                if event.input_tokens or event.output_tokens or event.cache_read_tokens:
+                    self.unpriced_models.add(event.model or "unknown")
             else:
                 self.turn_dollars += dollars
                 self.session_dollars += dollars

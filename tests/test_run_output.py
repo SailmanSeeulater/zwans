@@ -92,8 +92,10 @@ def test_events_come_a_line_each_with_the_result_last(zwans: Zwans) -> None:
 
 def test_what_needed_an_answer_is_listed_as_refused(zwans: Zwans) -> None:
     zwans.replies(use("Write", path="a.txt", content="hi\n"), say("I couldn't."))
-    result = json.loads(zwans.run("--output", "json", "--mode", "ask").stdout)
-    assert result["status"] == "done"  # the turn ended normally; this says what it didn't do
+    ran = zwans.run("--output", "json", "--mode", "ask")
+    result = json.loads(ran.stdout)
+    assert (ran.returncode, result["exit_code"], result["status"]) == (4, 4, "refused")
+    assert result["error"] is None  # the turn ended normally; this says what it didn't do
     [refused] = result["refused"]
     assert (refused["tool"], refused["arguments"]["path"]) == ("Write", "a.txt")
     assert "changes files" in refused["reason"]

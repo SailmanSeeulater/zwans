@@ -1,11 +1,11 @@
 """Undo and redo as a pair: an undo keeps what it took back, so /redo can bring it back.
 
-Undoing a turn puts the files back as they were before it (checkpoints.py) and drops it, and
-every turn after it, from the conversation. Before that, what it takes is kept with the
-session in sessions.db: a snapshot of the files as they were, the dropped messages, and their
-events from the transcript. /redo brings back the latest undo's: the files it put back return
-to how they were, and its turns come back at the end of the conversation. Undos stack, so
-several /undo can be redone one at a time, newest first.
+Undoing a turn takes back what it, and every turn after it, did to the files (checkpoints.py)
+and drops them from the conversation. Files the person changed are left alone. Before that, what
+it takes is kept with the session in sessions.db: a snapshot of the files as they were, the
+dropped messages, and their events from the transcript. /redo brings back the latest undo's: the
+files it put back return to how they were, and its turns come back at the end of the
+conversation. Undos stack, so several /undo can be redone one at a time, newest first.
 
 A new turn forgets them all, as in any editor: what it builds on isn't what the undone turns
 built on. A redo also stops when a file the undo put back has changed since, rather than
@@ -37,19 +37,18 @@ async def take_back(
     transcript_path: Path,
     session_id: str,
     turn: int,
+    overwrite: bool = False,
 ) -> list[Change]:
-    """Put the files back as they were before `turn`, and keep what that and dropping the
-    turns from `turn` on take, for `bring_back`. Returns what the files' going back changed.
+    """Take back what `turn` and those after it did to the files, and keep what that and
+    dropping those turns take, for `bring_back`. Returns what the files' going back changed.
     The conversation itself is cut when the session is reopened rewound, as before.
-    Raises CheckpointError or OSError, having changed nothing that's kept."""
-    before = (await checkpoints.turns()).get(turn)
-    if before is None:
-        raise CheckpointError(f"There's no checkpoint from before turn {turn}.")
-    changes, after = await checkpoints.restore_keeping(turn)
+    Raises YoursError when the person has changed the same files since, unless `overwrite`,
+    and CheckpointError or OSError, having changed nothing that's kept."""
+    restored = await checkpoints.restore_keeping(turn, overwrite)
     messages = [m for m in store.load_messages(session_id) if (m.turn or 0) >= turn]
     events = transcript.after_turn(transcript.read(transcript_path), turn - 1)
-    store.push_undone(session_id, Undone(turn, before, after, messages, events))
-    return changes
+    store.push_undone(session_id, Undone(turn, restored.before, restored.after, messages, events))
+    return restored.changes
 
 
 async def bring_back(

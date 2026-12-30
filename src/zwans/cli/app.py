@@ -41,7 +41,15 @@ from zwans.command_runs import command_turn
 from zwans.config import Config, ConfigError, load_settings
 from zwans.context.compaction import SUMMARY_HEADER
 from zwans.custom_commands import CustomCommand
-from zwans.events import TextDelta, ToolCallRequested, ToolResult, TurnEnded
+from zwans.events import (
+    Event,
+    PermissionDenied,
+    TextDelta,
+    ToolCallRequested,
+    ToolResult,
+    TurnEnded,
+    unwrap,
+)
 from zwans.executor.docker import DockerError
 from zwans.executor.shutdown import SessionRunner
 from zwans.ext.agents import BUILTIN as BUILTIN_AGENTS
@@ -54,7 +62,7 @@ from zwans.providers.catalog import Listing, list_all, measure_local, pick_local
 from zwans.providers.local import CHECKED, disk_size, rate
 from zwans.runtime import OpenedSession, choose_agent, open_session
 from zwans.store import SessionError, SessionStore
-from zwans.waiting import EXIT_WAITING, AnsweredElsewhere
+from zwans.waiting import EXIT_REFUSED, EXIT_WAITING, AnsweredElsewhere
 
 app = typer.Typer(add_completion=False)
 app.add_typer(eval_app, name="eval")
@@ -212,7 +220,8 @@ def run(
         ),
     ] = Output.TEXT,
 ) -> None:
-    """Do one task, then exit. The exit code is 0 when the model finished normally."""
+    """Do one task, then exit. The exit code is 0 when the model finished normally, and 4 when
+    it did but calls were refused because nobody was there to approve them."""
 
     def start(report: JsonRun | None = None) -> int:
         return _start(
@@ -916,15 +925,40 @@ def _status(opened: OpenedSession) -> str:
 
 
 def _run_once(opened: OpenedSession, runner: asyncio.Runner, task: str) -> int:
+    refused = _refusals(opened)
     try:
         stop_reason = runner.run(opened.session.send(task, said=task))
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     _print_turn(opened)
-    return _exit_code(stop_reason)
+    return _exit_code(stop_reason, refused)
 
 
-def _exit_code(stop_reason: str) -> int:
+def _refusals(opened: OpenedSession, answered: str = "") -> list[str]:
+    """The calls refused from now on, by id, when nobody is there to ask; empty otherwise, as
+    then the person refused them. The one they `answered` doesn't count either."""
+    refused: list[str] = []
+    permissions = opened.session.permissions
+
+    def on_event(event: Event) -> None:
+        event = unwrap(event)
+        if isinstance(event, PermissionDenied) and event.call_id != answered:
+            refused.append(event.call_id)
+
+    if permissions is not None and permissions.approver is None:
+        opened.session.listeners.append(on_event)
+    return refused
+
+
+def _exit_code(stop_reason: str, refused: Sequence[str] = ()) -> int:
+    if stop_reason == "end_turn" and refused:
+        calls = "1 call was" if len(refused) == 1 else f"{len(refused)} calls were"
+        typer.secho(
+            f"{calls} refused, so check what it did: exit code {EXIT_REFUSED}.",
+            fg="yellow",
+            err=True,
+        )
+        return EXIT_REFUSED
     return {"end_turn": 0, "waiting": EXIT_WAITING}.get(stop_reason, 1)
 
 
@@ -940,12 +974,13 @@ def _carry_on(
     except AnsweredElsewhere as exc:
         typer.secho(str(exc), fg="yellow", err=True)
         return 2
+    refused = _refusals(opened, answered=call_id)
     try:
         stop_reason = runner.run(session.carry_on(waiting, approval))
     except KeyboardInterrupt:
         return EXIT_INTERRUPTED
     _print_turn(opened)
-    return _exit_code(stop_reason)
+    return _exit_code(stop_reason, refused)
 
 
 def _answer_waiting(opened: OpenedSession, runner: asyncio.Runner) -> None:

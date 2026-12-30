@@ -535,7 +535,7 @@ def open_session(
     checkpoints = None
     if config.checkpoints and not chat:  # a chat has no files to put back
         checkpoints = Checkpoints(root, config.home, info.id)
-        session.before_turn = checkpoints.save
+        session.around_turn = checkpoints.during
         if changes is not None:
             changes.checkpoints = checkpoints
     saved = len(messages) - (1 if repaired else 0)
@@ -553,7 +553,9 @@ def open_session(
         session.goal = saved_goal.reopened()
         if saved_goal.status != session.goal.status:
             session.emit(session.goal.changed("Paused, as the session was opened again."))
-    budget = Budget(meter, config.budget)
+    budget = Budget(
+        meter, config.budget, model=lambda: str(getattr(session.provider, "model", "") or "")
+    )
     if waiting is not None:
         budget.dollars = waiting.budget
         session.waiting = waiting

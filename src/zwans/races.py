@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from zwans.budget import unpriced
 from zwans.checkpoints import Change
 from zwans.executor.base import Executor
 
@@ -187,6 +188,9 @@ def share_budget(budget: float, opened: "Sequence[OpenedSession]") -> None:
             spent = sum(side.meter.session_dollars for side in opened)
             if spent >= budget:
                 return f"${spent:.2f} of the race's ${budget:.2f} budget spent"
+            for side in opened:
+                if why := unpriced(side.model):
+                    return why
             return own() if own is not None else None
 
         return limit

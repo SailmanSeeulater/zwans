@@ -6,10 +6,16 @@ Undoing, forking, sharing and shipping a session, and running one on a schedule.
 
 ## Checkpoints
 
-Before each turn, Zwans snapshots the workspace into a git repository of its own in
-`~/.zwans/checkpoints/`, so `/undo` and `/rewind` can put the files back. It never touches
+As each turn starts and ends, Zwans snapshots the workspace into a git repository of its own
+in `~/.zwans/checkpoints/`, so `/undo` and `/rewind` can put the files back. It never touches
 the project's `.git`, and it works in folders that aren't git repositories. After an undo,
 the prompt of the undone turn is back in the input line, to edit and send again.
+
+The two snapshots also tell your changes from the agent's: what changes during a turn is the
+agent's, and what changes between turns is yours. That goes by time, not by who typed, so a
+file you save while a turn runs counts as the agent's, and what a command left running writes
+after its turn counts as yours. Turns from before Zwans noted their ends, or that were killed,
+count up to the next turn's start.
 
 A snapshot holds what git would, so files the project's `.gitignore` leaves out, and folders
 like `node_modules`, aren't brought back. Nor is anything a command did outside the
@@ -18,6 +24,11 @@ when the workspace is moved or deleted mid-session), checkpoints turn off for th
 Zwans says why. Set `checkpoints = false` to turn them off yourself.
 
 ## Undo and redo
+
+`/undo` takes back the last turn, and `/rewind <turn>` that turn and every later one. Only the
+agent's changes go: files that only you changed stay as they are. If you've changed a file
+since the agent did, undoing it would take your changes too, so nothing is undone and Zwans
+names the file. `/undo all`, or `/rewind <turn> all`, takes those as well.
 
 `/undo` and `/rewind` keep what they take back: a snapshot of the files as they were, and
 the dropped turns with their events. `/redo` brings back the latest one's: the files it put
@@ -121,11 +132,16 @@ follows the rule for writes, so a web page can't leave instructions for the next
 ## Shipping a session's work
 
 In the web UI, the Changes tab beside a session has a Ship button: it commits the files the
-session changed on a branch, pushes the branch, and opens a pull request, in one go. The
+agent changed on a branch, pushes the branch, and opens a pull request, in one go. The
 branch name, commit title and description start from the session (its title, its last
 reply and the files it changed, made without a model call, so it costs nothing) and you
-edit them before pressing the button. Only the session's files go in the commit: anything
-else changed in the folder, such as your own work in progress, stays as it was.
+edit them before pressing the button.
+
+You choose the files. The ones only the agent changed are ticked. Files with your changes too
+are listed apart and left out until you tick them, since a file is committed whole; that
+includes changes you hadn't committed when the session began. Files only you changed are
+listed last. If a ticked file changes after you open the box, nothing is committed and Zwans
+names it, so what goes in is what was there when you looked.
 
 Working on the repository's main branch, it makes a new branch (`zwans/<title>`); on
 another branch, it commits there. Pushing needs a remote called `origin`, and the pull
@@ -214,7 +230,10 @@ Nobody is watching, so a scheduled run is held in:
   rules allow, and asks before it changes anything else. `--mode auto` lets it edit files and
   run local commands in its folder unattended; network commands still ask. `--mode read-only`
   only reads.
-- Each run may spend `--budget` dollars at most, $1 unless you say otherwise.
+- Each run has a `--budget`, $1 unless you say otherwise. It's checked before each model call,
+  so a run can go over by one call. A model whose price Zwans doesn't know can't be scheduled
+  until the config [gives its price](models.md#budgets-and-prices).
+- With `--refuse`, a run that finished with calls refused says so, and exits with code 4.
 - A run doesn't start while the same schedule's last run is still going, and a laptop that
   slept through several runs does one when it wakes.
 - It runs from `~/.zwans`, not the project, and the background job is given only `PATH` and

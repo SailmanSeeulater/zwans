@@ -8,7 +8,7 @@
  * its path with the tool that opens it (src/zwans/attachments.py).
  */
 
-import type { FileChange, UndoableTurn } from "./api";
+import type { FileChange } from "./api";
 
 /** The types the API takes as images. The server checks the bytes again, whatever the name says. */
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -159,20 +159,9 @@ export function imageSource(src: string | undefined | null): ImageSource | null 
   return path ? { kind: "workspace", path } : null;
 }
 
-/** The files undoing `turn` and every later turn would change, each once, with what it
- * changed in the first of those turns that touched it. */
-export function changesFrom(turns: UndoableTurn[], turn: number): FileChange[] {
-  const seen = new Map<string, FileChange>();
-  for (const t of [...turns].sort((a, b) => a.turn - b.turn)) {
-    if (t.turn < turn) continue;
-    for (const change of t.changes) if (!seen.has(change.path)) seen.set(change.path, change);
-  }
-  return [...seen.values()];
-}
-
 /** "Removed notes.md, which was new; restored calc.py.", from what undoing changed. */
 export function describeUndo(undone: FileChange[]): string {
-  if (undone.length === 0) return "No files had changed since then.";
+  if (undone.length === 0) return "The agent hadn't changed any files since then.";
   const removed = undone.filter((c) => c.status === "deleted").map((c) => c.path);
   const restored = undone.filter((c) => c.status !== "deleted").map((c) => c.path);
   const parts: string[] = [];

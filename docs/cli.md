@@ -71,7 +71,7 @@ zwans run "fix the failing test" --mode auto --output json | jq -r .text
 
 | Field | What it holds |
 |---|---|
-| `status` | `done`, `waiting`, `interrupted` or `failed` |
+| `status` | `done`, `refused`, `waiting`, `interrupted` or `failed` |
 | `stop_reason`, `error` | Why the turn ended, as in the transcript, and what went wrong, or null |
 | `text` | The model's last message |
 | `files` | What the run changed: `path`, and `added`, `changed` or `deleted`. Null without checkpoints |
@@ -83,9 +83,19 @@ zwans run "fix the failing test" --mode auto --output json | jq -r .text
 | `exit_code`, `version` | The exit code, and the version of this shape: 1 |
 
 The object comes however the run ends: on an error, on Ctrl+C or SIGTERM, and when it couldn't
-start, with `session` null. The exit code is 0 for `done`, 3 for `waiting`, 130 after Ctrl+C,
-2 when it couldn't start and 1 for any other failure. `done` means the turn ended normally, not
-that the task worked, so check `refused`, and the result itself.
+start, with `session` null. The exit code, the same without `--output`:
+
+| Code | `status` | What happened |
+|---|---|---|
+| 0 | `done` | The turn ended normally, and no call was refused |
+| 1 | `failed` | It stopped early: an error, the budget, the step limit |
+| 2 | `failed` | It couldn't start |
+| 3 | `waiting` | A scheduled run stopped for your approval |
+| 4 | `refused` | The turn ended normally, but calls were refused for want of permission |
+| 130 | `interrupted` | Ctrl+C |
+
+`done` doesn't mean the task worked, so check the result itself. When you're there to answer,
+calls you refuse yourself don't count: the code is 0.
 
 Nobody is asked anything, even at a terminal, so a call that needs your approval is refused:
 give the run the `--mode` or the rules it needs.
@@ -106,7 +116,7 @@ stick to the session. A turn that fails before the model
 answers, such as on an API error, is taken back, and in the chat your message goes back into
 the input to send again; anything you typed ahead after it is dropped, so it isn't sent
 without it. `--rewind` only drops turns from the conversation and leaves the files as they
-are; `/rewind` and `/undo` in the chat put the files back too.
+are; `/rewind` and `/undo` in the chat take back the agent's changes to them too.
 
 In a terminal, the model's answers are shown as markdown (headings, lists, tables, code), a
 block at a time, and a status line under the output says what's running and for how long.
@@ -145,16 +155,16 @@ can be sent.
 |---|---|
 | `/help` | Lists the commands |
 | `/clear` | Starts a new session in the same workspace, after saying what the old one cost |
-| `/undo` | Undoes the last turn: puts the files back and drops it from the conversation |
+| `/undo [all]` | Undoes the last turn: takes back the agent's changes to the files and drops it from the conversation. Stops if you've changed those files since, unless you add `all` (see [Undo and redo](sessions.md#undo-and-redo)) |
 | `/redo` | Brings back what the last `/undo` or `/rewind` took: the files and the turns (see [Undo and redo](sessions.md#undo-and-redo)) |
-| `/rewind [turn]` | Lists the turns and the files each changed, or goes back to before one |
+| `/rewind [turn] [all]` | Lists the turns and the files the agent changed in each, or goes back to before one, as `/undo` does |
 | `/fork [turn] [--keep-files]` | Starts a new session from this one, with the conversation up to a turn (the last by default), and switches to it (see [Forks](sessions.md#forks)) |
 | `/study <topic>` | Has the model learn a topic from the web and GitHub before working on it |
 | `/compact` | Summarizes the older messages now, to free up context |
 | `/btw <question>` | Asks a side question: answered from the conversation so far, and not added to it (see [Side questions](#side-questions)) |
 | `/model [name]` | Lists the models Zwans knows, or switches to one for the rest of the session (Tab completes the name; for any other model, use `zwans --resume <id> --model <name>`, or `zwans --model <name>` for a new session) |
 | `/cost` | What the session has cost, and how full its context is |
-| `/budget [dollars]` | Shows the session's spending cap, or sets one (`/budget 2`, `/budget off`); turns stop before the model call that would go past it |
+| `/budget [dollars]` | Shows the session's spending cap, or sets one (`/budget 2`, `/budget off`); turns stop before the first model call after it's spent, or that has [no known price](models.md#budgets-and-prices) |
 | `/loop [rounds] [fresh] until <check> [task]` | Keeps working until a check passes: Zwans runs the check (say `pytest -q`) after each turn and sends the model what fails, for at most 5 turns unless `rounds` says otherwise. Quote a check with spaces when a task follows: `/loop 8 until "npm test" fix the dates`. With `fresh`, each round starts with a clean conversation (see below the table) |
 | `/goal [objective \| pause \| resume \| clear \| rounds <n>]` | Sets the session a goal and keeps working on it, round after round, until the model marks it complete or blocked (see [Goals](#goals)); alone, shows the goal |
 | `/plan [task \| off]` | Plan mode: the model looks and replies with a plan, and nothing changes until `/go` (see [Plan mode](#plan-mode)). With a task, sends it; `/plan off` leaves without carrying the plan out |

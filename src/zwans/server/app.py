@@ -101,6 +101,7 @@ from zwans import (
 )
 from zwans import demo as zwans_demo
 from zwans.attachments import AttachmentError
+from zwans.checkpoints import CheckpointError, YoursError
 from zwans.config import ConfigError
 from zwans.copies import CopyError, NoWorkspace
 from zwans.executor.background import JobError
@@ -197,6 +198,8 @@ class Ship(BaseModel):
     body: str = ""
     push: bool = True
     pull_request: bool = True
+    files: list[str] | None = None  # what to commit; only the agent's files when left out
+    seen: str = ""  # GET /git's, so a file that changed since stops it
 
 
 class Follow(BaseModel):
@@ -222,6 +225,7 @@ class MarkSession(BaseModel):
 
 class RewindTo(BaseModel):
     turn: int  # the turn to undo, with every turn after it
+    overwrite: bool = False  # take the person's changes to the same files too
 
 
 class ForkAt(BaseModel):
@@ -609,7 +613,13 @@ def create_app(settings: ServerSettings) -> FastAPI:
         """Commit what the session changed on a branch, then push it and open a PR."""
         try:
             shipped = await _live(hub, session_id).ship(
-                body.branch, body.title, body.body, body.push, body.pull_request
+                body.branch,
+                body.title,
+                body.body,
+                body.push,
+                body.pull_request,
+                body.files,
+                body.seen,
             )
         except Busy as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
@@ -635,14 +645,22 @@ def create_app(settings: ServerSettings) -> FastAPI:
         """What the session has changed so far, with the diff, for the Changes panel."""
         return await _live(hub, session_id).changes()
 
+    @api.get("/sessions/{session_id}/undoing/{turn}")
+    async def undoing(session_id: str, turn: int) -> dict[str, Any]:
+        """What undoing a turn, and every turn after it, would do to the files now."""
+        try:
+            return await _live(hub, session_id).undoing(turn)
+        except CheckpointError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
     @api.post("/sessions/{session_id}/rewind")
     async def rewind(session_id: str, body: RewindTo) -> dict[str, Any]:
-        """Undo a turn and every turn after it: the files go back to how they were before
-        it, and the conversation ends just before it. Clients then reconnect to the session."""
+        """Undo a turn and every turn after it: what they did to the files is taken back, and
+        the conversation ends just before it. Clients then reconnect to the session."""
         _live(hub, session_id)
         try:
-            rewound = await hub.rewind(session_id, body.turn)
-        except Busy as exc:
+            rewound = await hub.rewind(session_id, body.turn, body.overwrite)
+        except (Busy, YoursError) as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
         except RewindError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

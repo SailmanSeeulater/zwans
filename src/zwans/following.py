@@ -41,6 +41,7 @@ from pydantic import BaseModel, ValidationError
 
 from zwans import syntax
 from zwans.attachments import TAG
+from zwans.budget import unpriced
 from zwans.events import FollowChanged
 from zwans.executor.local import pid_alive
 from zwans.messages import TextBlock
@@ -584,6 +585,8 @@ class Follower:
             self.session.permissions.observe("CI", is_error=False)
 
     def _over_budget(self) -> str:
+        if why := unpriced(self.opened.model):
+            return why
         if self.dollars < self.spec.budget:
             return ""
         return f"${self.dollars:.2f} of the ${self.spec.budget:.2f} for this follow spent"
