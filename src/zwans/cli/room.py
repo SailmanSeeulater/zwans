@@ -8,6 +8,7 @@ from typing import Annotated, NoReturn
 
 import typer
 
+from zwans.cli.approval import can_prompt
 from zwans.cli.terminal_text import printable
 from zwans.config import ConfigError, load_settings
 from zwans.providers.fake import FakeProvider
@@ -118,7 +119,7 @@ def room(
 def _converse(opened: Room, turns: int) -> int:
     printer = Printer(opened)
     printer.banner()
-    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    interactive = can_prompt() and sys.stdout.isatty()
     failed = False
     with asyncio.Runner() as runner:
         try:

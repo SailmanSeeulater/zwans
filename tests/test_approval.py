@@ -1,5 +1,6 @@
 import asyncio
 import builtins
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -201,3 +202,16 @@ def test_file_tool_questions_carry_a_diff_against_the_file(tmp_path: Path) -> No
     requested = [e.preview for e in events if isinstance(e, PermissionRequested)]
     assert requested == previews  # for the web UI and `zwans attach` too
     assert (tmp_path / "old.py").read_text() == "a = 1\nb = 2\n"  # nothing ran
+
+
+def test_no_one_is_there_when_the_input_is_the_null_device() -> None:
+    # Windows's NUL says it's a terminal, so a scheduled run there once seemed to be watched.
+    script = "from zwans.cli.approval import can_prompt; print(can_prompt())"
+    ran = subprocess.run(
+        [sys.executable, "-c", script],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ran.stdout.strip() == "False"

@@ -32,7 +32,23 @@ ANSWERS = {
 
 
 def can_prompt() -> bool:
-    return sys.stdin.isatty()
+    """Whether someone is there to answer. On Windows, NUL (as a scheduled run's input is)
+    calls itself a terminal too, so there the console is asked."""
+    if not sys.stdin.isatty():
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+
+        try:
+            handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        except (OSError, ValueError):
+            return False
+        mode = wintypes.DWORD()
+        get_mode = ctypes.windll.kernel32.GetConsoleMode
+        return bool(get_mode(wintypes.HANDLE(handle), ctypes.byref(mode)))
+    return True
 
 
 async def terminal_approver(request: PermissionRequest) -> Approval:

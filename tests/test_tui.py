@@ -1053,6 +1053,7 @@ async def test_undo_takes_the_turn_back_and_clear_begins_again(tmp_path: Path) -
         assert stage.ui.composer.buffer.text == "two"  # to change and send again
         await stage.keys("\x03/clear\r")
         await stage.until("Carry on")
+        await stage.until(lambda: not stage.app.busy)  # the one before has closed
         await stage.keys("\x1b[B\r")  # which is the first way to begin
         await stage.until("First answer.")
 
